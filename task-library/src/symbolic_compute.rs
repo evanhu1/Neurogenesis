@@ -292,16 +292,25 @@ impl SymbolicTask for SymbolicComputeTask {
         if self.config.learning_passes == 0 {
             bail!("learning passes must be positive");
         }
-        let needs_pair = self.config.bindings == NameBindings::Scrambled
-            || self.config.demonstrations == Demonstrations::Misleading
+        let opposite_control = self.config.demonstrations == Demonstrations::Misleading
             || self.config.score_binding == ScoreBinding::Opposite;
+        let scrambled = self.config.bindings == NameBindings::Scrambled;
         let copy_reverse_pair = self.config.ops.len() == 2
             && self.config.ops.iter().any(|op| op == "copy")
             && self.config.ops.iter().any(|op| op == "reve");
-        if needs_pair && !copy_reverse_pair {
-            bail!("scrambled bindings, misleading demos, and opposite scoring require --ops copy,reve");
+        if scrambled && !copy_reverse_pair {
+            bail!("scrambled bindings require --ops copy,reve");
         }
-        if needs_pair && self.config.word_len < 2 {
+        if opposite_control
+            && self
+                .config
+                .ops
+                .iter()
+                .any(|op| op != "copy" && op != "reve")
+        {
+            bail!("misleading demos and opposite scoring require only copy/reve operations");
+        }
+        if (scrambled || opposite_control) && self.config.word_len < 2 {
             bail!("copy/reverse binding controls require word length at least two");
         }
         if self.config.score_binding == ScoreBinding::Opposite

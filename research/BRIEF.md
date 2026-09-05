@@ -122,6 +122,9 @@ their original protocol labels; do not compare v8 and v9 accuracy directly.
 
 ## Current findings and active work
 
+[Execution synthesis, 2026-09-05](archive/reports/2026-09-05-execution-synthesis.md)
+connects the current results to the next decisions.
+
 1. **S0 foundation is complete.** Autonomous probes, scored-only metrics,
    content/END breakdown, probe resets, aligned forge scoring, and protocol
    traces passed persisted deterministic diagnostics. Archived copy/reve/mixed
@@ -199,16 +202,30 @@ their original protocol labels; do not compare v8 and v9 accuracy directly.
    show first retrieval and continuation both weak. The strongest genome copied
    both repeated letters on 18 queries, then emitted a third repetition instead
    of END every time. Its logits changed; exact memorylessness is not established.
-15. Active: [seeded delay execution control](proposed/2026-09-05-seeded-delay-execution-control.md)
-   uses the existing generic initializer to expose two preceding observations.
-   Three 100-generation searches and frozen bank lesions test accessible temporal
-   state. Larger founding graphs and compute are explicit confounds; no
-   operation decoder is supplied and no S1 claim follows from fixed copying.
-16. The repaired forge's small calibration still trails static controls. A proper
+15. **Accessible delay state yields one strong execution lineage.** The
+   [seeded-delay control](archive/experiments/2026-09-05-seeded-delay-execution-control.md)
+   reaches 0.29%, 85.84%, and 0.98% fresh exact at 6.5–11.6 times the controls'
+   synapse operations. All-seed gates fail. In seed 27, no-demo and context-off
+   exact are zero and disabling access to seeded delay banks leaves 0.10%.
+   However, no-demo letters remain 96.24% while END falls to zero. Demonstration
+   dependence may primarily concern termination, not operation meaning.
+16. **Fixed copying replicates, but reversal is not induced.** The
+   [frozen demonstration audit](archive/experiments/2026-09-05-delay-demonstration-mechanism.md)
+   reaches 85.45% and 85.86% exact on independent panels, including 30/35
+   repeated-letter queries. No-demo letters remain about 96% but END is zero.
+   Reverse demonstrations damage copying yet produce zero reversals on 989
+   distinct-letter queries. Hidden-learning lesions do not reduce copying;
+   longer-length transfer is weak. This is one reliable fixed-copy lineage,
+   not all-seed execution or S1 success.
+17. Active: [reversal history span](proposed/2026-09-05-reversal-history-span.md)
+   compares three versus four generic history banks in fixed reversal, three
+   seeds and 100 generations each. It tests a second execution primitive before
+   treating randomized binding failure as a naming problem.
+18. The repaired forge's small calibration still trails static controls. A proper
    static/random-environment comparison with forge-scoring compute included and
    retention of older challenges remains necessary before a ratchet claim.
    Static execution calibration is not the open-ended mechanism.
-17. Scale only after a reproducible acquisition mechanism is demonstrated,
+19. Scale only after a reproducible acquisition mechanism is demonstrated,
    preserving compact encodings, local structural plasticity options, and
    batch/GPU portability. Deep-dose passage chasing remains deprioritized.
 

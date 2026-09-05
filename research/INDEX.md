@@ -5,6 +5,9 @@ entry; bulk outputs live under `artifacts/research/runs/` and are not tracked.
 
 ## Current direction (2026-09-04)
 
+[Execution synthesis, 2026-09-05](archive/reports/2026-09-05-execution-synthesis.md)
+connects the current results to the next decisions.
+
 The [revised brief](BRIEF.md) supersedes the interpretations below where they
 conflict. First establish causal acquisition with autonomous answers; then
 composition, retained co-evolutionary progress, and justified scaling.
@@ -61,9 +64,15 @@ composition, retained co-evolutionary progress, and justified scaling.
 - [Two-letter retrieval trace](archive/experiments/2026-09-04-two-letter-retrieval-trace.md):
   completed; first retrieval and continuation both weak. The strongest genome
   emits both repeated letters correctly 18 times, then repeats the letter at END.
-- [Seeded delay execution control](proposed/2026-09-05-seeded-delay-execution-control.md):
-  active; an existing generic initializer exposes temporal state at founding.
-  Three 100-generation searches, explicit compute costs, and frozen bank lesions.
+- [Seeded delay execution control](archive/experiments/2026-09-05-seeded-delay-execution-control.md):
+  completed; one seed reaches 85.84% fresh exact, other two below 1%; all-seed
+  gates fail. No-demo letters remain 96.24% but END vanishes in the strong lineage.
+- [Demonstration mechanism](archive/experiments/2026-09-05-delay-demonstration-mechanism.md):
+  completed; one frozen lineage replicates 85% exact copying, including repeats.
+  Opposite demos produce zero nontrivial reversals; operation-induction lead fails.
+- [Reversal history span](proposed/2026-09-05-reversal-history-span.md):
+  active fixed-reversal calibration with three versus four history banks, three
+  seeds each, matched task/generation contracts and an oldest-bank lesion.
 
 ## Architecture decisions
 

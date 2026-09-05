@@ -1,6 +1,6 @@
 # 2026-09-05: accessible temporal state as an execution control
 
-Status: preregistered control using an existing generic founder option.
+Status: completed; all-seed gates failed, with one strong frozen-lineage lead.
 
 ## Rationale
 
@@ -61,3 +61,59 @@ No-demo success remains inherited fixed-copy execution, not S1 acquisition.
 If a useful mechanism emerges, next require causality and transfer before
 returning to randomized operation bindings. A negative result does not prove
 that more memory or this substrate is intrinsically insufficient.
+
+## Results
+
+Worker-count equivalence passes; all eight inspected founders contain the 84
+bank nodes and 56 enabled, weight-one, non-plastic delay-copy edges. Three full
+runs complete in 558 seconds. The task, agent/ecology, and canonical founder
+configuration match the stored controls; the search contract differs only in
+initializer depth (and the new default-false schema field).
+
+| Seed | Selected generation | Hidden nodes | Enabled edges | Synapse operations | Operations / control | Wall seconds |
+|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 99 | 94 | 3,142 | 51.08 billion | 8.15× | 184.1 |
+| 27 | 99 | 107 | 3,290 | 71.44 billion | 11.59× | 192.0 |
+| 47 | 49 | 90 | 3,141 | 42.14 billion | 6.52× | 182.1 |
+
+Stored minimal-control wall times were 82.8, 84.4, and 90.5 seconds. These
+measurements are historical same-machine timings rather than simultaneous
+throughput comparisons. Larger active graphs materially increase measured work;
+equal generations are not equal compute.
+
+| Seed | Run-sealed exact | Fresh control exact | Fresh delay letters | Fresh delay END | Fresh delay exact | No-demo exact | Context-off exact | Bank-lesion exact | Length-3 exact |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 0.879% | 0.684% | 10.986% | 97.070% | 0.293% | 0.293% | 0.391% | 0.000% | 0.000% |
+| 27 | 85.645% | 0.488% | 96.094% | 92.676% | 85.840% | 0.000% | 0.000% | 0.098% | 11.426% |
+| 47 | 0.488% | 2.832% | 19.287% | 96.973% | 0.977% | 0.977% | 0.781% | 0.391% | 0.000% |
+
+Paired fresh exact gains in percentage points (95% whole-instance bootstrap,
+10,000 resamples, RNG 907551): seed 7 −0.391 [−0.977, 0.098]; seed 27 +85.352
+[83.008, 87.598]; seed 47 −1.855 [−3.027, −0.684]. The mean is +27.702 points,
+but only one seed improves. Execution, initializer-benefit, and all-seed
+memory-access gates all fail. The initializer is not promoted as a reliable default.
+
+The successful seed-27 genome provides a specific causal lead. Its bank lesion
+removes 85.742 points of exact success [83.398, 87.988], while other genome fields
+remain exact. The lesions disable 1,544, 1,601, and 1,535 outgoing enabled flags
+across the three genomes. They do not erase all possible evolved memory.
+
+Crucially, seed 27 without demonstrations still obtains 96.240% correct letters,
+but 0% correct END. Its demonstration dependence cannot yet be described as
+learning the copy transformation: much of the observable effect concerns
+termination. Context-off letters are 3.760%; bank-lesion letters are 68.066%.
+Thus the large exact effects must be interpreted with their content/END split.
+
+## Decision
+
+Freeze seed 27 as a nominated mechanism lead; do not replace the three-seed
+result with its best score. Test independent panels, repeated letters, hidden
+learning, length transfer, and wrong-operation demonstrations before any
+acquisition claim. The existing opposite-demo control needs a narrow validator
+extension to support one fixed operation name without changing query vocabulary.
+That work is separately preregistered. No additional evolution in this study.
+
+Artifacts: `artifacts/research/runs/completed/2026-09-05-seeded-delay-execution-control/`:
+three integrity runs, three complete plans/results/analyses, 18 paired/lesion/
+transfer audits, source/binary identity, mutation integrity, work and wall-time
+measurements, paired intervals and `summary.json`. Confirmation seed 90421 unused.

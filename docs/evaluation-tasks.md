@@ -56,7 +56,9 @@ mutation, audits, and artifacts. Reproduction never occurs inside evaluation.
   separately. The optional scrambled copy/reverse contract has informative
   demonstrations and distinct held-out query words. Paired correct/absent/
   misleading demonstrations change only environment content, with no access
-  to neural state. Ordinary fixed-name mode retains historical sampling unless
+  to neural state. Opposite demo/scoring controls also accept one fixed copy or
+  reverse name; scrambled bindings require both names. Ordinary fixed-name mode
+  retains historical sampling unless
   `--distinct-words true` is set. Fixed names allow one-character calibration.
   The generic opt-in `--learn-from-probe-context true` policy updates from
   naturally emitted unscored prefix tokens only; scored answers and END never

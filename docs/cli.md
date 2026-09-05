@@ -215,16 +215,24 @@ The default cipher has only four demonstration words. It cannot expose all
 random letter mappings reliably; establish an information ceiling before setting
 an accuracy gate. Repeating the demonstrations does not improve coverage.
 
-Randomized acquisition controls (currently require `--ops copy,reve`):
+Demonstration and binding controls:
+
+Scrambled bindings, misleading demos, and opposite scoring require word length
+at least two. Correct/absent demonstrations and ordinary fixed bindings retain
+the task's usual operation and length support.
 
 - `--bindings fixed|scrambled` (default fixed). Scrambled bindings assign the
   two names to copy/reverse independently per instance. The first demonstration
   is non-palindromic, all demo/query source words are distinct, and queries are
   absent from the demos. At most half the word space may be requested.
+  Scrambled bindings require both names: `--ops copy,reve`.
 - `--demonstrations correct|none|misleading` (default correct). All controls
   generate the same bindings and words before changing the stream. `none` skips
   lifetime training but retains the nominal demo count for paired sampling;
   `misleading` demonstrates the opposite operation with the same length/dose.
+  Misleading demos and opposite scoring also accept one fixed name (`copy` or
+  `reve`, schema 14), allowing a paired wrong-operation control without changing
+  the instruction vocabulary. Other operations are rejected for these controls.
 - `--score-binding bound|opposite` (default bound). Opposite scoring is an
   evaluator-only control for autonomous copy/reverse probes. It changes the
   expected answers while leaving every learner-visible observation unchanged.

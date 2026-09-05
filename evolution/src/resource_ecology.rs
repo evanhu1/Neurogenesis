@@ -28,8 +28,8 @@ const ECOLOGY_AUDIT_DOMAIN: u64 = 0x4543_4f4c_4f47_5941;
 const ECOLOGY_DEVELOPMENT_DOMAIN: u64 = 0x4445_5645_4c4f_504d;
 const ECOLOGY_SEALED_DOMAIN: u64 = 0x5345_414c_4544_5f52;
 
-// v13: optional genetic plasticity perturbations shared across one target neuron.
-pub const RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION: u32 = 13;
+// v14: opposite demonstration/scoring controls also accept one fixed copy/reve name.
+pub const RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION: u32 = 14;
 
 /// Search controls actually used by the asexual ticket ecology. Speciation,
 /// crossover, and scalar-fitness selection are deliberately absent.
