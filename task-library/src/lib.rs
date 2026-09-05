@@ -20,8 +20,10 @@ pub struct Observation {
 #[derive(Debug, Clone, Copy)]
 pub struct Transition {
     pub reward: f32,
-    /// Correct action for evaluator-only probability diagnostics. This is not
-    /// included in the next observation.
+    /// Correct action for evaluator-only scored diagnostics. `None` marks a
+    /// context step. Frozen probes score only `Some` steps; learning retains
+    /// full-stream accuracy and also measures non-END scored content separately.
+    /// This metadata is not an observation or a learner-visible teaching target.
     pub expected_action: Option<Symbol>,
     /// Categorical target explicitly revealed to the learner after it has
     /// predicted. This is distinct from evaluator-only correctness metadata;

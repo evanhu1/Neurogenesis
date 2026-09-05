@@ -1,5 +1,13 @@
 # 2026-08-25: co-evolutionary text-forge ratchet + learnability frontier
 
+> 2026-09-04 interpretation correction: consult the
+> [measurement audit](../reports/2026-09-04-measurement-audit.md) before using the
+> mechanism claims below. Original numerical observations are retained. Symbolic
+> v0 was teacher-forced with prefix-inclusive accuracy and repeated demos; forge
+> v1 scoring had a learning-rule mismatch and a repetition-sampling defect.
+> These results do not establish a memory wall or an open-ended capability ratchet.
+
+
 Status: completed
 Date: 2026-08-25
 Slug: 2026-08-25-coev-text-forge-ratchet

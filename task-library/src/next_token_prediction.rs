@@ -146,8 +146,8 @@ impl NextTokenPredictionTask {
             }
             state = mix64(state);
             let word = if biased {
-                let repeat_roll = mix64(state ^ 0x524550_454154 >> 8) as f32
-                    / ((1_u32 << 24) as f32);
+                let repeat_roll =
+                    ((mix64(state ^ 0x524550_454154) >> 40) as f32 + 0.5) / ((1_u32 << 24) as f32);
                 if !used.is_empty()
                     && self.config.repeat_rate > 0.0
                     && repeat_roll < self.config.repeat_rate

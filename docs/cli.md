@@ -62,10 +62,13 @@ Shared options:
   times-gain trace. e-prop is the confirmed improvement on temporally deep
   prediction; the two coincide when a node's leak time constant is minimal.
 - `--hidden-feedback reward|categorical`: hidden-neuron third factor when a
-  categorical target is revealed. `reward` (default) modulates by scalar reward
-  surprise; `categorical` projects the full output error through a fixed random
-  per-neuron sign row (direct feedback alignment, no transported forward
-  weights). Experimental: did not beat the reward default on the hard passage.
+  categorical target is revealed. `reward` is the legacy label for the default
+  policy: scalar reward surprise in critic tasks, evolved neuromodulatory
+  channels in predictive-coding tasks. `categorical` explicitly selects the
+  existing fixed random per-neuron sign projection of output error, scaled by
+  the evolved scalar receptor, including in critic-free predictive coding.
+  Neither policy transports forward weights. Schema12 fixes the formerly
+  ignored fixed-feedback option in PC mode; its usefulness there is under study.
 - `--selection tournament|truncation|proportional`: offspring-allocation scheme
   (default `tournament`). `truncation` gives the top `--truncation-survivors`
   parents equal shares; `proportional` uses ticket-proportional stochastic
@@ -79,8 +82,8 @@ Shared options:
 - `--param key=value`: override an asexual mutation parameter. Valid keys are
   printed by `cli ecology help` and invalid keys fail explicitly. Search is
   WANN-NEAT: founders are minimal (each enabled source→output pair wired with
-  probability `initial_connection_fraction`, default 0.25 — next-token
-  presets 1.0 because its transition table lives in plastic readout weights —
+  probability `initial_connection_fraction`, default 0.25 — prediction tasks (`next-token` and `symbolic`)
+  preset 1.0 because its transition table lives in plastic readout weights —
   plus the canonical self-recurrent loop), every hidden node carries a
   heritable activation function from the ten-function weight-agnostic set
   (random at birth and on insert-node), and `mutate_activation_probability`
@@ -92,6 +95,11 @@ Shared options:
   rewarded tap at a time and relays chain into deeper delays. Relay copies are
   held canonical (weight one, non-plastic, saturating-linear) — evolution owns
   whether a tap exists and what it reads out, not what the copy computes.
+  `mutate_plasticity_by_neuron` (default false, schema13) applies the same
+  genetic coefficient perturbation to all eligible edges entering one sampled
+  target neuron, preserving their differences except clipping. The mutation
+  probability and eligible-edge sampling stay the same. This changes genetic
+  search granularity only; runtime learning, weights and topology are unchanged.
   `input_delay_line_depth` (default 0) instead seeds a complete delay line of
   that depth into founders; leave it at zero to require that evolution
   discover the structure itself.
@@ -150,18 +158,107 @@ $CLI ecology symbolic --seed 7 --population 512 --generations 200 \
 
 Each instance teaches one English-named string operation (`copy`, `reve`,
 `rota`, `dupl`, `cyph`) through demonstration pairs (`reve cat tac`) and probes
-with fresh query words. Demo streams never repeat verbatim, so lifetime
-memorization cannot fit even the training data — execution requires a
-character register plus instruction latching.
+with independently sampled query words (v0 does not reject accidental overlap).
+The same demonstration stream repeats for every learning pass. Ordinary training
+panels remain fixed across generations. Fixed operation names do not by themselves
+require lifetime induction.
 
 Task options: `--ops LIST`, `--word-len N`, `--demos N`, `--queries N`,
-`--learning-passes N`, `--predictive-coding true|false`.
+`--learning-passes N`, `--predictive-coding true|false`,
+`--probe-feedback autonomous|teacher-forced` (default `autonomous`), and
+`--distinct-words true|false` (default false; implied by scrambled bindings).
+Fixed-name tasks allow word length one for execution calibration; copy/reverse
+binding controls require at least two. Distinct sampling keeps all demo/query
+source words different and uses at most half the available word space.
+
+Autonomous probes supply the query prefix, then echo the learner's own previous
+answer character. Teacher-forced probes supply the previous correct character
+and are a separate diagnostic contract. Both use a task-defined answer window
+(target length plus END); an early END is an error, not early successful
+termination. Plasticity is frozen by default. With the generic
+`--learn-from-probe-context true` option, the same local predictive-coding rule
+updates on naturally supplied unscored prefix tokens only. No answer or END target
+is used for probe learning. This requires critic-free categorical prediction.
+`probe_context_learning_ticks` records the number of such updates; answer emission
+remains without teacher feedback. Use the same policy during evolution and audits
+when evaluating that contract. The adapter applies its configured dynamics
+reset at each probe trial boundary.
+
+Schema v9 counts only scored answer positions in `accuracy`/`probe_accuracy`.
+`probe_content_accuracy` excludes END (letters for symbolic, letters/spaces for
+next-token); `probe_end_accuracy` measures END separately. Numerator/denominator
+counts accompany both. `exact_string_rate` requires the entire answer including
+END. `mean_probe_sequence_probability` is the product over scored positions
+across all queries in an instance, averaged over instances, not an exact-answer
+rate. Historical v8 symbolic accuracy included unscored prefixes.
+
+Schema10 adds `learning_content_accuracy` and its numerator/denominator. Symbolic
+content is demonstration answer letters only; next-token content is non-END
+characters. `learning_accuracy` retains full-stream accuracy, including predictable
+instruction/format tokens. Schema11 adds the opt-in query-context learning policy
+and count. Trace `teaching_target` reconstructs the naturally emitted learning
+stream; `expected_action` marks scored content and can be absent for context.
+
+Audit an environment directly, with a fixed action `a` and no brain or search:
+
+```bash
+$CLI ecology symbolic trace --seed 7 --ops copy --word-len 2 \
+  --learning-passes 1 --probe-feedback autonomous
+```
+
+`trace` emits JSONL observations, evaluator-only expected actions, learner-visible
+teaching targets, events, and boundaries for the requested instance (default zero). `--seed` here is the
+raw environment panel seed, not the ecology run/audit seed. It also supports
+`next-token`. This is protocol instrumentation, not a competence baseline.
+
+The default cipher has only four demonstration words. It cannot expose all
+random letter mappings reliably; establish an information ceiling before setting
+an accuracy gate. Repeating the demonstrations does not improve coverage.
+
+Randomized acquisition controls (currently require `--ops copy,reve`):
+
+- `--bindings fixed|scrambled` (default fixed). Scrambled bindings assign the
+  two names to copy/reverse independently per instance. The first demonstration
+  is non-palindromic, all demo/query source words are distinct, and queries are
+  absent from the demos. At most half the word space may be requested.
+- `--demonstrations correct|none|misleading` (default correct). All controls
+  generate the same bindings and words before changing the stream. `none` skips
+  lifetime training but retains the nominal demo count for paired sampling;
+  `misleading` demonstrates the opposite operation with the same length/dose.
+- `--score-binding bound|opposite` (default bound). Opposite scoring is an
+  evaluator-only control for autonomous copy/reverse probes. It changes the
+  expected answers while leaving every learner-visible observation unchanged.
+  Use it to measure whether misleading demos induce the demonstrated operation.
+- `--feedback-channels N` is the existing generic search parameter for evolved
+  predictive-coding feedback channels. Zero disables the hidden teaching path;
+  four enables that existing mechanism without adding a task representation.
+
+`ecology TASK evaluate RESULT --per-instance true` adds ordered per-instance
+metrics, grouping rollouts of the same instance. The aggregate audit is unchanged;
+this optional diagnostic repeats evaluation and never allocates offspring.
+`ecology TASK evaluate RESULT --trace-instance N` additionally repeats the first
+rollout of one sealed instance and emits its actual observations, actions,
+logits/probabilities (in the accompanying `action_symbols` order), teaching targets,
+scored targets, learning flags and trial boundaries. This audit-only trace uses
+the same agent execution path; it never changes selection or supplies an answer
+for learning. `N` is an index into the requested sealed panel, not a raw seed.
+Normal evolution compiles without trace capture. This differs from environment
+`trace`, which uses a fixed action and has no brain.
+
+`--lesion internal-plasticity` zeros both scalar and feedback-channel hidden
+receptors, including the predictive-coding pathway. `trace --instance N` selects
+an environment instance index under the raw trace panel seed.
 
 Co-evolutionary forging (`next-token` only): `--coevolve true
 --forge-population N --forge-snippets S` runs an adversarial forge population
 that biases half of each training panel; audits remain on the neutral
 generator, and a `<result>.forges.json` trajectory sidecar records hardness
-per generation.
+per generation. Forge scoring inherits the learner's learning rule, temporal
+credit, normalization, sampling, and feedback settings; only scoring panel size
+changes (one rollout per snippet). Its sidecar records that configuration and
+nonzero learning-update counts. The repaired v1 also corrects repetition sampling;
+its results are a distinct contract from archived v1. Critic-free tasks reject
+reward-prediction learning because it supplies no learning signal in that mode.
 
 ### Progress and results
 

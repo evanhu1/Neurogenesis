@@ -64,7 +64,11 @@ impl WordForgeGenome {
     /// Shannon entropy of the induced word distribution (nats) — ratchet
     /// telemetry: collapsing toward a few words shows up as falling entropy.
     fn weight_entropy(&self) -> f32 {
-        let max = self.log_weights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let max = self
+            .log_weights
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max);
         let weights: Vec<f32> = self.log_weights.iter().map(|w| (*w - max).exp()).collect();
         let total: f32 = weights.iter().sum();
         weights
@@ -103,6 +107,8 @@ struct ForgePointInternal {
     mean_hardness: f32,
     mean_repeat_rate: f32,
     champion_entropy: f32,
+    nonzero_action_updates: u64,
+    nonzero_internal_updates: u64,
 }
 
 /// Shared mutable co-evolution state. Interior mutability is required because
@@ -114,6 +120,8 @@ struct ForgeShared {
     snippet_length: usize,
     forge_snippets: usize,
     learning_passes: usize,
+    predictive_coding: bool,
+    scoring_agent: AgentEvaluationConfig,
     reference_brains: usize,
     forges: Vec<(u64, WordForgeGenome)>,
     finalized_generation: u32,
@@ -125,10 +133,13 @@ struct ForgeShared {
 impl ForgeShared {
     fn champion(&self) -> WordForgeGenome {
         // Hardest forge from the latest ranking (index 0 after each advance).
-        self.forges.first().map(|(_, g)| g.clone()).unwrap_or_else(|| WordForgeGenome {
-            log_weights: vec![0.0; LEXICON.len()],
-            repeat_rate: 0.0,
-        })
+        self.forges
+            .first()
+            .map(|(_, g)| g.clone())
+            .unwrap_or_else(|| WordForgeGenome {
+                log_weights: vec![0.0; LEXICON.len()],
+                repeat_rate: 0.0,
+            })
     }
 
     fn advance_if_due(&mut self, generation: u32) -> Result<()> {
@@ -136,11 +147,13 @@ impl ForgeShared {
             return Ok(());
         }
         if generation > 0 && !self.best_brains.is_empty() {
+            let mut nonzero_action_updates = 0;
+            let mut nonzero_internal_updates = 0;
             let mut scored: Vec<(f32, u64, &WordForgeGenome)> = Vec::new();
             for (forge_id, forge) in &self.forges {
                 let mut accuracy_sum = 0.0_f64;
                 for ranked in &self.best_brains {
-                    accuracy_sum += score_forge_against_brain(&ForgeScoreRequest {
+                    let metrics = score_forge_against_brain(&ForgeScoreRequest {
                         forge,
                         brain_genome: &ranked.genome,
                         run_seed: self.run_seed,
@@ -149,7 +162,12 @@ impl ForgeShared {
                         snippets: self.forge_snippets,
                         snippet_length: self.snippet_length,
                         learning_passes: self.learning_passes,
+                        predictive_coding: self.predictive_coding,
+                        agent: &self.scoring_agent,
                     })?;
+                    accuracy_sum += metrics.accuracy;
+                    nonzero_action_updates += metrics.nonzero_action_edge_update_count;
+                    nonzero_internal_updates += metrics.nonzero_internal_edge_update_count;
                 }
                 let mean_accuracy = accuracy_sum / self.best_brains.len() as f64;
                 scored.push(((1.0 - mean_accuracy) as f32, *forge_id, forge));
@@ -163,6 +181,8 @@ impl ForgeShared {
                 mean_repeat_rate: scored.iter().map(|(_, _, g)| g.repeat_rate).sum::<f32>()
                     / scored.len() as f32,
                 champion_entropy: scored[0].2.weight_entropy(),
+                nonzero_action_updates,
+                nonzero_internal_updates,
             });
 
             // Reproduce: exact elite + fixed-K tournaments over hardness.
@@ -208,6 +228,10 @@ impl CoEvolutionaryTask {
     ) -> Self {
         let snippet_length = config.snippet_length;
         let learning_passes = config.learning_passes;
+        let predictive_coding = config.predictive_coding;
+        let mut scoring_agent = agent.clone();
+        scoring_agent.training_instances = forge_snippets;
+        scoring_agent.training_rollouts = 1;
         let forges = (0..forge_population)
             .map(|index| (index as u64, WordForgeGenome::random(run_seed, index)))
             .collect();
@@ -221,6 +245,8 @@ impl CoEvolutionaryTask {
                 snippet_length,
                 forge_snippets,
                 learning_passes,
+                predictive_coding,
+                scoring_agent,
                 reference_brains: 3,
                 forges,
                 finalized_generation: 0,
@@ -296,7 +322,7 @@ impl ResourceEcologyTask for CoEvolutionaryTask {
         };
         // Panel split: neutral half preserves the static-baseline ticket floor;
         // forged half carries the adversarial pressure.
-        let total = self.inner.evaluation_lifetimes();
+        let total = self.inner.agent.training_instances;
         let forged_count = total / 2;
         let neutral_count = total - forged_count;
         let mut combined = CombinedState::empty();
@@ -305,12 +331,8 @@ impl ResourceEcologyTask for CoEvolutionaryTask {
             let mut neutral_agent = self.inner.agent.clone();
             neutral_agent.training_instances = neutral_count;
             let neutral_ecology = TaskEcology::new(self.inner.task.clone(), neutral_agent);
-            let mut neutral_state = neutral_ecology.initialize_lifetime(
-                genome,
-                individual_id,
-                run_seed,
-                generation,
-            )?;
+            let mut neutral_state =
+                neutral_ecology.initialize_lifetime(genome, individual_id, run_seed, generation)?;
             combined.append_from(&mut neutral_state);
         }
         if forged_count > 0 {
@@ -411,12 +433,14 @@ struct ForgeScoreRequest<'a> {
     snippets: usize,
     snippet_length: usize,
     learning_passes: usize,
+    predictive_coding: bool,
+    agent: &'a AgentEvaluationConfig,
 }
 
 /// Accuracy of one brain after within-lifetime acquisition on a forge-biased
 /// panel. Reuses the canonical evaluator end-to-end (learning passes included)
 /// so hardness reflects genuine acquisition difficulty, not raw transfer.
-fn score_forge_against_brain(req: &ForgeScoreRequest) -> Result<f64> {
+fn score_forge_against_brain(req: &ForgeScoreRequest) -> Result<crate::SymbolicEcologyMetrics> {
     let ForgeScoreRequest {
         forge,
         brain_genome,
@@ -426,29 +450,27 @@ fn score_forge_against_brain(req: &ForgeScoreRequest) -> Result<f64> {
         snippets,
         snippet_length,
         learning_passes,
+        predictive_coding,
+        agent,
     } = req;
     let mut config = NextTokenPredictionConfig {
         generalize: true,
         snippet_length: *snippet_length,
         learning_passes: (*learning_passes).max(1),
-        predictive_coding: true,
+        predictive_coding: *predictive_coding,
         ..Default::default()
     };
     forge.apply_to(&mut config);
     let task = task_library::next_token_prediction::NextTokenPredictionTask { config };
-    let agent = AgentEvaluationConfig {
-        training_instances: (*snippets).max(1),
-        exploration_temperature: 1.0,
-        action_selection: crate::ActionSelection::Greedy,
-        ..Default::default()
-    };
-    let ecology = TaskEcology::new(task, agent);
+    let mut scoring_agent = (*agent).clone();
+    scoring_agent.training_instances = (*snippets).max(1);
+    scoring_agent.training_rollouts = 1;
+    let ecology = TaskEcology::new(task, scoring_agent);
     let scoped_seed = mix64(*run_seed ^ FORGE_DOMAIN ^ forge_id.rotate_left(13));
     let mut state = ecology.initialize_lifetime(brain_genome, 0, scoped_seed, *generation)?;
     let metrics = ecology.evaluate_instances_serial(brain_genome, state.instances_mut());
-    Ok(metrics.accuracy)
+    Ok(metrics)
 }
-
 
 /// Run the dual-population co-evolutionary search. Returns the standard result
 /// artifact payload plus the forge-pressure trajectory sidecar payload.
@@ -477,12 +499,20 @@ pub fn run_co_evolution_next_token(
     }
     let task = CoEvolutionaryTask::new(task_config, agent, seed, forge_population, forge_snippets);
     let shared = Arc::clone(&task.shared);
-    let result =
-        run_resource_ecology(&task, search, ecology, seed_genome_config, seed, on_generation)?;
+    let result = run_resource_ecology(
+        &task,
+        search,
+        ecology,
+        seed_genome_config,
+        seed,
+        on_generation,
+    )?;
     let trajectory = {
         let state = shared.lock().expect("forge state lock");
         serde_json::json!({
-            "algorithm_extension": "co_evolution_text_forge_v1",
+            "algorithm_extension": "co_evolution_text_forge_v1_repaired",
+            "scoring_agent": state.scoring_agent,
+            "predictive_coding": state.predictive_coding,
             "forge_population": state.forges.len(),
             "snippet_length": state.snippet_length,
             "points": state.trajectory.iter().map(|p| serde_json::json!({
@@ -491,6 +521,8 @@ pub fn run_co_evolution_next_token(
                 "mean_hardness": p.mean_hardness,
                 "mean_repeat_rate": p.mean_repeat_rate,
                 "champion_weight_entropy": p.champion_entropy,
+                "scoring_nonzero_action_updates": p.nonzero_action_updates,
+                "scoring_nonzero_internal_updates": p.nonzero_internal_updates,
             })).collect::<Vec<_>>(),
         })
     };

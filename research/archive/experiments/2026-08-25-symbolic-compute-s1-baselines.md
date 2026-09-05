@@ -1,6 +1,14 @@
 # 2026-08-25: symbolic compute S1 baselines (English-grounded operations)
 
-Status: completed (round 1); follow-up dose/register arms running
+> 2026-09-04 interpretation correction: consult the
+> [measurement audit](../reports/2026-09-04-measurement-audit.md) before using the
+> mechanism claims below. Original numerical observations are retained. Symbolic
+> v0 was teacher-forced with prefix-inclusive accuracy and repeated demos; forge
+> v1 scoring had a learning-rule mismatch and a repetition-sampling defect.
+> These results do not establish a memory wall or an open-ended capability ratchet.
+
+
+Status: completed (round 1); follow-up arms were aborted and are superseded by measurement repair
 
 ## Question
 

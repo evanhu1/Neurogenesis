@@ -5,8 +5,8 @@
 //! fresh query words (`reve dog` → emit `god`). The brain must (a) remember
 //! which English instruction word is active across the whole episode, and
 //! (b) execute the bound transformation character-by-character. Name bindings
-//! are fixed in v0; the co-evolutionary forge will scramble them later so
-//! grounding is earned by demonstration alone.
+//! can be fixed or scrambled per instance for copy/reverse acquisition.
+//! Demonstration and scoring controls are environment semantics only.
 //!
 //! Operations span a difficulty ladder:
 //! - `copy`  identity (k=1 causal, memory of one word-span required)
@@ -27,6 +27,39 @@ pub const OP_WORDS: [&str; 5] = ["copy", "reve", "rota", "dupl", "cyph"];
 
 const DOMAIN: u64 = 0x5359_4D43_4F4D_5055; // "SYMCOMPU"
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProbeFeedback {
+    #[default]
+    Autonomous,
+    TeacherForced,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NameBindings {
+    #[default]
+    Fixed,
+    Scrambled,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Demonstrations {
+    #[default]
+    Correct,
+    None,
+    Misleading,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScoreBinding {
+    #[default]
+    Bound,
+    Opposite,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymbolicComputeConfig {
     pub ops: Vec<String>,
@@ -35,6 +68,11 @@ pub struct SymbolicComputeConfig {
     pub n_probes: usize,
     pub learning_passes: usize,
     pub predictive_coding: bool,
+    pub probe_feedback: ProbeFeedback,
+    pub bindings: NameBindings,
+    pub demonstrations: Demonstrations,
+    pub score_binding: ScoreBinding,
+    pub distinct_words: bool,
 }
 
 impl Default for SymbolicComputeConfig {
@@ -46,6 +84,11 @@ impl Default for SymbolicComputeConfig {
             n_probes: 2,
             learning_passes: 3,
             predictive_coding: true,
+            probe_feedback: ProbeFeedback::Autonomous,
+            bindings: NameBindings::Fixed,
+            demonstrations: Demonstrations::Correct,
+            score_binding: ScoreBinding::Bound,
+            distinct_words: false,
         }
     }
 }
@@ -56,7 +99,9 @@ pub struct SymbolicComputeTask {
 }
 
 fn op_word(name: &str) -> Vec<Symbol> {
-    name.chars().map(|c| Symbol::from_ascii_char(c).expect("op names are ascii")).collect()
+    name.chars()
+        .map(|c| Symbol::from_ascii_char(c).expect("op names are ascii"))
+        .collect()
 }
 
 fn apply_op(op: &str, src: &[char], cipher: &[u8; 26]) -> String {
@@ -72,7 +117,10 @@ fn apply_op(op: &str, src: &[char], cipher: &[u8; 26]) -> String {
             out
         }
         "dupl" => src.iter().flat_map(|c| [*c, *c]).collect(),
-        "cyph" => src.iter().map(|c| cipher[((*c as u8) - b'a') as usize] as char).collect(),
+        "cyph" => src
+            .iter()
+            .map(|c| cipher[((*c as u8) - b'a') as usize] as char)
+            .collect(),
         other => unreachable!("validated op `{other}`"),
     }
 }
@@ -85,11 +133,12 @@ pub struct SymbolicComputeState {
     /// First index within a probe episode where characters are scored.
     scored_start: usize,
     position: usize,
+    learning_cursor: usize,
     learning_episode_ok: bool,
     probe_index: usize,
     probe_cursor: usize,
     probe_episode_ok: bool,
-    done: bool,
+    previous_action: Symbol,
 }
 
 impl SymbolicComputeState {
@@ -99,79 +148,117 @@ impl SymbolicComputeState {
         } else {
             self.learning[self.position - 1]
         };
-        Observation { symbol: Some(symbol) }
+        Observation {
+            symbol: Some(symbol),
+        }
     }
 
-    fn observe_probe(&self) -> Observation {
+    fn observe_probe(&self, feedback: ProbeFeedback) -> Observation {
         let stream = &self.probes[self.probe_index];
         let symbol = if self.probe_cursor == 0 {
             Symbol::End
+        } else if feedback == ProbeFeedback::Autonomous && self.probe_cursor > self.scored_start {
+            self.previous_action
         } else {
             stream[self.probe_cursor - 1]
         };
-        Observation { symbol: Some(symbol) }
+        Observation {
+            symbol: Some(symbol),
+        }
     }
 }
 
 impl SymbolicComputeTask {
-    fn build_instance(
-        &self,
-        rng: &mut ChaCha8Rng,
-    ) -> (Vec<Symbol>, Vec<(Vec<Symbol>, usize)>) {
-        let op_name = self.config.ops[rng.random_range(0..self.config.ops.len())].clone();
+    fn build_instance(&self, rng: &mut ChaCha8Rng) -> SymbolicComputeState {
+        let name_index = rng.random_range(0..self.config.ops.len());
+        let op_name = &self.config.ops[name_index];
         let mut cipher: Vec<u8> = (b'a'..=b'z').collect();
         cipher.shuffle(rng);
         let mut cipher_arr = [0_u8; 26];
         cipher_arr.copy_from_slice(&cipher);
-
-        let mut word = || -> Vec<char> {
-            (0..self.config.word_len).map(|_| (rng.random_range(b'a'..=b'z')) as char).collect()
+        let scrambled = self.config.bindings == NameBindings::Scrambled;
+        let distinct = scrambled || self.config.distinct_words;
+        let operation = if scrambled && rng.random_bool(0.5) {
+            &self.config.ops[1 - name_index]
+        } else {
+            op_name
         };
+        let opposite = if operation == "copy" { "reve" } else { "copy" };
 
-        let mut learning = Vec::new();
-        for _ in 0..self.config.n_demos {
-            let src = word();
-            let tgt = apply_op(&op_name, &src, &cipher_arr);
-            for c in op_word(&op_name) {
-                learning.push(c);
+        // Materialize the same draws before applying any demo/scoring control.
+        // The scrambled contract requires informative demos and fresh queries.
+        let mut words: Vec<Vec<char>> =
+            Vec::with_capacity(self.config.n_demos + self.config.n_probes);
+        for index in 0..self.config.n_demos + self.config.n_probes {
+            loop {
+                let word: Vec<char> = (0..self.config.word_len)
+                    .map(|_| rng.random_range(b'a'..=b'z') as char)
+                    .collect();
+                if (distinct && words.contains(&word))
+                    || (scrambled && index == 0 && word.iter().eq(word.iter().rev()))
+                {
+                    continue;
+                }
+                words.push(word);
+                break;
             }
-            learning.push(Symbol::Space);
-            for c in &src {
-                learning.push(Symbol::from_ascii_char(*c).expect("lowercase"));
-            }
-            learning.push(Symbol::Space);
-            for c in tgt.chars() {
-                learning.push(Symbol::from_ascii_char(c).expect("cipher output is lowercase"));
-            }
-            learning.push(Symbol::End);
         }
 
+        let demo_operation = if self.config.demonstrations == Demonstrations::Misleading {
+            opposite
+        } else {
+            operation.as_str()
+        };
+        let query_operation = if self.config.score_binding == ScoreBinding::Opposite {
+            opposite
+        } else {
+            operation.as_str()
+        };
+
+        // Every episode has the same instruction/input prefix length.
+        let scored_start = op_name.len() + 1 + self.config.word_len + 1;
+        let mut learning = Vec::new();
         let mut probes = Vec::new();
-        let mut scored_starts = Vec::new();
-        for _ in 0..self.config.n_probes {
-            let q_src = word();
-            let q_tgt = apply_op(&op_name, &q_src, &cipher_arr);
-            let mut stream = Vec::new();
-            for c in op_word(&op_name) {
-                stream.push(c);
+        for (index, src) in words.iter().enumerate() {
+            let demo = index < self.config.n_demos;
+            if demo && self.config.demonstrations == Demonstrations::None {
+                continue;
             }
+            let operation = if demo {
+                demo_operation
+            } else {
+                query_operation
+            };
+            let target = apply_op(operation, src, &cipher_arr);
+            let mut stream = op_word(op_name);
             stream.push(Symbol::Space);
-            for c in &q_src {
+            for c in src {
                 stream.push(Symbol::from_ascii_char(*c).expect("lowercase"));
             }
             stream.push(Symbol::Space);
-            // Scoring region begins at the first target character and includes
-            // the trailing END (predicting termination after a full answer).
-            let scored_start = stream.len();
-            for c in q_tgt.chars() {
+            for c in target.chars() {
                 stream.push(Symbol::from_ascii_char(c).expect("lowercase"));
             }
             stream.push(Symbol::End);
-            scored_starts.push(scored_start);
-            probes.push(stream);
+            if demo {
+                learning.extend(stream);
+            } else {
+                probes.push(stream);
+            }
         }
 
-        (learning, probes.into_iter().zip(scored_starts).collect())
+        SymbolicComputeState {
+            learning: learning.repeat(self.config.learning_passes),
+            probes,
+            scored_start,
+            position: 0,
+            learning_cursor: 0,
+            learning_episode_ok: true,
+            probe_index: 0,
+            probe_cursor: 0,
+            probe_episode_ok: true,
+            previous_action: Symbol::End,
+        }
     }
 }
 
@@ -196,14 +283,42 @@ impl SymbolicTask for SymbolicComputeTask {
                 bail!("unknown operation `{op}`; valid: {OP_WORDS:?}");
             }
         }
-        if self.config.word_len < 2 {
-            bail!("word length must be at least two");
+        if self.config.word_len == 0 {
+            bail!("word length must be positive");
         }
         if self.config.n_demos == 0 || self.config.n_probes == 0 {
             bail!("demos and queries must be positive");
         }
         if self.config.learning_passes == 0 {
             bail!("learning passes must be positive");
+        }
+        let needs_pair = self.config.bindings == NameBindings::Scrambled
+            || self.config.demonstrations == Demonstrations::Misleading
+            || self.config.score_binding == ScoreBinding::Opposite;
+        let copy_reverse_pair = self.config.ops.len() == 2
+            && self.config.ops.iter().any(|op| op == "copy")
+            && self.config.ops.iter().any(|op| op == "reve");
+        if needs_pair && !copy_reverse_pair {
+            bail!("scrambled bindings, misleading demos, and opposite scoring require --ops copy,reve");
+        }
+        if needs_pair && self.config.word_len < 2 {
+            bail!("copy/reverse binding controls require word length at least two");
+        }
+        if self.config.score_binding == ScoreBinding::Opposite
+            && self.config.probe_feedback != ProbeFeedback::Autonomous
+        {
+            bail!("opposite scoring requires autonomous probes to preserve observations");
+        }
+        if self.config.bindings == NameBindings::Scrambled || self.config.distinct_words {
+            let available = (0..self.config.word_len).fold(1usize, |n, _| n.saturating_mul(26));
+            let requested = self
+                .config
+                .n_demos
+                .checked_add(self.config.n_probes)
+                .ok_or_else(|| anyhow::anyhow!("demo/query count overflow"))?;
+            if requested > available / 2 {
+                bail!("distinct demo/query words must use at most half the word space");
+            }
         }
         Ok(())
     }
@@ -225,6 +340,9 @@ impl SymbolicTask for SymbolicComputeTask {
     }
 
     fn max_steps_per_instance(&self) -> usize {
+        if self.config.demonstrations == Demonstrations::None {
+            return 0;
+        }
         // Recomputed cheaply: demo episodes dominate; mirrors state size below.
         self.config.n_demos
             * (4 + 1 + self.config.word_len + 1 + self.config.word_len * 2 + 1)
@@ -232,30 +350,10 @@ impl SymbolicTask for SymbolicComputeTask {
     }
 
     fn start(&self, panel_seed: u64, instance: usize) -> Self::State {
-        let mut rng =
-            ChaCha8Rng::seed_from_u64(mix64(panel_seed ^ DOMAIN ^ (instance as u64).rotate_left(23)));
-        let (mut learning, probes_raw) = self.build_instance(&mut rng);
-
-        // Duplicate the learning stream once per pass (teacher forcing).
-        let single = learning.clone();
-        for _ in 1..self.config.learning_passes {
-            learning.extend_from_slice(&single);
-        }
-
-        let probes = probes_raw.iter().map(|(stream, _)| stream.clone()).collect::<Vec<_>>();
-        let scored_start = probes_raw.first().map(|(_, st)| *st).unwrap_or(0);
-
-        SymbolicComputeState {
-            learning,
-            probes,
-            scored_start,
-            position: 0,
-            learning_episode_ok: true,
-            probe_index: 0,
-            probe_cursor: 0,
-            probe_episode_ok: true,
-            done: false,
-        }
+        let mut rng = ChaCha8Rng::seed_from_u64(mix64(
+            panel_seed ^ DOMAIN ^ (instance as u64).rotate_left(23),
+        ));
+        self.build_instance(&mut rng)
     }
 
     fn observe(&self, state: &Self::State) -> Observation {
@@ -264,21 +362,23 @@ impl SymbolicTask for SymbolicComputeTask {
 
     fn step(&self, state: &mut Self::State, action: Symbol) -> Transition {
         let expected = state.learning[state.position];
+        let scored = state.learning_cursor >= state.scored_start;
         let correct = action == expected;
-        if correct {
-            state.learning_episode_ok &= true;
-        } else {
-            state.learning_episode_ok = false;
-        }
+        state.learning_episode_ok &= correct;
         state.position += 1;
-        let trial_outcome =
-            if expected == Symbol::End { Some(state.learning_episode_ok) } else { None };
+        state.learning_cursor += 1;
+        let trial_outcome = if expected == Symbol::End {
+            Some(state.learning_episode_ok)
+        } else {
+            None
+        };
         if expected == Symbol::End {
             state.learning_episode_ok = true;
+            state.learning_cursor = 0;
         }
         Transition {
             reward: if correct { 1.0 } else { -1.0 },
-            expected_action: Some(expected),
+            expected_action: scored.then_some(expected),
             teaching_target: Some(expected),
             success_events: 0,
             correct,
@@ -295,11 +395,10 @@ impl SymbolicTask for SymbolicComputeTask {
         state.probe_index = 0;
         state.probe_cursor = 0;
         state.probe_episode_ok = true;
-        state.done = false;
     }
 
     fn probe_observe(&self, state: &Self::State) -> Observation {
-        state.observe_probe()
+        state.observe_probe(self.config.probe_feedback)
     }
 
     fn probe_step(&self, state: &mut Self::State, action: Symbol) -> Transition {
@@ -307,31 +406,30 @@ impl SymbolicTask for SymbolicComputeTask {
         let expected = stream[state.probe_cursor];
         let scored = state.probe_cursor >= state.scored_start;
         let correct = action == expected;
+        state.previous_action = action;
         if scored && !correct {
             state.probe_episode_ok = false;
         }
         state.probe_cursor += 1;
         let at_end = expected == Symbol::End;
-        let last_probe = state.probe_index + 1 == state.probes.len();
+        let done = at_end && state.probe_index + 1 == state.probes.len();
         let success_events = u32::from(scored && correct);
         let trial_outcome = at_end.then_some(state.probe_episode_ok);
-        if at_end {
-            if last_probe {
-                state.done = true;
-            } else {
-                state.probe_index += 1;
-                state.probe_cursor = 0;
-                state.probe_episode_ok = true;
-            }
+        if at_end && !done {
+            state.probe_index += 1;
+            state.probe_cursor = 0;
+            state.probe_episode_ok = true;
         }
         Transition {
             reward: if correct { 1.0 } else { -1.0 },
-            expected_action: Some(expected),
-            teaching_target: None,
+            expected_action: scored.then_some(expected),
+            // The prefix is naturally emitted as the next observation. No
+            // answer label is ever supplied for learning during the probe.
+            teaching_target: (!scored).then_some(expected),
             success_events,
             correct,
             trial_outcome,
-            done: state.done,
+            done,
         }
     }
 }

@@ -28,7 +28,7 @@ task-library::SymbolicTask
 ```
 
 `evolution::TaskEcology<T>` is the only adapter. It owns genome expression,
-sensory encoding, action sampling, learning, frozen probes, panel construction,
+sensory encoding, action sampling, learning, probe learning policy, panel construction,
 agent-state policy at semantic trial boundaries, controls, metrics, and the
 conversion from task success events to reproductive tickets.
 
@@ -50,9 +50,18 @@ mutation, audits, and artifacts. Reproduction never occurs inside evaluation.
 - `symbolic`: the north-star task. English instruction words (`copy`, `reve`,
   `rota`, `dupl`, `cyph`) name string operations; each instance teaches one
   operation through demonstration pairs (`reve cat tac`) and probes with fresh
-  query words. Demo streams never repeat verbatim, so readout memorization
-  cannot fit even the training data — execution requires a character register
-  (word-span memory) plus instruction latching.
+  query words. Demonstrations repeat across learning passes. Autonomous probes
+  echo the agent's own answers; teacher-forced feedback remains diagnostic.
+  Only answer positions enter probe metrics, with content and END reported
+  separately. The optional scrambled copy/reverse contract has informative
+  demonstrations and distinct held-out query words. Paired correct/absent/
+  misleading demonstrations change only environment content, with no access
+  to neural state. Ordinary fixed-name mode retains historical sampling unless
+  `--distinct-words true` is set. Fixed names allow one-character calibration.
+  The generic opt-in `--learn-from-probe-context true` policy updates from
+  naturally emitted unscored prefix tokens only; scored answers and END never
+  teach. Default probes remain frozen. Separate demonstration-answer metrics
+  distinguish content learning from prediction of instruction syntax.
 
 ## Retired tasks (2026-08-25 cleanup)
 

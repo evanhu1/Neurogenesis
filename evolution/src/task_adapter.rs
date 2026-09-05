@@ -7,7 +7,7 @@ use brain::{
     accumulate_synaptic_eligibilities, apply_three_factor_learning, evaluate_brain_state,
     express_genome, reset_episode_state_preserving_weights, store_action_efference_copy,
     ActionLearningSignal, BrainEvalContext, BrainScratch, EligibilityNormalization,
-    EligibilityRequest, ThreeFactorLearningRequest,
+    EligibilityRequest, ThreeFactorLearningReport, ThreeFactorLearningRequest,
 };
 use serde::{Deserialize, Serialize};
 use task_library::SymbolicTask;
@@ -65,6 +65,10 @@ pub struct AgentEvaluationConfig {
     pub learning_normalization: LearningNormalization,
     pub reset_dynamics_at_trial_boundary: bool,
     pub audit_interval: u32,
+    /// Update from naturally emitted, unscored probe context only. Answer
+    /// labels never drive probe learning. Frozen probes remain the default.
+    #[serde(default)]
+    pub learn_from_probe_context: bool,
     /// Opt-in direct feedback alignment: hidden neurons learn from a fixed
     /// random projection of the categorical output error instead of the scalar
     /// reward surprise. Only active on tasks that reveal teaching targets.
@@ -97,6 +101,7 @@ impl Default for AgentEvaluationConfig {
             learning_normalization: LearningNormalization::None,
             reset_dynamics_at_trial_boundary: true,
             audit_interval: 25,
+            learn_from_probe_context: false,
             hidden_categorical_feedback: false,
             temporal_credit_leaky: true,
         }
@@ -109,6 +114,21 @@ pub struct TaskEcologyConfig<C> {
     pub agent: AgentEvaluationConfig,
 }
 
+/// Read-only audit record, with logits/probabilities in Symbol::ALL order.
+#[derive(Debug, Clone, Serialize)]
+pub struct AgentStepTrace {
+    pub phase: &'static str,
+    pub tick: u64,
+    pub observation: Option<Symbol>,
+    pub action: Symbol,
+    pub action_logits: [f32; Symbol::COUNT],
+    pub probabilities: [f32; Symbol::COUNT],
+    pub expected_action: Option<Symbol>,
+    pub teaching_target: Option<Symbol>,
+    pub learned: bool,
+    pub trial_outcome: Option<bool>,
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct SymbolicEcologyMetrics {
     pub instances: usize,
@@ -118,9 +138,19 @@ pub struct SymbolicEcologyMetrics {
     pub learning_ticks: u64,
     pub learning_correct: u64,
     pub learning_accuracy: f64,
+    pub learning_content_ticks: u64,
+    pub learning_content_correct: u64,
+    pub learning_content_accuracy: f64,
+    pub probe_context_learning_ticks: u64,
     pub probe_ticks: u64,
     pub probe_correct: u64,
     pub probe_accuracy: f64,
+    pub probe_content_ticks: u64,
+    pub probe_content_correct: u64,
+    pub probe_content_accuracy: f64,
+    pub probe_end_ticks: u64,
+    pub probe_end_correct: u64,
+    pub probe_end_accuracy: f64,
     pub mean_probe_target_probability: f64,
     pub mean_probe_sequence_probability: f64,
     pub completed_trials: u64,
@@ -232,16 +262,13 @@ impl<T: SymbolicTask + Clone> TaskEcology<T> {
             genomes
                 .par_iter()
                 .zip(ids)
-                .map(|(genome, id)| {
-                    self.initialize_lifetime(genome, *id, run_seed, generation)
-                })
+                .map(|(genome, id)| self.initialize_lifetime(genome, *id, run_seed, generation))
                 .collect::<Result<Vec<_>>>()
         })?;
 
         // Phase B: drain instances into one flat schedule of evaluation units.
-        let mut flat: Vec<(usize, Instance<T::State>)> = Vec::with_capacity(
-            states.iter().map(|s| s.instances.len()).sum(),
-        );
+        let mut flat: Vec<(usize, Instance<T::State>)> =
+            Vec::with_capacity(states.iter().map(|s| s.instances.len()).sum());
         for (genome_index, state) in states.iter_mut().enumerate() {
             for instance in state.instances.drain(..) {
                 flat.push((genome_index, instance));
@@ -274,46 +301,17 @@ impl<T: SymbolicTask + Clone> TaskEcology<T> {
             acc
         };
         let mut outcomes = Vec::with_capacity(genomes.len());
-        for unit_indices in per_genome_units { 
+        for unit_indices in per_genome_units {
             let mut metrics = SymbolicEcologyMetrics {
                 instances: unit_indices.len(),
                 ..Default::default()
             };
             let mut totals = InstanceScalars::default();
-            let mut probe_sum = 0.0_f64;
             for &unit_index in &unit_indices {
                 let (_, part, scalars) = &partials[unit_index];
-                metrics.brain_synapse_operations += part.brain_synapse_operations;
-                metrics.ticks += part.ticks;
-                metrics.correct += part.correct;
-                metrics.learning_ticks += part.learning_ticks;
-                metrics.learning_correct += part.learning_correct;
-                metrics.probe_ticks += part.probe_ticks;
-                metrics.probe_correct += part.probe_correct;
-                metrics.mean_probe_target_probability += part.mean_probe_target_probability;
-                metrics.completed_trials += part.completed_trials;
-                metrics.successful_trials += part.successful_trials;
-                metrics.resource_units += part.resource_units;
-                metrics.edge_evaluation_count += part.edge_evaluation_count;
-                metrics.internal_edge_evaluation_count += part.internal_edge_evaluation_count;
-                metrics.action_edge_evaluation_count += part.action_edge_evaluation_count;
-                metrics.value_edge_evaluation_count += part.value_edge_evaluation_count;
-                metrics.nonzero_internal_edge_update_count +=
-                    part.nonzero_internal_edge_update_count;
-                metrics.nonzero_action_edge_update_count +=
-                    part.nonzero_action_edge_update_count;
-                metrics.nonzero_value_edge_update_count += part.nonzero_value_edge_update_count;
-                metrics.internal_applied_absolute_delta += part.internal_applied_absolute_delta;
-                metrics.action_applied_absolute_delta += part.action_applied_absolute_delta;
-                metrics.value_applied_absolute_delta += part.value_applied_absolute_delta;
-                metrics.clipped_update_count += part.clipped_update_count;
-                probe_sum += scalars.probe_sequence_probability_sum;
-                totals.rewards += scalars.rewards;
-                totals.errors += scalars.errors;
-                totals.predictions += scalars.predictions;
-                totals.deltas += scalars.deltas;
+                merge_evaluation(&mut metrics, &mut totals, part, scalars);
             }
-            Self::finalize_metrics(&mut metrics, &mut probe_sum, &mut totals);
+            Self::finalize_metrics(&mut metrics, &totals);
             outcomes.push(PopulationOutcome {
                 reproductive_tickets: metrics.resource_units,
                 work: TaskWorkReport {
@@ -371,6 +369,17 @@ impl<T: SymbolicTask + Clone> ResourceEcologyTask for TaskEcology<T> {
         }
     }
     fn validate(&self) -> Result<()> {
+        if !self.task.uses_value_critic()
+            && self.agent.learning_rule != LearningRule::CategoricalPredictionError
+        {
+            bail!("critic-free prediction requires categorical_prediction_error learning");
+        }
+        if self.agent.learn_from_probe_context
+            && (self.task.uses_value_critic()
+                || self.agent.learning_rule != LearningRule::CategoricalPredictionError)
+        {
+            bail!("probe context learning requires critic-free categorical prediction");
+        }
         self.task.validate()?;
         if !self.agent.exploration_temperature.is_finite()
             || self.agent.exploration_temperature <= 0.0
@@ -453,6 +462,28 @@ impl<T: SymbolicTask + Clone> ResourceEcologyTask for TaskEcology<T> {
         cohort: &str,
         audit_seed: u64,
     ) -> Result<Self::AuditEvaluation> {
+        let (mut instances, _) = self.audit_panel(genome, cohort, audit_seed);
+        Ok(SymbolicEcologyAudit {
+            cohort: cohort.to_owned(),
+            primary: self.evaluate_instances(genome, &mut instances),
+        })
+    }
+    fn audit_score(&self, audit: &Self::AuditEvaluation) -> f64 {
+        audit.primary.accuracy
+    }
+    fn audit_due(&self, generation: u32, total_generations: u32) -> bool {
+        generation + 1 == total_generations
+            || (generation + 1).is_multiple_of(self.agent.audit_interval)
+    }
+}
+
+impl<T: SymbolicTask> TaskEcology<T> {
+    fn audit_panel(
+        &self,
+        genome: &OrganismGenome,
+        cohort: &str,
+        audit_seed: u64,
+    ) -> (Vec<Instance<T::State>>, usize) {
         let (domain, instance_count, rollout_count) = if cohort == "sealed" {
             (
                 SEALED_DOMAIN,
@@ -466,40 +497,83 @@ impl<T: SymbolicTask + Clone> ResourceEcologyTask for TaskEcology<T> {
                 self.agent.development_rollouts,
             )
         };
-        let evaluate = || {
-            let panel_seed = mix64(audit_seed ^ domain);
-            let mut instances = (0..instance_count)
-                .flat_map(|index| (0..rollout_count).map(move |rollout| (index, rollout)))
-                .map(|(index, rollout)| Instance {
-                    task: self.task.start(panel_seed, index),
-                    brain: express_genome(genome),
-                    sample_seed: mix64(
-                        panel_seed
-                            ^ ACTION_DOMAIN
-                            ^ (index as u64).rotate_left(17)
-                            ^ rollout as u64,
-                    ),
-                    sample_tick: 0,
-                })
-                .collect::<Vec<_>>();
-            self.evaluate_instances(genome, &mut instances)
-        };
-        Ok(SymbolicEcologyAudit {
-            cohort: cohort.to_owned(),
-            primary: evaluate(),
-        })
+        let panel_seed = mix64(audit_seed ^ domain);
+        let instances = (0..instance_count)
+            .flat_map(|index| (0..rollout_count).map(move |rollout| (index, rollout)))
+            .map(|(index, rollout)| Instance {
+                task: self.task.start(panel_seed, index),
+                brain: express_genome(genome),
+                sample_seed: mix64(
+                    panel_seed ^ ACTION_DOMAIN ^ (index as u64).rotate_left(17) ^ rollout as u64,
+                ),
+                sample_tick: 0,
+            })
+            .collect::<Vec<_>>();
+        (instances, rollout_count)
     }
-    fn audit_score(&self, audit: &Self::AuditEvaluation) -> f64 {
-        audit.primary.accuracy
-    }
-    fn audit_due(&self, generation: u32, total_generations: u32) -> bool {
-        generation + 1 == total_generations
-            || (generation + 1).is_multiple_of(self.agent.audit_interval)
-    }
-}
 
-impl<T: SymbolicTask> TaskEcology<T> {
-        /// Serial twin of `evaluate_instances`: identical arithmetic, no rayon.
+    /// One row per environment instance; rollouts remain grouped. This is an
+    /// audit-only diagnostic and never participates in offspring allocation.
+    pub fn audit_per_instance(
+        &self,
+        genome: &OrganismGenome,
+        cohort: &str,
+        audit_seed: u64,
+    ) -> Result<Vec<SymbolicEcologyMetrics>>
+    where
+        T: Clone,
+    {
+        use rayon::prelude::*;
+        self.validate()?;
+        let (mut instances, rollouts) = self.audit_panel(genome, cohort, audit_seed);
+        Ok(instances
+            .par_chunks_mut(rollouts)
+            .map(|part| self.evaluate_instances_serial(genome, part))
+            .collect())
+    }
+
+    /// Trace the first rollout of one audit instance using the normal execution
+    /// path. This repeats evaluation and cannot participate in selection.
+    pub fn audit_trace(
+        &self,
+        genome: &OrganismGenome,
+        cohort: &str,
+        audit_seed: u64,
+        instance_index: usize,
+    ) -> Result<Vec<AgentStepTrace>>
+    where
+        T: Clone,
+    {
+        self.validate()?;
+        let (domain, count) = if cohort == "sealed" {
+            (SEALED_DOMAIN, self.agent.sealed_instances)
+        } else {
+            (DEVELOPMENT_DOMAIN, self.agent.development_instances)
+        };
+        if instance_index >= count {
+            bail!("trace instance is outside the audit panel");
+        }
+        let panel_seed = mix64(audit_seed ^ domain);
+        let mut instance = Instance {
+            task: self.task.start(panel_seed, instance_index),
+            brain: express_genome(genome),
+            sample_seed: mix64(
+                panel_seed ^ ACTION_DOMAIN ^ (instance_index as u64).rotate_left(17),
+            ),
+            sample_tick: 0,
+        };
+        let mut trace = Vec::new();
+        self.evaluate_one_instance_traced::<true>(
+            genome,
+            &mut instance,
+            &mut SymbolicEcologyMetrics::default(),
+            &mut InstanceScalars::default(),
+            Some(&mut trace),
+        );
+        Ok(trace)
+    }
+
+    /// Serial twin of `evaluate_instances`: identical arithmetic, no rayon.
     /// Used where nested parallelism would be unsafe (e.g. forge scoring runs
     /// while the co-evolution state mutex is held).
     pub(crate) fn evaluate_instances_serial(
@@ -516,17 +590,12 @@ impl<T: SymbolicTask> TaskEcology<T> {
         for instance in instances {
             self.evaluate_one_instance(genome, instance, &mut metrics, &mut scalars);
         }
-        let mut probe_sequence_probability_sum = scalars.probe_sequence_probability_sum;
-        Self::finalize_metrics(&mut metrics, &mut probe_sequence_probability_sum, &mut scalars);
+        Self::finalize_metrics(&mut metrics, &scalars);
         metrics
     }
 
     /// Shared derivation tail for both evaluation variants.
-    fn finalize_metrics(
-        metrics: &mut SymbolicEcologyMetrics,
-        probe_sequence_probability_sum: &mut f64,
-        scalars: &mut InstanceScalars,
-    ) {
+    fn finalize_metrics(metrics: &mut SymbolicEcologyMetrics, scalars: &InstanceScalars) {
         let (rewards, errors, predictions, deltas) = (
             scalars.rewards,
             scalars.errors,
@@ -534,6 +603,10 @@ impl<T: SymbolicTask> TaskEcology<T> {
             scalars.deltas,
         );
         if metrics.learning_ticks > 0 {
+            if metrics.learning_content_ticks > 0 {
+                metrics.learning_content_accuracy =
+                    metrics.learning_content_correct as f64 / metrics.learning_content_ticks as f64;
+            }
             metrics.learning_accuracy =
                 metrics.learning_correct as f64 / metrics.learning_ticks as f64;
             metrics.mean_reward = rewards / metrics.learning_ticks as f64;
@@ -541,10 +614,18 @@ impl<T: SymbolicTask> TaskEcology<T> {
             metrics.mean_reward_prediction = predictions / metrics.learning_ticks as f64;
         }
         if metrics.probe_ticks > 0 {
+            if metrics.probe_content_ticks > 0 {
+                metrics.probe_content_accuracy =
+                    metrics.probe_content_correct as f64 / metrics.probe_content_ticks as f64;
+            }
+            if metrics.probe_end_ticks > 0 {
+                metrics.probe_end_accuracy =
+                    metrics.probe_end_correct as f64 / metrics.probe_end_ticks as f64;
+            }
             metrics.probe_accuracy = metrics.probe_correct as f64 / metrics.probe_ticks as f64;
             metrics.mean_probe_target_probability /= metrics.probe_ticks as f64;
             metrics.mean_probe_sequence_probability =
-                *probe_sequence_probability_sum / metrics.instances as f64;
+                scalars.probe_sequence_probability_sum / metrics.instances as f64;
             metrics.accuracy = metrics.probe_accuracy;
         } else if metrics.learning_ticks > 0 {
             metrics.accuracy = metrics.learning_accuracy;
@@ -567,7 +648,6 @@ impl<T: SymbolicTask> TaskEcology<T> {
         genome: &OrganismGenome,
         instances: &mut [Instance<T::State>],
     ) -> SymbolicEcologyMetrics {
-        
         // Panels with several instances evaluate them as independent parallel
         // work items: large panels (memory, co-evolution pilots) otherwise
         // strand workers behind one straggler genome. Integer metric fields
@@ -582,13 +662,15 @@ impl<T: SymbolicTask> TaskEcology<T> {
             instances: panel_count,
             ..Default::default()
         };
-        let mut probe_sequence_probability_sum = 0.0_f64;
         let mut totals = InstanceScalars::default();
         let chunk_len = panel_count.div_ceil(MAX_CHUNKS).max(1);
         let partials = instances
             .par_chunks_mut(chunk_len)
             .map(|chunk| {
-                let mut part = (SymbolicEcologyMetrics::default(), InstanceScalars::default());
+                let mut part = (
+                    SymbolicEcologyMetrics::default(),
+                    InstanceScalars::default(),
+                );
                 for instance in chunk {
                     self.evaluate_one_instance(genome, instance, &mut part.0, &mut part.1);
                 }
@@ -596,41 +678,9 @@ impl<T: SymbolicTask> TaskEcology<T> {
             })
             .collect::<Vec<_>>();
         for (part_metrics, scalars) in partials {
-            metrics.brain_synapse_operations += part_metrics.brain_synapse_operations;
-            metrics.ticks += part_metrics.ticks;
-            metrics.correct += part_metrics.correct;
-            metrics.learning_ticks += part_metrics.learning_ticks;
-            metrics.learning_correct += part_metrics.learning_correct;
-            metrics.probe_ticks += part_metrics.probe_ticks;
-            metrics.probe_correct += part_metrics.probe_correct;
-            metrics.mean_probe_target_probability +=
-                part_metrics.mean_probe_target_probability;
-            metrics.completed_trials += part_metrics.completed_trials;
-            metrics.successful_trials += part_metrics.successful_trials;
-            metrics.resource_units += part_metrics.resource_units;
-            metrics.edge_evaluation_count += part_metrics.edge_evaluation_count;
-            metrics.internal_edge_evaluation_count +=
-                part_metrics.internal_edge_evaluation_count;
-            metrics.action_edge_evaluation_count += part_metrics.action_edge_evaluation_count;
-            metrics.value_edge_evaluation_count += part_metrics.value_edge_evaluation_count;
-            metrics.nonzero_internal_edge_update_count +=
-                part_metrics.nonzero_internal_edge_update_count;
-            metrics.nonzero_action_edge_update_count +=
-                part_metrics.nonzero_action_edge_update_count;
-            metrics.nonzero_value_edge_update_count +=
-                part_metrics.nonzero_value_edge_update_count;
-            metrics.internal_applied_absolute_delta +=
-                part_metrics.internal_applied_absolute_delta;
-            metrics.action_applied_absolute_delta += part_metrics.action_applied_absolute_delta;
-            metrics.value_applied_absolute_delta += part_metrics.value_applied_absolute_delta;
-            metrics.clipped_update_count += part_metrics.clipped_update_count;
-            probe_sequence_probability_sum += scalars.probe_sequence_probability_sum;
-            totals.rewards += scalars.rewards;
-            totals.errors += scalars.errors;
-            totals.predictions += scalars.predictions;
-            totals.deltas += scalars.deltas;
+            merge_evaluation(&mut metrics, &mut totals, &part_metrics, &scalars);
         }
-        Self::finalize_metrics(&mut metrics, &mut probe_sequence_probability_sum, &mut totals);
+        Self::finalize_metrics(&mut metrics, &totals);
         metrics
     }
 }
@@ -659,6 +709,42 @@ struct InstanceScalars {
 
 impl<T: SymbolicTask> TaskEcology<T> {
     #[allow(clippy::too_many_arguments)]
+    fn learn(
+        &self,
+        genome: &OrganismGenome,
+        brain: &mut BrainState,
+        scratch: &mut BrainScratch,
+        action_signal: ActionLearningSignal,
+        value_prediction: f32,
+        prediction_error: f32,
+    ) -> ThreeFactorLearningReport {
+        accumulate_synaptic_eligibilities(
+            brain,
+            scratch,
+            EligibilityRequest {
+                action_signal,
+                value_prediction,
+                normalization: self.agent.learning_normalization.into(),
+                leaky_neurons_enabled: self.agent.temporal_credit_leaky,
+                eligibility_retention: genome.plasticity.eligibility_retention,
+            },
+        );
+        apply_three_factor_learning(
+            brain,
+            ThreeFactorLearningRequest {
+                action_signal,
+                reward_prediction_error: prediction_error,
+                learning_rate: genome.plasticity.initial_learning_rate,
+                eligibility_retention: genome.plasticity.eligibility_retention,
+                fast_weight_retention: genome.plasticity.fast_weight_retention,
+                max_weight_delta: genome.plasticity.max_weight_delta_per_tick,
+                hidden_categorical_feedback: self.agent.hidden_categorical_feedback,
+                predictive_coding: !self.task.uses_value_critic(),
+            },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn evaluate_one_instance(
         &self,
         genome: &OrganismGenome,
@@ -666,9 +752,128 @@ impl<T: SymbolicTask> TaskEcology<T> {
         metrics: &mut SymbolicEcologyMetrics,
         scalars: &mut InstanceScalars,
     ) {
+        self.evaluate_one_instance_traced::<false>(genome, instance, metrics, scalars, None);
+    }
+
+    fn evaluate_one_instance_traced<const TRACE: bool>(
+        &self,
+        genome: &OrganismGenome,
+        instance: &mut Instance<T::State>,
+        metrics: &mut SymbolicEcologyMetrics,
+        scalars: &mut InstanceScalars,
+        mut trace: Option<&mut Vec<AgentStepTrace>>,
+    ) {
         let mut scratch = BrainScratch::new();
-            for _ in 0..self.task.max_steps_per_instance() {
-                apply_observation(&mut instance.brain, self.task.observe(&instance.task));
+        for _ in 0..self.task.max_steps_per_instance() {
+            let observation = self.task.observe(&instance.task);
+            apply_observation(&mut instance.brain, observation);
+            let brain_eval = evaluate_brain_state(
+                &mut instance.brain,
+                genome,
+                BrainEvalContext {
+                    leaky_neurons_enabled: self.agent.temporal_credit_leaky,
+                    action_temperature: 1.0,
+                    action_sample: None,
+                },
+                &mut scratch,
+            );
+            metrics.brain_synapse_operations += brain_eval.synapse_ops;
+            let probabilities = action_probabilities(
+                &self.task,
+                brain_eval.action_logits,
+                self.agent.exploration_temperature * genome.plasticity.action_temperature_scale,
+            );
+            let selected = match self.agent.action_selection {
+                ActionSelection::Greedy => argmax_action(&self.task, brain_eval.action_logits),
+                ActionSelection::Sampled => sample_action(
+                    &self.task,
+                    probabilities,
+                    deterministic_sample(instance.sample_seed, instance.sample_tick),
+                ),
+            };
+            let transition = self.task.step(&mut instance.task, selected);
+            let action_signal = match self.agent.learning_rule {
+                LearningRule::RewardPredictionError => {
+                    ActionLearningSignal::RewardPredictionError { selected }
+                }
+                LearningRule::CategoricalPredictionError => {
+                    let target = transition.teaching_target.expect(
+                        "categorical prediction learning requires a learner-visible target",
+                    );
+                    ActionLearningSignal::CategoricalPredictionError {
+                        target,
+                        probabilities,
+                    }
+                }
+            };
+            let prediction_error = if self.task.uses_value_critic() {
+                transition.reward - brain_eval.value_prediction
+            } else {
+                0.0
+            };
+            let report = self.learn(
+                genome,
+                &mut instance.brain,
+                &mut scratch,
+                action_signal,
+                brain_eval.value_prediction,
+                prediction_error,
+            );
+            if TRACE {
+                trace.as_mut().expect("trace buffer").push(AgentStepTrace {
+                    phase: "learning",
+                    tick: metrics.ticks,
+                    observation: observation.symbol,
+                    action: selected,
+                    action_logits: brain_eval.action_logits,
+                    probabilities,
+                    expected_action: transition.expected_action,
+                    teaching_target: transition.teaching_target,
+                    learned: true,
+                    trial_outcome: transition.trial_outcome,
+                });
+            }
+            store_action_efference_copy(&mut instance.brain, selected);
+            metrics.ticks += 1;
+            metrics.learning_ticks += 1;
+            metrics.learning_correct += u64::from(transition.correct);
+            if transition
+                .expected_action
+                .is_some_and(|symbol| symbol != Symbol::End)
+            {
+                metrics.learning_content_ticks += 1;
+                metrics.learning_content_correct += u64::from(transition.correct);
+            }
+            if self.task.probe_steps_per_instance() == 0 {
+                metrics.correct += u64::from(transition.correct);
+                metrics.resource_units += u64::from(transition.success_events);
+                if let Some(successful) = transition.trial_outcome {
+                    metrics.completed_trials += 1;
+                    metrics.successful_trials += u64::from(successful);
+                }
+            }
+            add_learning_report(metrics, &report);
+            scalars.rewards += f64::from(transition.reward);
+            scalars.errors += f64::from(prediction_error.abs());
+            scalars.predictions += f64::from(brain_eval.value_prediction);
+            scalars.deltas += report.applied_absolute_delta;
+            instance.sample_tick += 1;
+            if transition.trial_outcome.is_some() && self.agent.reset_dynamics_at_trial_boundary {
+                reset_episode_state_preserving_weights(&mut instance.brain);
+            }
+            if transition.done {
+                break;
+            }
+        }
+
+        let probe_steps = self.task.probe_steps_per_instance();
+        if probe_steps > 0 {
+            reset_episode_state_preserving_weights(&mut instance.brain);
+            self.task.begin_probe(&mut instance.task);
+            let mut sequence_probability = 1.0;
+            for _ in 0..probe_steps {
+                let observation = self.task.probe_observe(&instance.task);
+                apply_observation(&mut instance.brain, observation);
                 let brain_eval = evaluate_brain_state(
                     &mut instance.brain,
                     genome,
@@ -685,147 +890,131 @@ impl<T: SymbolicTask> TaskEcology<T> {
                     brain_eval.action_logits,
                     self.agent.exploration_temperature * genome.plasticity.action_temperature_scale,
                 );
-                let selected = match self.agent.action_selection {
-                    ActionSelection::Greedy => argmax_action(&self.task, brain_eval.action_logits),
-                    ActionSelection::Sampled => sample_action(
-                        &self.task,
-                        probabilities,
-                        deterministic_sample(instance.sample_seed, instance.sample_tick),
-                    ),
-                };
-                let transition = self.task.step(&mut instance.task, selected);
-                let action_signal = match self.agent.learning_rule {
-                    LearningRule::RewardPredictionError => {
-                        ActionLearningSignal::RewardPredictionError { selected }
-                    }
-                    LearningRule::CategoricalPredictionError => {
-                        let target = transition.teaching_target.expect(
-                            "categorical prediction learning requires a learner-visible target",
+                let selected = argmax_action(&self.task, brain_eval.action_logits);
+                let transition = self.task.probe_step(&mut instance.task, selected);
+                if self.agent.learn_from_probe_context && transition.expected_action.is_none() {
+                    if let Some(target) = transition.teaching_target {
+                        let report = self.learn(
+                            genome,
+                            &mut instance.brain,
+                            &mut scratch,
+                            ActionLearningSignal::CategoricalPredictionError {
+                                target,
+                                probabilities,
+                            },
+                            brain_eval.value_prediction,
+                            0.0,
                         );
-                        ActionLearningSignal::CategoricalPredictionError {
-                            target,
-                            probabilities,
-                        }
-                    }
-                };
-                accumulate_synaptic_eligibilities(
-                    &mut instance.brain,
-                    &mut scratch,
-                    EligibilityRequest {
-                        action_signal,
-                        value_prediction: brain_eval.value_prediction,
-                        normalization: self.agent.learning_normalization.into(),
-                        leaky_neurons_enabled: self.agent.temporal_credit_leaky,
-                        eligibility_retention: genome.plasticity.eligibility_retention,
-                    },
-                );
-                // Predictive-coding tasks run with no critic: hidden plasticity
-                // is driven by the neuromodulatory channels, not reward surprise.
-                let predictive_coding = !self.task.uses_value_critic();
-                let prediction_error = if predictive_coding {
-                    0.0
-                } else {
-                    transition.reward - brain_eval.value_prediction
-                };
-                let report = apply_three_factor_learning(
-                    &mut instance.brain,
-                    ThreeFactorLearningRequest {
-                        action_signal,
-                        reward_prediction_error: prediction_error,
-                        learning_rate: genome.plasticity.initial_learning_rate,
-                        eligibility_retention: genome.plasticity.eligibility_retention,
-                        fast_weight_retention: genome.plasticity.fast_weight_retention,
-                        max_weight_delta: genome.plasticity.max_weight_delta_per_tick,
-                        hidden_categorical_feedback: self.agent.hidden_categorical_feedback,
-                        predictive_coding,
-                    },
-                );
-                store_action_efference_copy(&mut instance.brain, selected);
-                metrics.ticks += 1;
-                metrics.learning_ticks += 1;
-                metrics.learning_correct += u64::from(transition.correct);
-                if self.task.probe_steps_per_instance() == 0 {
-                    metrics.correct += u64::from(transition.correct);
-                    metrics.resource_units += u64::from(transition.success_events);
-                    if let Some(successful) = transition.trial_outcome {
-                        metrics.completed_trials += 1;
-                        metrics.successful_trials += u64::from(successful);
+                        metrics.probe_context_learning_ticks += 1;
+                        add_learning_report(metrics, &report);
+                        scalars.deltas += report.applied_absolute_delta;
                     }
                 }
-                metrics.edge_evaluation_count += report.edge_evaluation_count;
-                metrics.internal_edge_evaluation_count += report.internal_edge_evaluation_count;
-                metrics.action_edge_evaluation_count += report.action_edge_evaluation_count;
-                metrics.value_edge_evaluation_count += report.value_edge_evaluation_count;
-                metrics.nonzero_internal_edge_update_count +=
-                    report.nonzero_internal_edge_update_count;
-                metrics.nonzero_action_edge_update_count += report.nonzero_action_edge_update_count;
-                metrics.nonzero_value_edge_update_count += report.nonzero_value_edge_update_count;
-                metrics.internal_applied_absolute_delta += report.internal_applied_absolute_delta;
-                metrics.action_applied_absolute_delta += report.action_applied_absolute_delta;
-                metrics.value_applied_absolute_delta += report.value_applied_absolute_delta;
-                metrics.clipped_update_count += report.clipped_update_count;
-                scalars.rewards += f64::from(transition.reward);
-                scalars.errors += f64::from(prediction_error.abs());
-                scalars.predictions += f64::from(brain_eval.value_prediction);
-                scalars.deltas += report.applied_absolute_delta;
-                instance.sample_tick += 1;
-                if transition.trial_outcome.is_some() && self.agent.reset_dynamics_at_trial_boundary
-                {
-                    reset_episode_state_preserving_weights(&mut instance.brain);
+                if TRACE {
+                    trace.as_mut().expect("trace buffer").push(AgentStepTrace {
+                        phase: "probe",
+                        tick: metrics.ticks,
+                        observation: observation.symbol,
+                        action: selected,
+                        action_logits: brain_eval.action_logits,
+                        probabilities,
+                        expected_action: transition.expected_action,
+                        teaching_target: transition.teaching_target,
+                        learned: self.agent.learn_from_probe_context
+                            && transition.expected_action.is_none()
+                            && transition.teaching_target.is_some(),
+                        trial_outcome: transition.trial_outcome,
+                    });
+                }
+                store_action_efference_copy(&mut instance.brain, selected);
+                if let Some(expected) = transition.expected_action {
+                    sequence_probability *= f64::from(probabilities[expected.index()]);
+                    metrics.mean_probe_target_probability +=
+                        f64::from(probabilities[expected.index()]);
+                    metrics.probe_ticks += 1;
+                    metrics.probe_correct += u64::from(transition.correct);
+                    metrics.correct += u64::from(transition.correct);
+                    if expected == Symbol::End {
+                        metrics.probe_end_ticks += 1;
+                        metrics.probe_end_correct += u64::from(transition.correct);
+                    } else {
+                        metrics.probe_content_ticks += 1;
+                        metrics.probe_content_correct += u64::from(transition.correct);
+                    }
+                }
+                metrics.ticks += 1;
+                metrics.resource_units += u64::from(transition.success_events);
+                if let Some(successful) = transition.trial_outcome {
+                    metrics.completed_trials += 1;
+                    metrics.successful_trials += u64::from(successful);
+                    if self.agent.reset_dynamics_at_trial_boundary {
+                        reset_episode_state_preserving_weights(&mut instance.brain);
+                    }
                 }
                 if transition.done {
                     break;
                 }
             }
-
-            let probe_steps = self.task.probe_steps_per_instance();
-            if probe_steps > 0 {
-                reset_episode_state_preserving_weights(&mut instance.brain);
-                self.task.begin_probe(&mut instance.task);
-                let mut sequence_probability = 1.0;
-                for _ in 0..probe_steps {
-                    apply_observation(&mut instance.brain, self.task.probe_observe(&instance.task));
-                    let brain_eval = evaluate_brain_state(
-                        &mut instance.brain,
-                        genome,
-                        BrainEvalContext {
-                            leaky_neurons_enabled: self.agent.temporal_credit_leaky,
-                            action_temperature: 1.0,
-                            action_sample: None,
-                        },
-                        &mut scratch,
-                    );
-                    metrics.brain_synapse_operations += brain_eval.synapse_ops;
-                    let probabilities = action_probabilities(
-                        &self.task,
-                        brain_eval.action_logits,
-                        self.agent.exploration_temperature
-                            * genome.plasticity.action_temperature_scale,
-                    );
-                    let selected = argmax_action(&self.task, brain_eval.action_logits);
-                    let transition = self.task.probe_step(&mut instance.task, selected);
-                    store_action_efference_copy(&mut instance.brain, selected);
-                    if let Some(expected) = transition.expected_action {
-                        sequence_probability *= f64::from(probabilities[expected.index()]);
-                        metrics.mean_probe_target_probability +=
-                            f64::from(probabilities[expected.index()]);
-                    }
-                    metrics.ticks += 1;
-                    metrics.probe_ticks += 1;
-                    metrics.probe_correct += u64::from(transition.correct);
-                    metrics.correct += u64::from(transition.correct);
-                    metrics.resource_units += u64::from(transition.success_events);
-                    if let Some(successful) = transition.trial_outcome {
-                        metrics.completed_trials += 1;
-                        metrics.successful_trials += u64::from(successful);
-                    }
-                    if transition.done {
-                        break;
-                    }
-                }
-                scalars.probe_sequence_probability_sum += sequence_probability;
-            }
+            scalars.probe_sequence_probability_sum += sequence_probability;
+        }
     }
+}
+
+// Merge raw counts and sums in caller order; derive averages only once.
+fn merge_evaluation(
+    metrics: &mut SymbolicEcologyMetrics,
+    totals: &mut InstanceScalars,
+    part: &SymbolicEcologyMetrics,
+    scalars: &InstanceScalars,
+) {
+    metrics.brain_synapse_operations += part.brain_synapse_operations;
+    metrics.ticks += part.ticks;
+    metrics.correct += part.correct;
+    metrics.learning_ticks += part.learning_ticks;
+    metrics.learning_correct += part.learning_correct;
+    metrics.learning_content_ticks += part.learning_content_ticks;
+    metrics.learning_content_correct += part.learning_content_correct;
+    metrics.probe_context_learning_ticks += part.probe_context_learning_ticks;
+    metrics.probe_ticks += part.probe_ticks;
+    metrics.probe_correct += part.probe_correct;
+    metrics.probe_content_ticks += part.probe_content_ticks;
+    metrics.probe_content_correct += part.probe_content_correct;
+    metrics.probe_end_ticks += part.probe_end_ticks;
+    metrics.probe_end_correct += part.probe_end_correct;
+    metrics.mean_probe_target_probability += part.mean_probe_target_probability;
+    metrics.completed_trials += part.completed_trials;
+    metrics.successful_trials += part.successful_trials;
+    metrics.resource_units += part.resource_units;
+    metrics.edge_evaluation_count += part.edge_evaluation_count;
+    metrics.internal_edge_evaluation_count += part.internal_edge_evaluation_count;
+    metrics.action_edge_evaluation_count += part.action_edge_evaluation_count;
+    metrics.value_edge_evaluation_count += part.value_edge_evaluation_count;
+    metrics.nonzero_internal_edge_update_count += part.nonzero_internal_edge_update_count;
+    metrics.nonzero_action_edge_update_count += part.nonzero_action_edge_update_count;
+    metrics.nonzero_value_edge_update_count += part.nonzero_value_edge_update_count;
+    metrics.internal_applied_absolute_delta += part.internal_applied_absolute_delta;
+    metrics.action_applied_absolute_delta += part.action_applied_absolute_delta;
+    metrics.value_applied_absolute_delta += part.value_applied_absolute_delta;
+    metrics.clipped_update_count += part.clipped_update_count;
+    totals.probe_sequence_probability_sum += scalars.probe_sequence_probability_sum;
+    totals.rewards += scalars.rewards;
+    totals.errors += scalars.errors;
+    totals.predictions += scalars.predictions;
+    totals.deltas += scalars.deltas;
+}
+
+fn add_learning_report(metrics: &mut SymbolicEcologyMetrics, report: &ThreeFactorLearningReport) {
+    metrics.edge_evaluation_count += report.edge_evaluation_count;
+    metrics.internal_edge_evaluation_count += report.internal_edge_evaluation_count;
+    metrics.action_edge_evaluation_count += report.action_edge_evaluation_count;
+    metrics.value_edge_evaluation_count += report.value_edge_evaluation_count;
+    metrics.nonzero_internal_edge_update_count += report.nonzero_internal_edge_update_count;
+    metrics.nonzero_action_edge_update_count += report.nonzero_action_edge_update_count;
+    metrics.nonzero_value_edge_update_count += report.nonzero_value_edge_update_count;
+    metrics.internal_applied_absolute_delta += report.internal_applied_absolute_delta;
+    metrics.action_applied_absolute_delta += report.action_applied_absolute_delta;
+    metrics.value_applied_absolute_delta += report.value_applied_absolute_delta;
+    metrics.clipped_update_count += report.clipped_update_count;
 }
 
 fn apply_observation(brain: &mut BrainState, observation: task_library::Observation) {

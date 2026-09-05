@@ -13,18 +13,20 @@ symbol-manipulation operations whose names are English words (`copy`, `reve`,
 The endgame is a lineage that reads English instructions we write and computes
 what they mean, with nothing hand-wired between us and it.
 
-### Subgoals (staged milestones)
+### Subgoals (revised 2026-09-04)
 
 | Stage | Milestone | Gate |
 |---|---|---|
-| **S1** | Fixed vocabulary: five English-named string operations taught by demonstration, executed on fresh queries | ≥90% sealed char accuracy on causal ops; reverse gap quantified |
-| **S2** | Grounding by demonstration: forge scrambles name↔operation bindings per instance so the English name is arbitrary and meaning must be induced from demos | ≥80% sealed under scrambled bindings |
-| **S3** | Open-ended vocabulary: the adversarial forge *invents* new operations; brains must acquire never-before-seen operation kinds within one lifetime | sustained acquisition of forge-invented ops across a run |
-| **S4** | Composition: instruction *sequences* (programs) — `reve rota cat tac` — executed as chained transformations | above-chance exact-program rate |
+| S0 | Trustworthy measurement and attainable environment contracts | Answer content, termination, and complete autonomous answers measured separately; learner/forge evaluation aligned; deterministic replay; simple baselines and information ceilings documented |
+| S1 | Causal acquisition of a small operation vocabulary with randomized name bindings | Informative demonstrations improve autonomous exact answers on unseen inputs over absent and misleading demonstrations; replicate across evolutionary seeds and transfer lengths; preregister numerical gates per contract |
+| S2 | Composition of acquired operations | Exact autonomous execution on held-out instruction combinations and increasing program depth; exceed non-compositional baselines |
+| S3 | Selected forge produces increasingly demanding, learnable operations | Beat compute-matched static and randomly varying environments; retain competence on an archive of earlier challenges; operation-generation language and identifiability specified before claims |
 
-Parallel capability milestone: **working memory**. S1 baselines already
-localize the binding constraint to a character register (hold a word across
-~6 ticks) plus instruction latching. Every stage above depends on it.
+Fixed-name tasks and teacher-forced prediction remain calibration tools. English
+operation labels are a shared interface, not evidence of English understanding.
+Working memory is a candidate bottleneck; lifetime structural plasticity is a
+candidate intervention, not an established prerequisite. Test the existing
+hidden learning pathways before adding new substrate machinery.
 
 ### Constraints (inviolable)
 
@@ -77,63 +79,138 @@ localize the binding constraint to a character register (hold a word across
   `world` (stateless hex-grid world-as-file tools, TUI, sweeps).
 - `world-sim`/`sim-server`/`web-client`/`metrics`/`views`: the deterministic
   hex-grid ecology and its human-facing stack, unchanged by the symbolic track.
-- Performance state: ~1.35 G-synops/s aggregate on 14 cores (~80% utilization
+- Historical performance measurements (not re-established on this revision): ~1.35 G-synops/s aggregate on 14 cores (~80% utilization
   ceiling at current job sizes; rayon join plumbing is the residual); four
   bit-exact brain optimizations in place (−26% wall on E1-scale runs);
   `target-cpu=native` gives an additional −8% and is verified bit-exact.
 
-## Established evidence (what we know)
+## Evidence and its limits
 
-1. **The learning signal is bottomless.** Self-supervised dose-response on the
-   hard 150-target passage is linear through 4× dose: 95→101→105→112 per 150
-   at 32/64/96/192 passes (p512/g150, all-time high; scalar reward saturates
-   at 110 even at g1000). Frozen champions acquire never-seen English text at
-   78% vs 3.57% chance; inherited priors contribute only ~17 points.
-2. **Champions already integrate multi-character context.** Exact-task Markov
-   ceilings: k=1 → 64/150, k=2 → 120, k=3 → 141. Winners at 112 exceed k=1 via
-   leaky-membrane context, without a single recurrent edge. "0% recurrent
-   edges" ≠ "no temporal computation."
-3. **Open-ended environment pressure works mechanically.** Evolved brains
-   acquire arbitrary novel text (63–73% sealed on unseen generated snippets);
-   selection rewards acquisition, not memorization.
-4. **Co-evolution v1 failed in the informative way.** Forge fitness =
-   absolute brain failure saturates at hardness 1.0 the moment difficulty
-   exceeds lifetime learnability — every forge ties, gradient dies, and
-   co-evolved arms trail static controls 52–60% vs 73.7% (half of every
-   lifetime wasted on unlearnable text). V2 spec: relative forge ranking,
-   adaptive length knob anchored to demonstrated competence, progress-shaped
-   fitness (learnable-with-effort, not impossible).
-5. **S1 symbolic baselines: everything fails at ~4–6% vs 3.7% chance —
-   including copy.** Not a bug (traced end-to-end). Two structural causes:
-   (a) demo streams never repeat verbatim, so readout memorization cannot
-   even fit training data — the first direct computation-vs-memorization
-   measurement (learning accuracy ~8% on symbolic demos vs 36% on repeating
-   text at equal dose); (b) execution requires a character register
-   (word-span memory) plus instruction latching, which the substrate lacks
-   without recurrent working-memory codes.
-6. **Dose-response may not transfer from memorization to computation.** The
-   open question separating S1's two failure hypotheses: insufficient
-   lifetime data (more passes fix it) vs register-span wall (only structural
-   change fixes it). The launched wl2/lp32 arms answer this; they were
-   aborted at teardown and must be rerun.
+1. **Lifetime adaptation is supported.** Archived frozen-genome pass sweeps
+   rise from about 17% at one pass to 78% at 32 passes on newly generated text.
+   One pass is not a no-learning control. This demonstrates improved passage
+   prediction with exposure, not acquisition of a reusable transformation.
+2. **More dose helped over the measured range.** Hard-passage results were
+   95/101/105/112 per 150 at 32/64/96/192 passes. The increments per added pass
+   diminish; these results do not establish indefinite or linear scaling.
+   Renewable prediction error is the required learning signal, not a guarantee
+   of unbounded capability.
+3. **Temporal context exists.** Leaky dynamics can integrate context without
+   explicit recurrent edges. A lack of recurrent edges alone does not diagnose
+   a lack of memory, nor does it establish the mechanism needed for execution.
+4. **Symbolic v0 conclusions need revision.** Demonstrations repeat across
+   passes; ordinary training panels stay fixed across generations. Historical
+   probe accuracy counted instruction/input predictions, and probes supplied
+   previous correct answer characters. These are not autonomous execution
+   scores. Cipher demonstrations do not reveal enough mappings for a 90% gate
+   under the canonical four-demo contract.
+5. **Forge v1 failure is confounded.** Archived hardness and learner results
+   remain historical observations, but forge scoring selected the wrong
+   learning-rule default. Its repetition draw was also incorrectly scaled.
+   Correct and remeasure v1 before attributing saturation to unlearnability or
+   adopting a new forge objective. A changing text distribution is not itself
+   evidence of an open-ended capability ratchet.
+6. **Hidden learning is a controlled variable.** Zero feedback channels disables
+   the predictive-coding hidden teaching pathway in the current substrate.
+   Output adaptation and evolved internal dynamics remain possible. Compare
+   existing nonzero-channel configurations before inferring that structural
+   learning is required.
 
-## Active work
+Evidence corrections and source pointers: [measurement audit]
+(archive/reports/2026-09-04-measurement-audit.md). Historical scores must retain
+their original protocol labels; do not compare v8 and v9 accuracy directly.
 
-1. **S1 diagnosis completion** (rerun ES1b copy@lp32, ES5 copy@wl2, ES6
-   mixed@wl2+lp32): separate dose-insufficiency from memory-span wall.
-   - wl2 passes & wl4 fails → memory-span localized → re-test
-     delay-relay/self-recurrent machinery; push lifetime structural learning.
-   - wl2+lp32 still fails → substrate needs structural learning before
-     symbolic ops are tractable at all → that becomes the top investment.
-2. **Forge fitness v2**: relative ranking + adaptive length knob +
-   progress-shaped fitness, per the E3 post-mortem.
-3. **Lifetime structural plasticity** (prune-and-regrow by eligibility
-   magnitude): the one lever that is simultaneously the missing cognition
-   rung (recurrent working-memory codes that lifetime learning can form) and
-   the scaling mechanism (sparsity bounds compute as capacity grows).
-4. **Deep-dose gate chase** (secondary): hard passage at ~480 passes
-   projected to cross 135/150 if linearity holds — a memory-capability proxy
-   worth one confirmation run when convenient.
+## Current findings and active work
+
+1. **S0 foundation is complete.** Autonomous probes, scored-only metrics,
+   content/END breakdown, probe resets, aligned forge scoring, and protocol
+   traces passed persisted deterministic diagnostics. Archived copy/reve/mixed
+   champions produced zero correct letters on a fresh panel. See the
+   [validation record](archive/experiments/2026-09-04-measurement-foundation.md).
+2. **S1 has not passed.** Six randomized-binding searches (population128,
+   generations100, three seeds, feedback channels0/4) failed the preregistered
+   acquisition and transfer gates. Absent/misleading demonstrations had negligible
+   effects. Enabled hidden plasticity produced updates but no reliable execution.
+   See [causal acquisition](archive/experiments/2026-09-04-causal-acquisition.md).
+3. **Execution is the immediate calibration target.** Fixed copy-only and
+   fixed copy/reverse searches also stayed below1% exact on two-letter inputs.
+   This failure does not isolate binding induction as the bottleneck. See
+   [execution controls](archive/experiments/2026-09-04-execution-versus-binding.md).
+4. **Demonstration fitting is real in one lineage.** Its demonstration-answer
+   accuracy rose from34% to95% with1 to32 passes, while frozen-query letters
+   stayed below4%. This is answer fitting, not merely predictable instruction
+   syntax. See [content diagnostic](archive/experiments/2026-09-04-demo-content-diagnostic.md).
+5. **Input-time learning is a mechanism lead, not solved memory.** Permitting
+   the existing local rule to learn from naturally supplied query-prefix tokens
+   raised that genome's answer letters from3.4% to36.1%, but END collapsed and
+   complete answers remained rare. No answer/END target teaches the probe.
+   The all-genome effect screen failed. See [query-context diagnostic]
+   (archive/experiments/2026-09-04-query-context-learning.md).
+6. **Training with input learning helps, but execution is still weak.** The
+   matched [context-trained copying study]
+   (archive/experiments/2026-09-04-context-trained-copy.md) reached fresh exact
+   scores of 0.39%, 0.49%, and 4.10% with input learning versus 0.20%, 0%, and
+   0.29% frozen. Both gates failed; removing demos barely changed results.
+7. **One-character execution reveals a partial alphabet.** Six searches reached
+   12.5–34.5% fresh exact. Higher delay-relay mutation produced larger brains
+   without consistent benefit. Each genome perfectly copied only 4–9 letters in
+   a first-query panel and failed the others; input-learning lesions nearly
+   erased success, hidden-learning lesions were null. All input/output edges
+   already exist (symbolic's executed interface fraction is 1.0). See
+   [execution](archive/experiments/2026-09-04-one-character-memory.md) and
+   [mechanism](archive/experiments/2026-09-04-one-character-mechanism.md).
+8. **Neither a missing edge nor one frozen learning knob explains a fix.** Five
+   generic parameter perturbations failed the all-genome improvement screen.
+   [Actual prediction traces](archive/experiments/2026-09-04-agent-prediction-trace.md)
+   show requested letter scores rise but often remain below a recurring fallback
+   output. These traces localize the content choice, not every causal edge. See
+   [sensitivity](archive/experiments/2026-09-04-input-learning-sensitivity.md).
+9. **More search improves the existing one-letter mechanism.** The matched
+   [100-to-400-generation study](archive/experiments/2026-09-04-copy-search-depth.md)
+   raised fresh exact from 26%, 36%, and 11% to 46%, 57%, and 79%. Its
+   search-depth benefit gate passed; the execution gate still failed. The
+   [transfer audit](archive/experiments/2026-09-04-copy-transfer-mechanism.md)
+   found weak longer-string execution, no complete repeated-letter answers in
+   the first-query panel, and frequent early END emissions. One-letter-only
+   training remains a confound for interpreting longer-string failure.
+10. **More search barely helps two-letter execution.** The matched
+   [400-generation study](archive/experiments/2026-09-04-two-letter-search-depth.md)
+   reached 1.86%, 0.29%, and 7.03% fresh exact. Mean gain over 100 generations
+   was 1.89 points; both gates failed. Input-learning lesions erased exact
+   success, demonstrations barely mattered, and length-3 transfer was at most
+   0.39%. Stop increasing the generation budget under this contract.
+11. **An alternative hidden-feedback policy is not a replicated solution.** The
+   [option repair](archive/experiments/2026-09-04-fixed-feedback-control.md) makes
+   fixed random categorical feedback selectable in PC mode while preserving
+   default behavior. Its [matched searches](archive/experiments/2026-09-04-fixed-feedback-search.md)
+   improved only one seed; fresh exact was 1.76%, 0.78%, and 11.04%. Hidden
+   updates were present, but disabling them changed no complete answers.
+12. **Completion-only reproduction is not ready at founding.** A
+   [population census](archive/experiments/2026-09-04-completion-signal-census.md)
+   found only 0, 1, and 3 of 128 founders with any complete answer. Terminal
+   token leaders already attain the best exact count in five of six populations
+   and trail by one answer in the sixth. Keep the current atomic event rule.
+13. **Coordinated genetic mutation did not improve execution.** The
+   [neuron-level mutation study](archive/experiments/2026-09-04-neuron-plasticity-mutations.md)
+   reached 1.86%, 1.07%, and 7.71% fresh exact versus 1.86%, 1.27%, and 8.89%
+   for controls. Keep the operator experimental and default-off.
+14. **Termination must be measured conditional on correct content.** The
+   [two-letter retrieval traces](archive/experiments/2026-09-04-two-letter-retrieval-trace.md)
+   show first retrieval and continuation both weak. The strongest genome copied
+   both repeated letters on 18 queries, then emitted a third repetition instead
+   of END every time. Its logits changed; exact memorylessness is not established.
+15. Active: [seeded delay execution control](proposed/2026-09-05-seeded-delay-execution-control.md)
+   uses the existing generic initializer to expose two preceding observations.
+   Three 100-generation searches and frozen bank lesions test accessible temporal
+   state. Larger founding graphs and compute are explicit confounds; no
+   operation decoder is supplied and no S1 claim follows from fixed copying.
+16. The repaired forge's small calibration still trails static controls. A proper
+   static/random-environment comparison with forge-scoring compute included and
+   retention of older challenges remains necessary before a ratchet claim.
+   Static execution calibration is not the open-ended mechanism.
+17. Scale only after a reproducible acquisition mechanism is demonstrated,
+   preserving compact encodings, local structural plasticity options, and
+   batch/GPU portability. Deep-dose passage chasing remains deprioritized.
 
 ## Records
 

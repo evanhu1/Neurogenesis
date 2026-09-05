@@ -3,14 +3,76 @@
 This is the concise decision ledger. Detailed evidence is linked from each
 entry; bulk outputs live under `artifacts/research/runs/` and are not tracked.
 
+## Current direction (2026-09-04)
+
+The [revised brief](BRIEF.md) supersedes the interpretations below where they
+conflict. First establish causal acquisition with autonomous answers; then
+composition, retained co-evolutionary progress, and justified scaling.
+
+- [Measurement audit](archive/reports/2026-09-04-measurement-audit.md): symbolic
+  metric/feedback confounds, cipher information ceiling, and forge evaluator
+  defects. Historical results remain indexed but their mechanism claims narrow.
+- [Foundation validation](archive/experiments/2026-09-04-measurement-foundation.md): protocol
+  repair verified across worker counts, 24 existing tests passed; archived champions
+  mostly predict END. No competence claim.
+- [Causal acquisition](archive/experiments/2026-09-04-causal-acquisition.md):
+  all six searches failed autonomous acquisition/transfer; paired demonstration
+  controls and hidden-plasticity lesions show no reliable induced execution.
+- [Execution versus binding](archive/experiments/2026-09-04-execution-versus-binding.md):
+  fixed copy-only and fixed mixed tasks also fail, so basic execution comes first.
+- [Demonstration content](archive/experiments/2026-09-04-demo-content-diagnostic.md):
+  one genome learns95% of demo answer letters at32 passes, below4% query letters.
+- [Query-context learning](archive/experiments/2026-09-04-query-context-learning.md):
+  naturally observed input-time updates raise that genome's query letters to36%,
+  but termination collapses; broad mechanism screen failed.
+- [Context-trained copying](archive/experiments/2026-09-04-context-trained-copy.md): completed;
+  prefix learning helps all three seeds, but fresh exact remains0.39–4.10%; both
+  gates failed, and demos have negligible effect.
+- [One-character execution](archive/experiments/2026-09-04-one-character-memory.md): completed;
+  12.5–34.5% fresh exact, neither execution nor increased-relay benefit gate passed.
+- [Character mechanism](archive/experiments/2026-09-04-one-character-mechanism.md):
+  fixed sets of 4–9 copied letters; prefix learning is load-bearing, hidden-learning
+  lesions null, all direct interface connections present.
+- [Learning sensitivity](archive/experiments/2026-09-04-input-learning-sensitivity.md):
+  five separate frozen parameter interventions fail the all-genome improvement screen.
+- [Prediction trace](archive/experiments/2026-09-04-agent-prediction-trace.md): generic
+  audit-only instrumentation validated; input learning raises target logits but
+  many remain below a recurring fallback output.
+- [Search depth](archive/experiments/2026-09-04-copy-search-depth.md): all three
+  one-letter genomes improve by 20–68 percentage points on paired fresh queries;
+  search benefit passes, 80%-in-every-seed execution floor still fails.
+- [Sequence transfer](archive/experiments/2026-09-04-copy-transfer-mechanism.md):
+  broader alphabet coverage, weak longer-string transfer, no complete repeated
+  strings in the first-query panel; fixed one-letter training remains a confound.
+- [Two-letter search depth](archive/experiments/2026-09-04-two-letter-search-depth.md):
+  completed; 400 generations reach 0.29–7.03% fresh exact, mean gain 1.89 points.
+  Both gates fail; stop increasing this generation budget.
+- [Fixed-feedback control](archive/experiments/2026-09-04-fixed-feedback-control.md):
+  repaired and verified the existing fixed projection option in PC mode; schema 12.
+- [Fixed-feedback search](archive/experiments/2026-09-04-fixed-feedback-search.md):
+  completed; no consistent policy benefit, 0.78–11.04% fresh exact, and hidden
+  learning lesions leave every instance's complete-answer count unchanged.
+- [Completion signal census](archive/experiments/2026-09-04-completion-signal-census.md):
+  0, 1, and 3 exact-viable founders; reject completion-only reproduction from
+  founding. Terminal token leaders already nearly maximize available exact counts.
+- [Neuron-level coefficient mutation](archive/experiments/2026-09-04-neuron-plasticity-mutations.md):
+  completed; no benefit across three seeds, mean fresh exact effect −0.46 points.
+  Default remains false; integrity and existing tests pass.
+- [Two-letter retrieval trace](archive/experiments/2026-09-04-two-letter-retrieval-trace.md):
+  completed; first retrieval and continuation both weak. The strongest genome
+  emits both repeated letters correctly 18 times, then repeats the letter at END.
+- [Seeded delay execution control](proposed/2026-09-05-seeded-delay-execution-control.md):
+  active; an existing generic initializer exposes temporal state at founding.
+  Three 100-generation searches, explicit compute costs, and frozen bank lesions.
+
 ## Architecture decisions
 
 | Decision | Rationale | Evidence status | Record |
 |---|---|---|---|
 | North star + legacy task retirement (2026-08-25) | Goal is now symbolic computation grounded in English ([BRIEF](BRIEF.md)). `reaction`, `memory`, and `continual` were saturated legacy benchmarks (99.7% / 92–98% / 93.7% sealed) with no forward role; removed from task-library and CLI. `next-token` (English acquisition, forge substrate) and `symbolic` (north-star task) remain. Hex-grid world simulator retained in full. | Cleanup executed; workspace builds, tests, lint green; docs/README updated. | [BRIEF](BRIEF.md) |
-| North star: symbolic computation grounded in English | Brains must acquire English-named string operations (copy/reve/rota/dupl/cyph) from in-stream demonstrations and execute them on fresh queries; forge will later scramble bindings and invent ops. New `symbolic_compute` task (v0, fixed vocabulary). | S1 baselines (p512/g200/lp8): ALL arms at ~4-6% sealed vs 3.7% chance — including copy. Not an evaluator bug: demo streams never repeat verbatim, so the task demands computation not memorization (learning acc ~8% vs 36% for repeating text at equal dose — first direct computation-vs-memorization gap measurement). Register-span memory + instruction latching identified as the missing capabilities. Dose/register follow-up arms running. | [S1 record](archive/experiments/2026-08-25-symbolic-compute-s1-baselines.md) |
-| Co-evolutionary text-forge ratchet v1 (adopted EA structure; v1 fitness failed) | The EA must be co-evolutionary per project direction: an adversarial forge population (word-distribution weights + long-range repetition) evolves against brains, biasing half of each training panel. V1 absolute-failure fitness saturated at hardness=1.0 by gen ~2 (forged text unlearnable at len-48/lp12), so the ratchet had no gradient and co-evolved arms trailed static controls 52-60% vs 73.7% sealed. Machinery is sound, deterministic, instrumented; v2 requires relative forge ranking + adaptive difficulty knob (length band anchored to competence, progress-signal fitness). | [record](archive/experiments/2026-08-25-coev-text-forge-ratchet.md) |
-| Open-ended text acquisition via generalize + predictive coding | `generalize` mode (fresh generated snippet per instance, sealed panels never seen) turns next-token into an infinite, difficulty-scalable environment; selection under lifetime predictive coding produces brains that acquire unseen text within one lifetime. Adopt as the open-endedness axis; scale snippet length next. | Robust: sealed 73.48%/63.13% on seeds 7/27 vs 3.57% chance (p1024/g200, len-32 snippets). Frozen-champion pass sweep proves lifetime learning causal (17%→78% from passes 1→32); inherited-prior floor ~17%. Delay-relay operator not load-bearing (−7% relative, inside seed noise). Exact trials still 0/12 and all champions 0% recurrent — acquisition is plastic-feedforward readout, never completing. Archived PC anchors (101/115 per 150) do NOT replicate on befdf23; the internal response surface stands — passes 32/64/96 → 95/101/105 (perfectly linear, +5 per +32p), depth g300@32p → 102, so signal DOSE is both stronger and cheaper than generation depth. Ladder monotone with zero saturation in range. | [record](archive/experiments/2026-08-25-bottomless-ladder-and-open-ended-acquisition.md) |
+| Symbolic computation grounded in English | Acquire named operations from demonstrations and execute unseen inputs. | Historical v0 metrics counted prefixes, probes supplied correct answer feedback, and demos repeat across passes. Memory-wall and non-memorization interpretations withdrawn pending causal controls. | [S1 historical record](archive/experiments/2026-08-25-symbolic-compute-s1-baselines.md), [measurement audit](archive/reports/2026-09-04-measurement-audit.md) |
+| Co-evolutionary text-forge v1 | Retain selected environment populations as the required open-ended mechanism. | Archived 52–60% versus 73.7% controls is confounded by mismatched forge learning and malformed repetition sampling. Repaired v1 requires remeasurement; a replacement objective is not yet justified. | [historical record](archive/experiments/2026-08-25-coev-text-forge-ratchet.md), [measurement audit](archive/reports/2026-09-04-measurement-audit.md) |
+| Passage adaptation via generalize + predictive coding | Frozen-genome exposure sweeps measure lifetime adaptation on newly sampled passages. | Archived 63–73% sealed and 17%→78% over 1→32 passes support adaptation, not operation induction or an open-ended ratchet. One pass is not a no-learning baseline. Hard-passage dose gains diminish by 192 passes. | [record](archive/experiments/2026-08-25-bottomless-ladder-and-open-ended-acquisition.md) |
 | WANN-NEAT minimal-topology + activation evolution | Evolution should own architecture (wiring and per-neuron transfer functions) while three-factor lifetime plasticity owns weights; the forced dense readout and fixed tanh were scaffolding. Minimal founders, ten heritable activations bounded to [-1,1] (recurrent-substrate invariant), change-activation operator, no complexity objective. | Adopted as the system (clean cutover). At population 512 — half baseline width — every established gate passed: reaction 99.72%, continual 93.65% (beats p1024 baseline), memory 97.75%/92% exact at g400, next-token 95.45% at connection fraction 1.0. Fraction dose-response 0.61/0.70/0.89/0.95 shows next-token's solution lives in the plastic readout. All-tanh lesions collapse every champion (e.g. 99.6->47.0), so evolved activation diversity is load-bearing. WANN-repo flat-matrix genome and weight-swap crossover assessed and rejected; content-addressed innovations retained. Single seed; W2/W3 ablations open. | [record](archive/experiments/2026-07-20-wann-minimal-topology-activation-evolution.md) |
 | Basic-memory v11 canonical-brain benchmark | Use four consecutive zero-input recurrent steps, treating elapsed dynamics as a valid position tracker, with the canonical founder and ordinary recurrent/plastic synapses only. | Saturated by decision. A population-256, target-species-8, seed-101 run reached 92.822% sealed exact at generation 500, but frozen transfer fell to 29.150% exact at length five, 3.857% at six, and zero by ten. This establishes a bounded four-position learner, not a general sequence learner. | [current brief](BRIEF.md) |
 | Hidden-string v9 event-gated fast memory | Fixed eight-node event shift register plus a separate dense fast readout. | Architecture-audit invalidated: the reported 95.459%--98.975% sealed exact shows the engineered mechanism works, not that evolution discovered sequence state or associative memory. Code removed. | [v9 historical result](archive/experiments/2026-07-18-hidden-string-v9-variable-timing.md) |
@@ -39,26 +101,10 @@ entry; bulk outputs live under `artifacts/research/runs/` and are not tracked.
 
 ## Active
 
-- [General symbolic task ecology](BRIEF.md): establish one clean baseline above
-  90% sealed accuracy on the harder next-token passage with no task-specific
-  evaluator or learner machinery and reliable population/depth scaling.
-- [Open-ended acquisition axis](archive/experiments/2026-08-25-bottomless-ladder-and-open-ended-acquisition.md):
-  new active direction alongside the hard-passage gate — scale generalize-mode
-  snippet length, extend the self-supervised dose, and target exact-trial rate >
-  0 (learned temporal state) as the next cognition milestone.
-- [Co-evolutionary ratchet v2](archive/experiments/2026-08-25-coev-text-forge-ratchet.md):
-  rebuild forge fitness around relative ranking + adaptive length knob so
-  difficulty tracks the zone of proximal development instead of saturating.
-- [Hard next-token intervention sweep](archive/experiments/2026-07-19-hard-next-token-intervention-sweep.md):
-  the three preregistered proposals (neutral structural complexification,
-  reproduction-allocation repair, hidden categorical direct feedback) and every
-  memory-promoting search change all regressed or tied against the ~89-token
-  e-prop baseline at population 1,024, generation 100. Dynamics e-prop is the one
-  confirmed lever (+9/+10 tokens over the scalar trace). The binding constraint
-  is that local, biologically plausible learning cannot form a multi-symbol
-  recurrent memory code within a lifetime; the next real lever is a within-
-  lifetime recurrent learning rule (e.g. an evolvable neutral e-prop gate) or a
-  much deeper generation budget.
+Follow the revised [BRIEF](BRIEF.md) and current-direction records above.
+Aborted S1 dose arms and forge-v2/deep-dose proposals are superseded as immediate
+priorities by measurement repair and causal acquisition. The architecture rows
+below and above retain historical decision context, not current endorsements.
 
 ## Historical architecture decisions
 

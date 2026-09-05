@@ -12,7 +12,10 @@ use std::path::Path;
 use std::time::Instant;
 use task_library::{
     next_token_prediction::{NextTokenPredictionConfig, NextTokenPredictionTask},
-    symbolic_compute::{SymbolicComputeConfig, SymbolicComputeTask},
+    symbolic_compute::{
+        Demonstrations, NameBindings, ProbeFeedback, ScoreBinding, SymbolicComputeConfig,
+        SymbolicComputeTask,
+    },
     SymbolicTask,
 };
 use types::{OrganismGenome, SeedGenomeConfig};
@@ -28,6 +31,9 @@ struct CommonRequest {
     ecology: ResourceEcologyConfig,
     agent: AgentEvaluationConfig,
     lesion_internal_plasticity: bool,
+    per_instance: bool,
+    trace_instance: usize,
+    agent_trace_instance: Option<usize>,
     co_evolve: bool,
     forge_population: usize,
     forge_snippets: usize,
@@ -43,6 +49,28 @@ pub(crate) fn run_cli(args: &[&str], out_dir: &str, out: &mut impl Write) -> Res
     }
     if task_name == "analyze" {
         return analyze(tail, out);
+    }
+    if tail.first() == Some(&"trace") {
+        let common = parse_common(task_name, &tail[1..])?;
+        return match task_name {
+            "symbolic" => trace_task(
+                SymbolicComputeTask {
+                    config: parse_symbolic(&common.task_args)?,
+                },
+                common.seed,
+                common.trace_instance,
+                out,
+            ),
+            "next-token" => trace_task(
+                NextTokenPredictionTask {
+                    config: parse_next_token(&common.task_args)?,
+                },
+                common.seed,
+                common.trace_instance,
+                out,
+            ),
+            _ => bail!("trace expects symbolic or next-token"),
+        };
     }
     let evaluate_source = if tail.first() == Some(&"evaluate") {
         Some(
@@ -79,9 +107,7 @@ pub(crate) fn run_cli(args: &[&str], out_dir: &str, out: &mut impl Write) -> Res
             };
             dispatch(task, common, out_dir, plan, evaluate_source, out)
         }
-        other => bail!(
-            "unknown ecology task `{other}`; expected next-token or symbolic"
-        ),
+        other => bail!("unknown ecology task `{other}`; expected next-token or symbolic"),
     }
 }
 
@@ -104,6 +130,9 @@ fn parse_common(task_name: &str, args: &[&str]) -> Result<CommonRequest> {
         ecology: ResourceEcologyConfig::default(),
         agent,
         lesion_internal_plasticity: false,
+        per_instance: false,
+        trace_instance: 0,
+        agent_trace_instance: None,
         co_evolve: false,
         forge_population: 24,
         forge_snippets: 2,
@@ -124,6 +153,10 @@ fn parse_common(task_name: &str, args: &[&str]) -> Result<CommonRequest> {
             .ok_or_else(|| anyhow!("{flag} needs a value"))?;
         match flag {
             "--seed" => request.seed = raw.parse()?,
+            "--per-instance" => request.per_instance = raw.parse()?,
+            "--learn-from-probe-context" => request.agent.learn_from_probe_context = raw.parse()?,
+            "--instance" => request.trace_instance = raw.parse()?,
+            "--trace-instance" => request.agent_trace_instance = Some(raw.parse()?),
             "--population" => request.search.population_size = raw.parse()?,
             "--generations" => request.search.generations = raw.parse()?,
             "--workers" => request.search.evaluation_workers = raw.parse()?,
@@ -213,6 +246,61 @@ fn parse_common(task_name: &str, args: &[&str]) -> Result<CommonRequest> {
     Ok(request)
 }
 
+/// Environment-only protocol audit. The fixed action deliberately makes
+/// answer feedback visible; no brain, learning, or search participates.
+fn trace_task<T: SymbolicTask>(
+    task: T,
+    seed: u64,
+    index: usize,
+    out: &mut impl Write,
+) -> Result<()> {
+    task.validate()?;
+    let mut state = task.start(seed, index);
+    let action = types::Symbol::A;
+    writeln!(
+        out,
+        "{}",
+        json!({"mode":"task_protocol_trace", "task":task.name(),
+        "task_config":task.config(), "panel_seed":seed, "instance":index, "fixed_action":action})
+    )?;
+    for phase in ["learning", "probe"] {
+        let probe = phase == "probe";
+        if probe {
+            task.begin_probe(&mut state);
+        }
+        let limit = if probe {
+            task.probe_steps_per_instance()
+        } else {
+            task.max_steps_per_instance()
+        };
+        for tick in 0..limit {
+            let observation = if probe {
+                task.probe_observe(&state)
+            } else {
+                task.observe(&state)
+            };
+            let transition = if probe {
+                task.probe_step(&mut state, action)
+            } else {
+                task.step(&mut state, action)
+            };
+            writeln!(
+                out,
+                "{}",
+                json!({"phase":phase, "tick":tick,
+                "observation":observation.symbol, "action":action,
+                "expected_action":transition.expected_action, "teaching_target":transition.teaching_target,
+                "correct":transition.correct, "success_events":transition.success_events,
+                "trial_outcome":transition.trial_outcome, "done":transition.done})
+            )?;
+            if transition.done {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn parse_next_token(args: &[String]) -> Result<NextTokenPredictionConfig> {
     let mut config = NextTokenPredictionConfig::default();
     parse_pairs(args, |flag, raw| {
@@ -229,44 +317,50 @@ fn parse_next_token(args: &[String]) -> Result<NextTokenPredictionConfig> {
     Ok(config)
 }
 
-
 fn parse_symbolic(args: &[String]) -> Result<SymbolicComputeConfig> {
     let mut config = SymbolicComputeConfig::default();
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--ops" => {
-                config.ops = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--ops needs a value"))?
-                    .split(',')
-                    .map(|s| s.to_string())
-                    .collect();
-                i += 2;
+    parse_pairs(args, |flag, raw| {
+        match flag {
+            "--distinct-words" => config.distinct_words = raw.parse()?,
+            "--bindings" => {
+                config.bindings = match raw {
+                    "fixed" => NameBindings::Fixed,
+                    "scrambled" => NameBindings::Scrambled,
+                    _ => bail!("--bindings expects fixed or scrambled"),
+                };
             }
-            "--word-len" => {
-                config.word_len = args.get(i+1).ok_or_else(|| anyhow!("--word-len needs a value"))?.parse()?;
-                i += 2;
+            "--demonstrations" => {
+                config.demonstrations = match raw {
+                    "correct" => Demonstrations::Correct,
+                    "none" => Demonstrations::None,
+                    "misleading" => Demonstrations::Misleading,
+                    _ => bail!("--demonstrations expects correct, none, or misleading"),
+                };
             }
-            "--demos" => {
-                config.n_demos = args.get(i+1).ok_or_else(|| anyhow!("--demos needs a value"))?.parse()?;
-                i += 2;
+            "--score-binding" => {
+                config.score_binding = match raw {
+                    "bound" => ScoreBinding::Bound,
+                    "opposite" => ScoreBinding::Opposite,
+                    _ => bail!("--score-binding expects bound or opposite"),
+                };
             }
-            "--queries" => {
-                config.n_probes = args.get(i+1).ok_or_else(|| anyhow!("--queries needs a value"))?.parse()?;
-                i += 2;
+            "--probe-feedback" => {
+                config.probe_feedback = match raw {
+                    "autonomous" => ProbeFeedback::Autonomous,
+                    "teacher-forced" => ProbeFeedback::TeacherForced,
+                    _ => bail!("--probe-feedback expects autonomous or teacher-forced"),
+                };
             }
-            "--learning-passes" => {
-                config.learning_passes = args.get(i+1).ok_or_else(|| anyhow!("--learning-passes needs a value"))?.parse()?;
-                i += 2;
-            }
-            "--predictive-coding" => {
-                config.predictive_coding = args.get(i+1).ok_or_else(|| anyhow!("--predictive-coding needs a value"))?.parse()?;
-                i += 2;
-            }
+            "--ops" => config.ops = raw.split(',').map(str::to_owned).collect(),
+            "--word-len" => config.word_len = raw.parse()?,
+            "--demos" => config.n_demos = raw.parse()?,
+            "--queries" => config.n_probes = raw.parse()?,
+            "--learning-passes" => config.learning_passes = raw.parse()?,
+            "--predictive-coding" => config.predictive_coding = raw.parse()?,
             other => bail!("unknown symbolic option `{other}`"),
         }
-    }
+        Ok(())
+    })?;
     Ok(config)
 }
 fn parse_pairs(args: &[String], mut parse: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
@@ -287,15 +381,23 @@ fn dispatch<T: SymbolicTask + Clone>(
     evaluate_source: Option<&str>,
     out: &mut impl Write,
 ) -> Result<()> {
-    task.validate()?;
+    TaskEcology::new(task.clone(), request.agent.clone()).validate()?;
     if let Some(source) = evaluate_source {
         return evaluate_frozen(
             TaskEcology::new(task, request.agent),
             source,
             request.seed,
             request.lesion_internal_plasticity,
+            request.per_instance,
+            request.agent_trace_instance,
             out,
         );
+    }
+    if request.agent_trace_instance.is_some() {
+        bail!("--trace-instance is only valid with ecology TASK evaluate RESULT");
+    }
+    if request.per_instance {
+        bail!("--per-instance is only valid with ecology TASK evaluate RESULT");
     }
     if request.lesion_internal_plasticity {
         bail!("--lesion is only valid with ecology TASK evaluate RESULT");
@@ -303,6 +405,8 @@ fn dispatch<T: SymbolicTask + Clone>(
     if plan {
         return writeln!(out, "{}", json!({
             "mode":"task_ecology_plan", "algorithm":ALGORITHM, "task":task.name(),
+            "seed":request.seed, "seed_config_path":request.seed_config_path,
+            "seed_genome_config":load_seed_config(&request.seed_config_path)?,
             "search":request.search, "ecology":request.ecology, "agent":request.agent,
             "task_config":task.config(),
             "maximum_task_steps": request.search.population_size as u128 * request.search.generations as u128 * request.agent.training_instances as u128 * request.agent.training_rollouts as u128 * (task.max_steps_per_instance() + task.probe_steps_per_instance()) as u128,
@@ -329,14 +433,14 @@ fn execute_coevolve(
     let started = Instant::now();
     eprintln!(
         "{}",
-        json!({"event":"task_ecology_started","task":task.name(),"mode":"co_evolution_text_forge_v1",
+        json!({"event":"task_ecology_started","task":task.name(),"mode":"co_evolution_text_forge_v1_repaired",
                "population":request.search.population_size,"generations":total_generations,
                "workers":request.search.evaluation_workers,"forge_population":request.forge_population,
                "forge_snippets":request.forge_snippets})
     );
     if plan {
         return writeln!(out, "{}", json!({
-            "mode":"task_ecology_plan","algorithm":ALGORITHM,"extension":"co_evolution_text_forge_v1",
+            "mode":"task_ecology_plan","algorithm":ALGORITHM,"extension":"co_evolution_text_forge_v1_repaired",
             "task":task.name(),"search":request.search,"ecology":request.ecology,"agent":request.agent,
             "task_config":task.config(),
             "forge_population":request.forge_population,"forge_snippets":request.forge_snippets,
@@ -375,7 +479,10 @@ fn execute_coevolve(
         Ok(())
     })?;
     let mut forge_path = path.clone();
-    let stem = forge_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = forge_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     forge_path.set_file_name(format!("{stem}.forges.json"));
     atomic_write(&forge_path.to_string_lossy(), |writer| {
         serde_json::to_writer(writer, &trajectory)?;
@@ -386,7 +493,7 @@ fn execute_coevolve(
         "{}",
         json!({
             "wrote":path_string,"forges_wrote":forge_path.to_string_lossy(),
-            "algorithm":"co_evolution_text_forge_v1","task":result.task,
+            "algorithm":"co_evolution_text_forge_v1_repaired","task":result.task,
             "termination":result.termination,
             "selected_generation":result.selected_generation,
             "development":audit_summary(&result.selected_development_audit),
@@ -463,6 +570,8 @@ fn evaluate_frozen<T: SymbolicTask + Clone>(
     source: &str,
     seed: u64,
     lesion_internal_plasticity: bool,
+    per_instance: bool,
+    trace_instance: Option<usize>,
     out: &mut impl Write,
 ) -> Result<()> {
     task.validate()?;
@@ -477,14 +586,27 @@ fn evaluate_frozen<T: SymbolicTask + Clone>(
     if lesion_internal_plasticity {
         for node in &mut genome.brain.hidden_nodes {
             node.plasticity_receptor = 0.0;
+            node.feedback_receptors.fill(0.0);
         }
     }
     let audit = task.audit(&genome, "sealed", seed)?;
+    let instance_metrics = if per_instance {
+        Some(task.audit_per_instance(&genome, "sealed", seed)?)
+    } else {
+        None
+    };
+    let trace = trace_instance
+        .map(|index| task.audit_trace(&genome, "sealed", seed, index))
+        .transpose()?;
     writeln!(
         out,
         "{}",
         json!({
             "mode":"task_ecology_frozen_evaluation",
+            "trace_instance":trace_instance,
+            "trace_rollout":trace_instance.map(|_| 0),
+            "action_symbols":trace_instance.map(|_| types::Symbol::ALL),
+            "trace":trace,
             "source":source,
             "task":task.task.name(),
             "task_config":task.task.config(),
@@ -493,6 +615,7 @@ fn evaluate_frozen<T: SymbolicTask + Clone>(
             "enabled_connections":genome.enabled_connection_count(),
             "lesion":lesion_internal_plasticity.then_some("internal-plasticity"),
             "sealed":audit_summary(&audit),
+            "per_instance":instance_metrics,
         })
     )?;
     Ok(())
@@ -502,7 +625,7 @@ fn audit_summary(audit: &SymbolicEcologyAudit) -> serde_json::Value {
     json!({"cohort":audit.cohort,"primary":metrics(&audit.primary)})
 }
 fn metrics(value: &SymbolicEcologyMetrics) -> serde_json::Value {
-    json!({"accuracy":value.accuracy,"learning_accuracy":value.learning_accuracy,"probe_accuracy":value.probe_accuracy,"exact_string_rate":value.trial_success_rate,"successful_trials":value.successful_trials,"completed_trials":value.completed_trials,"mean_probe_target_probability":value.mean_probe_target_probability,"mean_probe_sequence_probability":value.mean_probe_sequence_probability,"resource_units":value.resource_units,"resource_throughput_per_1000_ticks":value.resource_throughput_per_1000_ticks,"mean_reward":value.mean_reward})
+    json!({"probe_context_learning_ticks":value.probe_context_learning_ticks,"learning_content_accuracy":value.learning_content_accuracy,"learning_content_correct":value.learning_content_correct,"learning_content_ticks":value.learning_content_ticks,"probe_content_accuracy":value.probe_content_accuracy,"probe_content_correct":value.probe_content_correct,"probe_content_ticks":value.probe_content_ticks,"probe_end_accuracy":value.probe_end_accuracy,"probe_end_correct":value.probe_end_correct,"probe_end_ticks":value.probe_end_ticks,"accuracy":value.accuracy,"learning_accuracy":value.learning_accuracy,"probe_accuracy":value.probe_accuracy,"exact_string_rate":value.trial_success_rate,"successful_trials":value.successful_trials,"completed_trials":value.completed_trials,"mean_probe_target_probability":value.mean_probe_target_probability,"mean_probe_sequence_probability":value.mean_probe_sequence_probability,"resource_units":value.resource_units,"resource_throughput_per_1000_ticks":value.resource_throughput_per_1000_ticks,"mean_reward":value.mean_reward})
 }
 
 fn analyze(args: &[&str], out: &mut impl Write) -> Result<()> {
@@ -555,6 +678,9 @@ fn apply_search_param(config: &mut AsexualSearchConfig, key: &str, value: &str) 
         "plasticity_coefficient_perturb_stddev" => {
             config.plasticity_coefficient_perturb_stddev = value.parse()?
         }
+        "mutate_plasticity_by_neuron" => {
+            config.mutate_plasticity_by_neuron = value.parse()?
+        }
         "mutate_plasticity_receptor_probability" => {
             config.mutate_plasticity_receptor_probability = value.parse()?
         }
@@ -582,5 +708,5 @@ fn apply_search_param(config: &mut AsexualSearchConfig, key: &str, value: &str) 
 }
 
 fn write_help(out: &mut impl Write) -> Result<()> {
-    writeln!(out, "Task ecology:\n  cli ecology next-token [run|plan] [OPTIONS]\n  cli ecology symbolic [run|plan] [OPTIONS]\n  cli ecology TASK evaluate RESULT [OPTIONS] [--lesion internal-plasticity]\n  cli ecology analyze RESULT...\n\nShared: --seed N --population N --generations N --workers N --training-instances N --development-instances N --sealed-instances N --training-rollouts N --development-rollouts N --sealed-rollouts N --exact-elites N --tournament-size N --selection tournament|truncation|proportional --truncation-survivors N --exploration-temperature F --action-selection greedy|sampled --learning-rule reward_prediction_error|categorical_prediction_error --temporal-credit eprop|scalar --hidden-feedback reward|categorical --learning-normalization none|nlms --reset-dynamics-at-trial-boundary true|false --audit-interval N --param key=value\nSearch --param keys include self_recurrent_hidden, dense_recurrence, heterogeneous_time_constants (all default false), mutate_activation_probability (default 0.3), initial_connection_fraction (founder interface fraction, default 0.25; next-token presets 1.0), add_delay_relay_probability (temporal-memory operator, default 0.05), and input_delay_line_depth (seeded delay line, default 0 = discover it instead).\nNext token: --snippet TEXT --learning-passes N --predictive-coding true|false --generalize true|false --snippet-length N\nSymbolic: --ops copy,reve,rota,dupl,cyph --word-len N --demos N --queries N --learning-passes N").map_err(Into::into)
+    writeln!(out, "Task ecology:\n  cli ecology next-token [run|plan] [OPTIONS]\n  cli ecology symbolic [run|plan] [OPTIONS]\n  cli ecology TASK evaluate RESULT [OPTIONS] [--lesion internal-plasticity]\n  cli ecology TASK trace [OPTIONS] (environment only, fixed action a; --instance N)\n  cli ecology analyze RESULT...\n\nShared: --trace-instance N (frozen audit first rollout) --learn-from-probe-context true|false --per-instance true|false (frozen evaluation) --feedback-channels N --seed N --population N --generations N --workers N --training-instances N --development-instances N --sealed-instances N --training-rollouts N --development-rollouts N --sealed-rollouts N --exact-elites N --tournament-size N --selection tournament|truncation|proportional --truncation-survivors N --exploration-temperature F --action-selection greedy|sampled --learning-rule reward_prediction_error|categorical_prediction_error --temporal-credit eprop|scalar --hidden-feedback reward|categorical --learning-normalization none|nlms --reset-dynamics-at-trial-boundary true|false --audit-interval N --param key=value\nSearch --param keys include mutate_plasticity_by_neuron (default false), self_recurrent_hidden, dense_recurrence, heterogeneous_time_constants (all default false), mutate_activation_probability (default 0.3), initial_connection_fraction (founder interface fraction, default 0.25; next-token and symbolic preset 1.0), add_delay_relay_probability (temporal-memory operator, default 0.05), and input_delay_line_depth (seeded delay line, default 0 = discover it instead).\nNext token: --snippet TEXT --learning-passes N --predictive-coding true|false --generalize true|false --snippet-length N\nSymbolic: --ops copy,reve,rota,dupl,cyph --word-len N --demos N --queries N --learning-passes N --probe-feedback autonomous|teacher-forced --distinct-words true|false --bindings fixed|scrambled --demonstrations correct|none|misleading --score-binding bound|opposite").map_err(Into::into)
 }

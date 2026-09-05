@@ -1,5 +1,14 @@
 # Scaling beyond NEAT: walls, frontier survey, and strategy
 
+> Interpretation update (2026-09-04): this remains a historical scaling proposal.
+> Later autonomous execution audits support partial input-time fast-weight memory
+> and improved performance with longer search. They do not establish structural
+> plasticity as a missing prerequisite, linear/unbounded learning gains, or the
+> current hardware limits quoted here. Treat those necessity and scaling claims
+> as hypotheses or historical estimates. See the [current brief](../../BRIEF.md)
+> and [measurement audit](2026-09-04-measurement-audit.md).
+
+
 Date: 2026-08-25. Standing constraint from project direction: this track will
 eventually require massively larger neuron/synapse counts, which demands
 algorithmic innovation beyond traditional NEAT and compute innovations on our

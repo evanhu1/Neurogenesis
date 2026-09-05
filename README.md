@@ -39,34 +39,33 @@ Determinism is absolute: fixed config + seed = bit-identical results.
 
 ## Achieved to date
 
-- **Bottomless signal, confirmed.** Dose-response of self-supervised passes on
-  the hard 150-target English passage is linear through 4× dose: **95 → 101 →
-  105 → 112 correct** at 32/64/96/192 passes (p512/g150; all-time high;
-  scalar-reward learning saturates at 110 even at 1,000 generations).
-- **Open-ended text acquisition.** In generated-text mode (every instance a
-  fresh snippet, sealed text never seen during evolution), evolved brains
-  acquire novel English within their lifetime at **63–73% sealed accuracy vs
-  3.57% chance**; on frozen champions, lifetime learning is causally
-  load-bearing (17% inherited-prior floor → 78% at 32 passes).
+- **Lifetime adaptation supported.** Archived hard-passage results improve
+  from 95 to 101 to 105 to 112 targets at 32/64/96/192 passes. Marginal gains
+  diminish; unbounded or linear capability scaling is not established.
+- **Generated-passage prediction.** Archived sealed accuracy is 63–73% on
+  newly sampled snippets. Frozen-genome exposure sweeps rise from 17% at one
+  pass to 78% at 32 passes. One pass is not a no-learning control, and passage
+  adaptation does not establish acquisition of a reusable operation.
 - **Context-integration ceiling mapped.** Exact-task Markov ceilings on the
   hard passage: k=1 → 64/150, k=2 → 120, k=3 → 141. Champions at 112 already
   exceed the 1-char ceiling via leaky-membrane temporal integration — with
   zero recurrent edges.
-- **Co-evolution machinery built; v1 fitness falsified cleanly.** Dual
-  population, champion-forge panel biasing, hardness telemetry, verified
-  bit-deterministic. V1 fitness (absolute brain failure) saturates at
-  hardness 1.0 once difficulty exceeds lifetime learnability — the gradient
-  dies and co-evolved arms trail static controls (52–60% vs 73.7%). The
-  post-mortem specifies v2: relative forge ranking, adaptive difficulty knob
-  anchored to demonstrated competence, progress-shaped fitness.
-- **The north-star task localizes its own wall.** S1 symbolic baselines:
-  all five operations at ~4–6% vs 3.7% chance — including copy. Not a bug:
-  demonstration streams never repeat verbatim, so readout memorization cannot
-  fit even the training data (learning accuracy ~8% on non-repeating demos vs
-  36% on repeating text at equal dose — the first direct
-  computation-vs-memorization measurement on this substrate). The missing
-  capabilities are precisely identified: a **character register** (word-span
-  working memory) and **instruction latching**.
+- **Co-evolution machinery exists; v1 interpretation revised.** The original
+  forge scorer used a different learning-rule default from learner evaluation,
+  and its repetition draw was incorrectly scaled. Repaired v1 inherits learner
+  settings and records learning-update telemetry. Demonstrating a retained
+  capability ratchet remains an open research goal.
+- **Symbolic measurement repaired.** Schema v9 measures answer content, END,
+  and complete answers separately. Autonomous probes are the default;
+  teacher-forced prediction remains diagnostic. Demonstrations repeat across
+  passes. Historical scores do not establish a memory wall, and the canonical
+  cipher lacks enough demonstration coverage for the old 90% gate. New randomized
+  binding studies failed acquisition; fixed-copy controls also failed execution.
+- **Learning and execution separated.** One genome fits 95% of demonstration
+  answer letters yet barely answers new queries. Natural query-prefix learning
+  improves two-letter copying, but fresh exact answers reach only 0.39%, 0.49%,
+  and 4.10% across three evolved seeds. One-character memory is the next
+  calibration; operation acquisition remains unestablished.
 - **Engine performance.** ~1.35 G-synapse-ops/s aggregate on 14 cores (~80%
   utilization ceiling at current job sizes, cause measured: rayon join
   plumbing between short generation phases); four profile-guided bit-exact
@@ -75,20 +74,12 @@ Determinism is absolute: fixed config + seed = bit-identical results.
 
 ## Next
 
-1. **S1 diagnosis** — separate the two failure hypotheses (insufficient
-   lifetime dose vs register-span wall) via copy at 4× passes and copy at
-   halved word length.
-2. **Forge fitness v2** — relative ranking + adaptive difficulty, per the
-   co-evolution post-mortem.
-3. **Lifetime structural plasticity** — prune-and-regrow driven by local
-   eligibility signals: the single lever that is both the missing cognition
-   rung (working-memory codes that lifetime learning can form) and the
-   scaling mechanism (sparsity bounds compute as capacity grows).
-4. **Milestones** — S2 scrambled name↔operation bindings (grounding earned by
-   demonstration), S3 forge-invented operations, S4 compositional programs.
-5. **Scale-up** — region-based indirect encodings and batch-friendly
-   evaluation per [the scaling plan]
-   (research/archive/reports/2026-08-25-scaling-beyond-neat.md).
+Follow the [revised brief](research/BRIEF.md): establish elementary autonomous
+execution, then causal operation acquisition with randomized bindings and paired
+demonstration controls; establish composition; then demonstrate retained co-evolutionary
+progress. Test existing hidden-learning mechanisms before adding structural
+plasticity. Preserve compact encodings and batch-friendly evaluation, and scale
+a mechanism only after reproducible acquisition gains.
 
 Full decision ledger and experiment records: [`research/`](research/).
 Current objective and constraints: [`research/BRIEF.md`](research/BRIEF.md).
@@ -113,7 +104,7 @@ Current objective and constraints: [`research/BRIEF.md`](research/BRIEF.md).
 ```bash
 cargo build -p cli --release
 
-# English text acquisition (open-ended, self-supervised)
+# Generated-passage adaptation (self-supervised)
 ./target/release/cli ecology next-token \
   --seed 101 --population 512 --generations 200 \
   --predictive-coding true --learning-passes 32 \

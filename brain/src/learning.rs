@@ -353,19 +353,13 @@ pub fn apply_three_factor_learning(
     // When a categorical target is revealed, each hidden neuron can receive a
     // higher-rank internal teaching signal than the scalar reward surprise,
     // computed once per neuron here so the per-edge update can reuse it.
-    // Predictive coding projects the output error through the evolvable
+    // An explicit fixed-feedback request also applies in critic-free mode.
+    // Otherwise predictive coding projects the output error through the evolvable
     // neuromodulatory channels and per-neuron receptors (the receptor gains are
     // folded in, so it bypasses the scalar receptor). The fixed-random variant
     // (direct feedback alignment) is scaled by the scalar receptor. Reward
     // ticks leave this empty and fall back to reward-prediction error.
     let (hidden_teacher, bypass_receptor) = match params.action_signal {
-        ActionLearningSignal::CategoricalPredictionError {
-            target,
-            probabilities,
-        } if request.predictive_coding => (
-            neuromodulatory_projection(brain, target, &probabilities),
-            true,
-        ),
         ActionLearningSignal::CategoricalPredictionError {
             target,
             probabilities,
@@ -378,6 +372,13 @@ pub fn apply_three_factor_learning(
                 })
                 .collect::<Vec<_>>(),
             false,
+        ),
+        ActionLearningSignal::CategoricalPredictionError {
+            target,
+            probabilities,
+        } if request.predictive_coding => (
+            neuromodulatory_projection(brain, target, &probabilities),
+            true,
         ),
         _ => (Vec::new(), false),
     };
@@ -481,11 +482,9 @@ fn apply_edges(
     let (inter_edges, output_edges) = edges.split_at_mut(output_synapse_start);
     for edge in inter_edges {
         apply_weight_decay(edge, params);
-        // Hidden target. Without a precomputed teacher this is the
-        // receptor-scaled scalar reward surprise. A precomputed teacher
-        // (feedback alignment or the transported-readout diagnostic)
-        // supplies a per-neuron signal; the diagnostic bypasses the
-        // receptor so the true backprojected error drives learning.
+        // Without a projected teacher, use receptor-scaled reward surprise.
+        // Fixed random feedback is also scaled by the scalar receptor.
+        // Evolved channel feedback already incorporates its own receptors.
         let post_index = edge
             .post_inter_index
             .expect("expressed inter-group edge has a dense postsynaptic index")

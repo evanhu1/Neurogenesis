@@ -28,7 +28,8 @@ const ECOLOGY_AUDIT_DOMAIN: u64 = 0x4543_4f4c_4f47_5941;
 const ECOLOGY_DEVELOPMENT_DOMAIN: u64 = 0x4445_5645_4c4f_504d;
 const ECOLOGY_SEALED_DOMAIN: u64 = 0x5345_414c_4544_5f52;
 
-pub const RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION: u32 = 8;
+// v13: optional genetic plasticity perturbations shared across one target neuron.
+pub const RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION: u32 = 13;
 
 /// Search controls actually used by the asexual ticket ecology. Speciation,
 /// crossover, and scalar-fitness selection are deliberately absent.
@@ -48,6 +49,11 @@ pub struct AsexualSearchConfig {
     pub learning_rate_perturb_stddev: f32,
     pub mutate_plasticity_coefficient_probability: f64,
     pub plasticity_coefficient_perturb_stddev: f32,
+    /// Apply one genetic coefficient perturbation to all eligible inputs of the
+    /// sampled target neuron. Runtime learning and individual coefficients stay
+    /// unchanged; false retains the one-edge mutation operator.
+    #[serde(default)]
+    pub mutate_plasticity_by_neuron: bool,
     pub mutate_plasticity_receptor_probability: f64,
     pub plasticity_receptor_perturb_stddev: f32,
     pub add_connection_probability: f64,
@@ -149,6 +155,7 @@ impl Default for AsexualSearchConfig {
             learning_rate_perturb_stddev: 0.04,
             mutate_plasticity_coefficient_probability: 0.15,
             plasticity_coefficient_perturb_stddev: 0.1,
+            mutate_plasticity_by_neuron: false,
             mutate_plasticity_receptor_probability: 0.15,
             plasticity_receptor_perturb_stddev: 0.1,
             add_connection_probability: 0.25,
@@ -1032,10 +1039,22 @@ fn mutate<T: GenomeTask>(
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         if let Some(&index) = eligible.choose(rng) {
-            let edge = &mut genome.brain.edges[index];
-            edge.plasticity_coefficient = (edge.plasticity_coefficient
-                + normal(rng) * config.plasticity_coefficient_perturb_stddev)
-                .clamp(0.0, SYNAPSE_PLASTICITY_COEFFICIENT_MAX);
+            if config.mutate_plasticity_by_neuron {
+                let target = genome.brain.edges[index].post_node_id;
+                let delta = normal(rng) * config.plasticity_coefficient_perturb_stddev;
+                for edge_index in eligible {
+                    let edge = &mut genome.brain.edges[edge_index];
+                    if edge.post_node_id == target {
+                        edge.plasticity_coefficient = (edge.plasticity_coefficient + delta)
+                            .clamp(0.0, SYNAPSE_PLASTICITY_COEFFICIENT_MAX);
+                    }
+                }
+            } else {
+                let edge = &mut genome.brain.edges[index];
+                edge.plasticity_coefficient = (edge.plasticity_coefficient
+                    + normal(rng) * config.plasticity_coefficient_perturb_stddev)
+                    .clamp(0.0, SYNAPSE_PLASTICITY_COEFFICIENT_MAX);
+            }
         }
     }
     let draw = rng.random::<f64>();
