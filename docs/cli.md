@@ -267,6 +267,11 @@ changes (one rollout per snippet). Its sidecar records that configuration and
 nonzero learning-update counts. The repaired v1 also corrects repetition sampling;
 its results are a distinct contract from archived v1. Critic-free tasks reject
 reward-prediction learning because it supplies no learning signal in that mode.
+Schema 15 also forwards the inner task's genome policies during co-evolution:
+action feedback, value prediction, learning-parameter mutation, and predictive-
+coding channel initialization/mutation now match ordinary task search. Earlier
+co-evolution runs silently inherited disabled defaults and are a different search
+contract even when their recorded options match.
 
 ### Progress and results
 

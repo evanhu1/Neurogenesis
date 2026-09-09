@@ -46,13 +46,11 @@ hidden learning pathways before adding new substrate machinery.
    (`evolution::TaskEcology`) is the only bridge. Search remains
    fitness-scalar-free: atomic task success events compete for finite
    offspring slots.
-4. **Scaling imperative.** The path to symbolic competence runs through
-   massively larger brains than today's ~50-node/900-edge winners. Every
-   substrate change must keep open: indirect/region-based encodings (compact
-   genomes expressing large connectomes), lifetime structural plasticity
-   (prune-and-regrow by local signals), and batch-friendly/GPU-portable
-   evaluation. Survey and plan: [scaling beyond NEAT]
-   (archive/reports/2026-08-25-scaling-beyond-neat.md).
+4. **Preserve a path to scale.** Keep compact encodings and batch-friendly
+   evaluation possible, but do not assume larger brains or lifetime structural
+   plasticity are prerequisites for symbolic competence. Require reproducible
+   acquisition gains before scaling a mechanism. The [historical scaling sketch](archive/reports/2026-08-25-scaling-beyond-neat.md) is a set of hypotheses,
+   not an adopted architecture.
 5. **Determinism.** Fixed config + seed = bit-identical results. All
    tie-breaking by organism ID ordering; all sampling from hash-mixed seeds.
    Optimizations must be verified bit-exact (or documented-exact for
@@ -217,14 +215,16 @@ connects the current results to the next decisions.
    distinct-letter queries. Hidden-learning lesions do not reduce copying;
    longer-length transfer is weak. This is one reliable fixed-copy lineage,
    not all-seed execution or S1 success.
-17. Active: [reversal history span](archive/experiments/2026-09-05-reversal-history-span.md)
-   compares three versus four generic history banks in fixed reversal, three
-   seeds and 100 generations each. It tests a second execution primitive before
-   treating randomized binding failure as a naming problem. An
-   [ideal-history readout witness](archive/experiments/2026-09-05-history-readout-attainability.md)
-   expresses reversal with four banks on all 676 two-letter inputs. That decoder
-   is analytical only; learning and evolutionary discovery remain unproved.
-18. The repaired forge's small calibration still trails static controls. A proper
+17. **More history has not established reversal.** The [history-span comparison](archive/experiments/2026-09-05-reversal-history-span.md) closed at its budget:
+   five searches completed and one was truncated. Neither completed four-bank
+   genome approached the execution floor. The [ideal-history readout witness](archive/experiments/2026-09-05-history-readout-attainability.md) expresses
+   reversal on all 676 two-letter inputs; learning and discovery remain unproved.
+   The next [frozen answer audit](proposed/2026-09-05-nontrivial-reversal-audit.md)
+   distinguishes nontrivial reversal from success on repeated letters.
+18. The repaired forge's small calibration still trails static controls, but a
+   [codebase review](archive/reports/2026-09-09-codebase-review.md) found another
+   confound: its search wrapper disabled parts of the inner brain policy.
+   Schema 15 aligns those policies. Earlier comparisons need remeasurement. A proper
    static/random-environment comparison with forge-scoring compute included and
    retention of older challenges remains necessary before a ratchet claim.
    Static execution calibration is not the open-ended mechanism.

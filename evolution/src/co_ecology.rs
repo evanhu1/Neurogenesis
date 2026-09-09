@@ -22,7 +22,7 @@ use crate::{
 use anyhow::{bail, Result};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use task_library::next_token_prediction::{NextTokenPredictionConfig, LEXICON};
 use types::OrganismGenome;
 
@@ -215,7 +215,7 @@ impl ForgeShared {
 
 pub struct CoEvolutionaryTask {
     inner: TaskEcology<task_library::next_token_prediction::NextTokenPredictionTask>,
-    shared: Arc<Mutex<ForgeShared>>,
+    shared: Mutex<ForgeShared>,
 }
 
 impl CoEvolutionaryTask {
@@ -240,7 +240,7 @@ impl CoEvolutionaryTask {
                 task_library::next_token_prediction::NextTokenPredictionTask { config },
                 agent.clone(),
             ),
-            shared: Arc::new(Mutex::new(ForgeShared {
+            shared: Mutex::new(ForgeShared {
                 run_seed,
                 snippet_length,
                 forge_snippets,
@@ -253,7 +253,7 @@ impl CoEvolutionaryTask {
                 best_brains: Vec::new(),
                 trajectory: Vec::new(),
                 next_forge_id: forge_population as u64,
-            })),
+            }),
         }
     }
 }
@@ -264,6 +264,18 @@ impl crate::GenomeTask for CoEvolutionaryTask {
     }
     fn action_enabled(&self, symbol: types::Symbol) -> bool {
         self.inner.action_enabled(symbol)
+    }
+    fn action_feedback_enabled(&self) -> bool {
+        self.inner.action_feedback_enabled()
+    }
+    fn value_prediction_enabled(&self) -> bool {
+        self.inner.value_prediction_enabled()
+    }
+    fn lifetime_learning_enabled(&self) -> bool {
+        self.inner.lifetime_learning_enabled()
+    }
+    fn predictive_coding_enabled(&self) -> bool {
+        self.inner.predictive_coding_enabled()
     }
 }
 
@@ -289,9 +301,6 @@ impl ResourceEcologyTask for CoEvolutionaryTask {
     }
     fn config(&self) -> Self::Config {
         self.inner.config()
-    }
-    fn lifetime_ticks(&self) -> usize {
-        self.inner.lifetime_ticks()
     }
     fn evaluation_lifetimes(&self) -> usize {
         self.inner.evaluation_lifetimes()
@@ -362,9 +371,9 @@ impl ResourceEcologyTask for CoEvolutionaryTask {
         &self,
         genome: &OrganismGenome,
         state: &mut Self::LifetimeState,
-        context: crate::ResourceLifetimeContext,
+        individual_id: u64,
     ) -> Result<crate::ResourceLifetimeOutcome<Self::LifetimeEvaluation>> {
-        let outcome = self.inner.evaluate_lifetime(genome, state, context)?;
+        let outcome = self.inner.evaluate_lifetime(genome, state, individual_id)?;
         {
             let mut shared = self.shared.lock().expect("forge state lock");
             let capacity = shared.reference_brains;
@@ -373,7 +382,7 @@ impl ResourceEcologyTask for CoEvolutionaryTask {
                 capacity,
                 RankedBrain {
                     tickets: outcome.reproductive_tickets,
-                    individual_id: context.individual_id,
+                    individual_id,
                     genome: genome.clone(),
                 },
             );
@@ -498,7 +507,6 @@ pub fn run_co_evolution_next_token(
         bail!("forge snippets per scoring round must be positive");
     }
     let task = CoEvolutionaryTask::new(task_config, agent, seed, forge_population, forge_snippets);
-    let shared = Arc::clone(&task.shared);
     let result = run_resource_ecology(
         &task,
         search,
@@ -508,7 +516,7 @@ pub fn run_co_evolution_next_token(
         on_generation,
     )?;
     let trajectory = {
-        let state = shared.lock().expect("forge state lock");
+        let state = task.shared.lock().expect("forge state lock");
         serde_json::json!({
             "algorithm_extension": "co_evolution_text_forge_v1_repaired",
             "scoring_agent": state.scoring_agent,

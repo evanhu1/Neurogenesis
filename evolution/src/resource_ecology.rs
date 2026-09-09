@@ -28,8 +28,8 @@ const ECOLOGY_AUDIT_DOMAIN: u64 = 0x4543_4f4c_4f47_5941;
 const ECOLOGY_DEVELOPMENT_DOMAIN: u64 = 0x4445_5645_4c4f_504d;
 const ECOLOGY_SEALED_DOMAIN: u64 = 0x5345_414c_4544_5f52;
 
-// v14: opposite demonstration/scoring controls also accept one fixed copy/reve name.
-pub const RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION: u32 = 14;
+// v15: co-evolution uses the same genome learning/interface policy as its inner task.
+pub const RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION: u32 = 15;
 
 /// Search controls actually used by the asexual ticket ecology. Speciation,
 /// crossover, and scalar-fitness selection are deliberately absent.
@@ -332,10 +332,6 @@ impl Default for ResourceEcologyConfig {
 }
 
 impl ResourceEcologyConfig {
-    pub fn resolve_for_population(self, _population_size: usize) -> Self {
-        self
-    }
-
     pub fn validate(&self, population_size: usize) -> Result<()> {
         if self.exact_elite_copies > population_size {
             bail!(
@@ -462,7 +458,6 @@ pub fn run_resource_ecology<T: ResourceEcologyTask>(
     ),
 ) -> Result<ResourceEcologyResult<T::Config, T::LifetimeEvaluation, T::AuditEvaluation>> {
     search.validate()?;
-    let ecology = ecology.resolve_for_population(search.population_size);
     ecology.validate(search.population_size)?;
     task.validate()?;
 

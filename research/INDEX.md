@@ -71,14 +71,19 @@ composition, retained co-evolutionary progress, and justified scaling.
   completed; one frozen lineage replicates 85% exact copying, including repeats.
   Opposite demos produce zero nontrivial reversals; operation-induction lead fails.
 - [Reversal history span](archive/experiments/2026-09-05-reversal-history-span.md):
-  active fixed-reversal calibration with three versus four history banks, three
-  seeds each, matched task/generation contracts and an oldest-bank lesion.
+  budget closed with five completed searches and one truncated run; no execution
+  floor passed. The missing result remains explicit.
 - [History readout attainability](archive/experiments/2026-09-05-history-readout-attainability.md):
   ideal three-bank copying and four-bank reversal readouts cover all 676 inputs
   without scored errors. Analytical witnesses only; no decoder enters a learner.
 - [Encoding source audit](archive/reports/2026-09-05-encoding-source-audit.md):
   primary papers separate geometric reuse, developmental encoding, and
   reward-dependent lifetime development; no architecture is adopted yet.
+- [Nontrivial reversal audit](proposed/2026-09-05-nontrivial-reversal-audit.md):
+  proposed frozen classification of reversal versus repeated-letter success.
+- [Whole-codebase review](archive/reports/2026-09-09-codebase-review.md):
+  remove redundant evaluator scaffolding and implicit genome-policy defaults;
+  schema 15 repairs co-evolution's disabled learning/interface policies.
 
 ## Architecture decisions
 

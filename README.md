@@ -54,18 +54,20 @@ Determinism is absolute: fixed config + seed = bit-identical results.
   forge scorer used a different learning-rule default from learner evaluation,
   and its repetition draw was incorrectly scaled. Repaired v1 inherits learner
   settings and records learning-update telemetry. Demonstrating a retained
-  capability ratchet remains an open research goal.
+  capability ratchet remains an open research goal. Schema 15 also repairs
+  co-evolution's genome-policy forwarding; earlier comparisons need remeasurement.
 - **Symbolic measurement repaired.** Schema v9 measures answer content, END,
   and complete answers separately. Autonomous probes are the default;
   teacher-forced prediction remains diagnostic. Demonstrations repeat across
   passes. Historical scores do not establish a memory wall, and the canonical
   cipher lacks enough demonstration coverage for the old 90% gate. New randomized
   binding studies failed acquisition; fixed-copy controls also failed execution.
-- **Learning and execution separated.** One genome fits 95% of demonstration
-  answer letters yet barely answers new queries. Natural query-prefix learning
-  improves two-letter copying, but fresh exact answers reach only 0.39%, 0.49%,
-  and 4.10% across three evolved seeds. One-character memory is the next
-  calibration; operation acquisition remains unestablished.
+- **Fixed copying replicated; acquisition remains unestablished.** One frozen
+  lineage with seeded generic history copies about 85% of fresh two-letter
+  queries, including repeats. Opposite demonstrations induce no nontrivial
+  reversals. The budget-limited deeper-history comparison fails the reversal
+  execution floor. An ideal readout proves four-bank representational sufficiency
+  only; learned operation meaning remains unproved.
 - **Engine performance.** ~1.35 G-synapse-ops/s aggregate on 14 cores (~80%
   utilization ceiling at current job sizes, cause measured: rayon join
   plumbing between short generation phases); four profile-guided bit-exact

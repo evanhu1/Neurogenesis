@@ -1,4 +1,4 @@
-.PHONY: fmt lint test check perf-test neat web-install web-build start
+.PHONY: fmt lint test check perf-test web-install web-build start
 
 fmt:
 	cargo fmt --all
@@ -14,9 +14,6 @@ test:
 
 perf-test:
 	cargo test -p world-sim --release performance_regression -- --ignored --nocapture
-
-neat:
-	cargo run -p cli --release -- neat $(ARGS)
 
 web-install:
 	cd web-client && npm install

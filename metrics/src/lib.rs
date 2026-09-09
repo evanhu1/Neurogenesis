@@ -2,11 +2,8 @@
 //!
 //! This crate owns the single source of truth for every derived evolution
 //! signal: the per-organism lifetime [`Ledger`], the per-reporting-interval
-//! [`IntervalMetrics`], and the [`PillarScores`] competence axes. Both the
-//! batch evaluation harness (`evolution`, which persists raw facts to
-//! Parquet then re-derives metrics post-hoc) and the interactive research CLI
-//! (`cli`, which keeps a live in-memory ledger) consume these same
-//! functions, so live and offline numbers can never drift.
+//! [`IntervalMetrics`], and the [`PillarScores`] competence axes. The stateless
+//! world CLI and world views consume these shared derivations.
 //!
 //! Layering:
 //! - [`schema`] — the raw fact vocabulary (row structs, origin enum, the

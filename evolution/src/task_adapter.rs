@@ -1,7 +1,4 @@
-use crate::{
-    GenomeTask, ResourceEcologyTask, ResourceLifetimeContext, ResourceLifetimeOutcome,
-    TaskWorkReport,
-};
+use crate::{GenomeTask, ResourceEcologyTask, ResourceLifetimeOutcome, TaskWorkReport};
 use anyhow::{bail, Result};
 use brain::{
     accumulate_synaptic_eligibilities, apply_three_factor_learning, evaluate_brain_state,
@@ -229,9 +226,6 @@ impl<T: SymbolicTask> GenomeTask for TaskEcology<T> {
     fn action_feedback_enabled(&self) -> bool {
         true
     }
-    fn temporal_credit_enabled(&self) -> bool {
-        true
-    }
     fn value_prediction_enabled(&self) -> bool {
         self.task.uses_value_critic()
     }
@@ -255,7 +249,7 @@ impl<T: SymbolicTask + Clone> TaskEcology<T> {
         run_seed: u64,
         generation: u32,
         pool: &rayon::ThreadPool,
-    ) -> Result<Vec<PopulationOutcome<SymbolicEcologyMetrics>>> {
+    ) -> Result<Vec<ResourceLifetimeOutcome<SymbolicEcologyMetrics>>> {
         use rayon::prelude::*;
         // Phase A: build every lifetime's panel (expression + task states).
         let mut states = pool.install(|| {
@@ -276,7 +270,7 @@ impl<T: SymbolicTask + Clone> TaskEcology<T> {
         }
 
         // Phase C: evaluate all units in a single work-stealing pass.
-        let partials: Vec<(usize, SymbolicEcologyMetrics, InstanceScalars)> = pool.install(|| {
+        let partials: Vec<(SymbolicEcologyMetrics, InstanceScalars)> = pool.install(|| {
             flat.par_iter_mut()
                 .map(|(genome_index, instance)| {
                     let mut metrics = SymbolicEcologyMetrics::default();
@@ -287,32 +281,24 @@ impl<T: SymbolicTask + Clone> TaskEcology<T> {
                         &mut metrics,
                         &mut scalars,
                     );
-                    (*genome_index, metrics, scalars)
+                    (metrics, scalars)
                 })
                 .collect()
         });
 
-        // Phase D: merge per genome, strictly in genome order.
-        let per_genome_units: Vec<Vec<usize>> = {
-            let mut acc: Vec<Vec<usize>> = vec![Vec::new(); genomes.len()];
-            for (unit_index, (genome_index, _, _)) in partials.iter().enumerate() {
-                acc[*genome_index].push(unit_index);
-            }
-            acc
-        };
+        // Indexed collection preserves equal-size, contiguous panels per genome.
         let mut outcomes = Vec::with_capacity(genomes.len());
-        for unit_indices in per_genome_units {
+        for parts in partials.chunks(self.evaluation_lifetimes()) {
             let mut metrics = SymbolicEcologyMetrics {
-                instances: unit_indices.len(),
+                instances: parts.len(),
                 ..Default::default()
             };
             let mut totals = InstanceScalars::default();
-            for &unit_index in &unit_indices {
-                let (_, part, scalars) = &partials[unit_index];
+            for (part, scalars) in parts {
                 merge_evaluation(&mut metrics, &mut totals, part, scalars);
             }
             Self::finalize_metrics(&mut metrics, &totals);
-            outcomes.push(PopulationOutcome {
+            outcomes.push(ResourceLifetimeOutcome {
                 reproductive_tickets: metrics.resource_units,
                 work: TaskWorkReport {
                     brain_synapse_operations: metrics.brain_synapse_operations,
@@ -342,9 +328,6 @@ impl<T: SymbolicTask + Clone> ResourceEcologyTask for TaskEcology<T> {
             agent: self.agent.clone(),
         }
     }
-    fn lifetime_ticks(&self) -> usize {
-        self.task.max_steps_per_instance() + self.task.probe_steps_per_instance()
-    }
     fn evaluation_lifetimes(&self) -> usize {
         self.agent.training_instances * self.agent.training_rollouts
     }
@@ -355,7 +338,7 @@ impl<T: SymbolicTask + Clone> ResourceEcologyTask for TaskEcology<T> {
         run_seed: u64,
         generation: u32,
         pool: &rayon::ThreadPool,
-    ) -> Result<Vec<crate::task_adapter::PopulationOutcome<Self::LifetimeEvaluation>>> {
+    ) -> Result<Vec<ResourceLifetimeOutcome<Self::LifetimeEvaluation>>> {
         // The flat schedule pays for itself only when single panels are large
         // enough that per-genome jobs strand workers (measured: population-wide
         // flattening regressed symbolic ti=8 runs by ~5% from instance moves).
@@ -445,7 +428,7 @@ impl<T: SymbolicTask + Clone> ResourceEcologyTask for TaskEcology<T> {
         &self,
         genome: &OrganismGenome,
         state: &mut Self::LifetimeState,
-        _context: ResourceLifetimeContext,
+        _individual_id: u64,
     ) -> Result<ResourceLifetimeOutcome<Self::LifetimeEvaluation>> {
         let metrics = self.evaluate_instances(genome, &mut state.instances);
         Ok(ResourceLifetimeOutcome {
@@ -683,16 +666,6 @@ impl<T: SymbolicTask> TaskEcology<T> {
         Self::finalize_metrics(&mut metrics, &totals);
         metrics
     }
-}
-
-/// Evaluation result for one population member, decoupled from the task-side
-/// lifetime state so a population-wide flattened schedule can produce them in
-/// bulk.
-#[derive(Debug, Clone)]
-pub struct PopulationOutcome<E> {
-    pub reproductive_tickets: u64,
-    pub work: TaskWorkReport,
-    pub evaluation: E,
 }
 
 /// Per-instance f64 sample sums carried out of `evaluate_one_instance`.

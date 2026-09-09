@@ -10,17 +10,14 @@ mod co_ecology;
 mod resource_ecology;
 mod task_adapter;
 
+pub use co_ecology::{run_co_evolution_next_token, WordForgeGenome};
 pub use resource_ecology::{
     run_resource_ecology, AsexualSearchConfig, ResourceEcologyConfig,
     ResourceEcologyGenerationSummary, ResourceEcologyPopulationMember, ResourceEcologyResult,
     ResourceEcologyTermination, ResourceEcologyTerminationStatus, ResourceEcologyWork,
     SelectionScheme, RESOURCE_ECOLOGY_RESULT_SCHEMA_VERSION,
 };
-pub use co_ecology::{run_co_evolution_next_token, WordForgeGenome};
-pub use task::{
-    GenomeTask, ResourceEcologyTask, ResourceLifetimeContext, ResourceLifetimeOutcome,
-    TaskWorkReport,
-};
+pub use task::{GenomeTask, ResourceEcologyTask, ResourceLifetimeOutcome, TaskWorkReport};
 pub use task_adapter::{
     ActionSelection, AgentEvaluationConfig, LearningNormalization, LearningRule,
     SymbolicEcologyAudit, SymbolicEcologyMetrics, TaskEcology,

@@ -10,46 +10,17 @@ pub struct TaskWorkReport {
 
 /// Brain-interface policy used by generic structural mutation.
 pub trait GenomeTask: Sync {
-    fn sensor_enabled(&self, _sensor: SensoryReceptor) -> bool {
-        true
-    }
+    fn sensor_enabled(&self, sensor: SensoryReceptor) -> bool;
+    fn action_enabled(&self, symbol: Symbol) -> bool;
+    fn action_feedback_enabled(&self) -> bool;
+    fn value_prediction_enabled(&self) -> bool;
 
-    fn action_enabled(&self, _symbol: Symbol) -> bool {
-        true
-    }
+    /// Whether evaluation changes expressed weights within a lifetime. This
+    /// prevents inert tasks from consuming search variation in learning genes.
+    fn lifetime_learning_enabled(&self) -> bool;
 
-    fn action_feedback_enabled(&self) -> bool {
-        self.temporal_credit_enabled()
-    }
-
-    fn temporal_credit_enabled(&self) -> bool {
-        false
-    }
-
-    fn value_prediction_enabled(&self) -> bool {
-        self.temporal_credit_enabled()
-    }
-
-    /// Whether evaluation changes expressed weights within an organism's
-    /// lifetime. This exposes no task state; it only prevents inert tasks from
-    /// consuming search variation in plasticity timescale genes.
-    fn lifetime_learning_enabled(&self) -> bool {
-        self.temporal_credit_enabled()
-    }
-
-    /// Whether this task runs the critic-free predictive-coding learner, which
-    /// drives hidden plasticity through the evolvable neuromodulatory channels.
-    /// Founder genomes allocate channel machinery only when this is set.
-    fn predictive_coding_enabled(&self) -> bool {
-        false
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct ResourceLifetimeContext {
-    pub generation: u32,
-    pub lifetime_ticks: usize,
-    pub individual_id: u64,
+    /// Whether founders need predictive-coding feedback channel machinery.
+    fn predictive_coding_enabled(&self) -> bool;
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,7 +45,6 @@ pub trait ResourceEcologyTask: GenomeTask {
     fn name(&self) -> &'static str;
     fn objective(&self) -> &'static str;
     fn config(&self) -> Self::Config;
-    fn lifetime_ticks(&self) -> usize;
     /// Independent physical lifetimes used to estimate one genome's resource
     /// production. Every genome in a generation receives the same panel.
     fn evaluation_lifetimes(&self) -> usize {
@@ -94,7 +64,7 @@ pub trait ResourceEcologyTask: GenomeTask {
         &self,
         genome: &OrganismGenome,
         state: &mut Self::LifetimeState,
-        context: ResourceLifetimeContext,
+        individual_id: u64,
     ) -> Result<ResourceLifetimeOutcome<Self::LifetimeEvaluation>>;
 
     /// Evaluate an entire population in one call. The default implementation
@@ -109,7 +79,7 @@ pub trait ResourceEcologyTask: GenomeTask {
         run_seed: u64,
         generation: u32,
         pool: &rayon::ThreadPool,
-    ) -> Result<Vec<crate::task_adapter::PopulationOutcome<Self::LifetimeEvaluation>>>
+    ) -> Result<Vec<ResourceLifetimeOutcome<Self::LifetimeEvaluation>>>
     where
         Self: Sized,
     {
@@ -125,7 +95,7 @@ pub trait ResourceEcologyTask: GenomeTask {
         run_seed: u64,
         generation: u32,
         pool: &rayon::ThreadPool,
-    ) -> Result<Vec<crate::task_adapter::PopulationOutcome<Self::LifetimeEvaluation>>>
+    ) -> Result<Vec<ResourceLifetimeOutcome<Self::LifetimeEvaluation>>>
     where
         Self: Sized,
     {
@@ -135,20 +105,7 @@ pub trait ResourceEcologyTask: GenomeTask {
                 .zip(ids)
                 .map(|(genome, id)| {
                     let mut state = self.initialize_lifetime(genome, *id, run_seed, generation)?;
-                    let outcome = self.evaluate_lifetime(
-                        genome,
-                        &mut state,
-                        ResourceLifetimeContext {
-                            generation,
-                            lifetime_ticks: self.lifetime_ticks(),
-                            individual_id: *id,
-                        },
-                    )?;
-                    Ok(crate::task_adapter::PopulationOutcome {
-                        reproductive_tickets: outcome.reproductive_tickets,
-                        work: outcome.work,
-                        evaluation: outcome.evaluation,
-                    })
+                    self.evaluate_lifetime(genome, &mut state, *id)
                 })
                 .collect()
         })
