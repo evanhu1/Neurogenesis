@@ -51,8 +51,8 @@ Length transfer is weak: about 30%, 86%, 13%, and 1.5% exact at lengths 1–4.
 
 ## Where to take the project
 
-The immediate experiment is [fixed reversal with different history spans]
-(../../proposed/2026-09-05-reversal-history-span.md). It tests a second primitive
+The subsequent comparison is [fixed reversal with different history spans]
+(../experiments/2026-09-05-reversal-history-span.md). It tests a second primitive
 under the same learning rule before attributing randomized-binding failure to
 naming. If a second operation becomes executable, frozen wrong-demo controls
 must show that behavior follows the demonstrated transformation before promoting

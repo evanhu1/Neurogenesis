@@ -70,9 +70,15 @@ composition, retained co-evolutionary progress, and justified scaling.
 - [Demonstration mechanism](archive/experiments/2026-09-05-delay-demonstration-mechanism.md):
   completed; one frozen lineage replicates 85% exact copying, including repeats.
   Opposite demos produce zero nontrivial reversals; operation-induction lead fails.
-- [Reversal history span](proposed/2026-09-05-reversal-history-span.md):
+- [Reversal history span](archive/experiments/2026-09-05-reversal-history-span.md):
   active fixed-reversal calibration with three versus four history banks, three
   seeds each, matched task/generation contracts and an oldest-bank lesion.
+- [History readout attainability](archive/experiments/2026-09-05-history-readout-attainability.md):
+  ideal three-bank copying and four-bank reversal readouts cover all 676 inputs
+  without scored errors. Analytical witnesses only; no decoder enters a learner.
+- [Encoding source audit](archive/reports/2026-09-05-encoding-source-audit.md):
+  primary papers separate geometric reuse, developmental encoding, and
+  reward-dependent lifetime development; no architecture is adopted yet.
 
 ## Architecture decisions
 

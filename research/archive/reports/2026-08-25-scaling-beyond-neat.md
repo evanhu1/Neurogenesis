@@ -6,7 +6,10 @@
 > plasticity as a missing prerequisite, linear/unbounded learning gains, or the
 > current hardware limits quoted here. Treat those necessity and scaling claims
 > as hypotheses or historical estimates. See the [current brief](../../BRIEF.md)
-> and [measurement audit](2026-09-04-measurement-audit.md).
+> and [measurement audit](2026-09-04-measurement-audit.md). A
+> [primary-source audit](2026-09-05-encoding-source-audit.md) distinguishes
+> geometric encoding, developmental encoding, and reward-dependent lifetime
+> development; their empirical results do not establish our learning contract.
 
 
 Date: 2026-08-25. Standing constraint from project direction: this track will
