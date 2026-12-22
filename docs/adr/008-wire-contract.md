@@ -1,0 +1,42 @@
+# ADR 008 · Check browser contracts against the Rust wire types
+
+**Status** Accepted on 2026-12-22
+
+## Context
+
+The server sends a full population snapshot, ordered updates and focused
+organism details. The browser derives extra information such as species counts
+and expands the compact vitals tuple. Numeric IDs already have the same JSON
+representation in each layer. Parallel sets of generic ID declarations made it
+hard to see which values actually change at the boundary.
+
+## Decision
+
+Rust owns the wire vocabulary. Keep one concrete TypeScript declaration for
+each unchanged shape in `web-client/src/types.ts`. Give an incoming shape an
+`Api` name when normalization changes it. Derive the corresponding UI type
+from the original fields. Requests, stream tags, tuples and responses stay
+at the transport boundary. The endpoint adapter is the only consumer of raw
+data outside the normalizers.
+
+Use `make lint-wire` to walk request, response and stream declarations from
+`sim-server` through `types` and `config`. Compare field names, translated
+types, optional inputs, tagged variants and ordered tuples with TypeScript.
+For vitals, compare the producer's field order with the tuple labels even
+when consecutive fields share a numeric type. Keep instrumentation required
+because the server depends on the instrumented reporting path.
+
+Use the existing source parsers for this check. Deriving bindings with a
+new Rust code generator would require annotations across domain crates and
+special handling for geometry and UI-only types.
+
+## Consequences
+
+Change the Rust owner, the client declaration and any affected normalizer in
+one commit. Update the supported mappings in `scripts/check-wire.py` if the
+encoding changes. The check covers the typed HTTP bodies and stream variants
+used by the simulation controls. JSON assembled by reporting functions,
+query strings, numeric ranges, runtime values and unsupported custom Serde
+encodings still require review. Replay actual frames after changes to the
+normalizers, compare the reconstructed snapshot with a saved read and check
+the gap and survivor-order errors.

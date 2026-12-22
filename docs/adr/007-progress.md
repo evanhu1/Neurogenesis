@@ -236,3 +236,15 @@ a busy machine cannot establish a performance improvement.
   disconnect, a forced staging failure, close codes, subsequent writes and
   saved bytes with main. The previous checkpoint stayed readable on failure.
   The 37 HTTP captures, founder cases, help, lint and 24 tests also passed.
+
+- **Wire contracts.** Replaced two equivalent numeric ID families with
+  concrete domain types. Request bodies and normalization use the same
+  declarations as the contract check. `make lint-wire` checks 46 reachable
+  Rust declarations, ID aliases and geometric tuples. It rejected all ten
+  temporary changes, including field loss, a changed stream tag and swapped
+  numeric vitals on either side. Cargo feature inspection and payloads
+  confirmed the server always includes instrumentation. The 426-frame
+  replay through turn 410, 146 births, 171 deaths and four HTTP samples
+  matched main. Reconstructed and saved snapshots agreed. `make verify`
+  passed. Dia reported that its extension was disconnected, so no browser
+  inspection was possible at this stage.

@@ -1,6 +1,6 @@
 PYTHON = uv run --no-project --python 3.12 --with tree-sitter-language-pack==0.9.0 --with tree-sitter==0.27.0 python -B
 
-.PHONY: fmt lint lint-comments lint-architecture graph test check verify perf-test web-install web-build start
+.PHONY: fmt lint lint-comments lint-architecture lint-wire graph test check verify perf-test web-install web-build start
 
 fmt:
 	cargo fmt --all
@@ -11,10 +11,13 @@ lint-comments:
 lint-architecture:
 	$(PYTHON) scripts/check-architecture.py
 
+lint-wire:
+	$(PYTHON) scripts/check-wire.py
+
 graph:
 	@$(PYTHON) scripts/check-architecture.py --graph
 
-lint: lint-comments lint-architecture
+lint: lint-comments lint-architecture lint-wire
 	cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
 check:

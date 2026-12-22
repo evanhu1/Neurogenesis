@@ -1,5 +1,7 @@
 import type {
-  ApiOrganismGenome,
+  ApiNewWorldRequest,
+  ApiStepRequest,
+  ApiRunToRequest,
   ApiOrganismDetail,
   ApiStreamFrame,
   StreamFrame,
@@ -49,26 +51,15 @@ async function request<T>(path: string, method: string, body?: unknown): Promise
   throw new Error('request succeeded but response was not JSON');
 }
 
-export type NewWorldParams = {
-  name?: string;
-  seed?: number;
-  config?: string;
-  set?: string[];
-  scale?: [number, number];
-  threads?: number;
-  report_every?: number;
-  founder_genomes?: ApiOrganismGenome[];
-};
-
 export const worldClient = {
   listWorlds: () => request<string[]>('/worlds', 'GET'),
-  createWorld: (params: NewWorldParams) => request<ApiWorldResponse>('/worlds', 'POST', params).then(normalizeWorldResponse),
+  createWorld: (params: ApiNewWorldRequest) => request<ApiWorldResponse>('/worlds', 'POST', params).then(normalizeWorldResponse),
   getSnapshot: (name: string) =>
     request<ApiWorldSnapshot>(`/worlds/${encodeURIComponent(name)}/snapshot`, 'GET').then(normalizeWorldSnapshot),
   step: (name: string, count: number) =>
-    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/step`, 'POST', { count }).then(normalizeWorldResponse),
+    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/step`, 'POST', { count } satisfies ApiStepRequest).then(normalizeWorldResponse),
   runTo: (name: string, turn: number) =>
-    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/run-to`, 'POST', { turn }).then(normalizeWorldResponse),
+    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/run-to`, 'POST', { turn } satisfies ApiRunToRequest).then(normalizeWorldResponse),
   getOrganism: (name: string, id: number) =>
     request<ApiOrganismDetail>(
       `/worlds/${encodeURIComponent(name)}/organism/${id}`,

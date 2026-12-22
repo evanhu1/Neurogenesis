@@ -1,4 +1,3 @@
-export type ApiScalarId = number;
 export type Position = [x: number, y: number, z: number];
 export type Orientation = [x: number, y: number, z: number, w: number];
 
@@ -142,53 +141,41 @@ export type WorldConfig = {
   seed_genome_config: SeedGenomeConfig;
 };
 
-type SynapseEdgeOf<Id> = {
-  pre_neuron_id: Id;
-  post_neuron_id: Id;
+export type SynapseEdge = {
+  pre_neuron_id: NeuronId;
+  post_neuron_id: NeuronId;
   weight: number;
   eligibility: number;
   pending_coactivation: number;
 };
 
-export type ApiSynapseEdge = SynapseEdgeOf<ApiScalarId>;
-export type SynapseEdge = SynapseEdgeOf<NeuronId>;
-
-type SynapseGeneOf<Id> = {
-  pre_neuron_id: Id;
-  post_neuron_id: Id;
+export type SynapseGene = {
+  pre_neuron_id: NeuronId;
+  post_neuron_id: NeuronId;
   weight: number;
 };
 
-export type ApiSynapseGene = SynapseGeneOf<ApiScalarId>;
-export type SynapseGene = SynapseGeneOf<NeuronId>;
-
-type BrainTopologyGenesOf<Id> = {
+export type BrainTopology = {
   inter_biases: number[];
   inter_log_time_constants: number[];
   action_biases: number[];
-  edges: SynapseGeneOf<Id>[];
+  edges: SynapseGene[];
 };
 
-type OrganismGenomeOf<Id> = {
+export type OrganismGenome = {
   topology: TopologyGenes;
   lifecycle: LifecycleGenes;
   plasticity: PlasticityGenes;
   mutation_rates: MutationRateGenes;
-  brain: BrainTopologyGenesOf<Id>;
+  brain: BrainTopology;
 };
 
-export type ApiOrganismGenome = OrganismGenomeOf<ApiScalarId>;
-export type OrganismGenome = OrganismGenomeOf<NeuronId>;
-
-type NeuronStateOf<Id> = {
-  neuron_id: Id;
+export type NeuronState = {
+  neuron_id: NeuronId;
   neuron_type: NeuronType;
   bias: number;
   activation: number;
 };
-
-export type ApiNeuronState = NeuronStateOf<ApiScalarId>;
-export type NeuronState = NeuronStateOf<NeuronId>;
 
 export type SensoryReceptor =
   | { receptor_type: 'Vision'; sector: VisionSector; channel: VisionChannel }
@@ -200,39 +187,30 @@ export type SensoryReceptor =
   | { receptor_type: 'LastActionForward' }
   | { receptor_type: 'LastActionEat' };
 
-type SensoryNeuronStateOf<Id> = {
-  neuron: NeuronStateOf<Id>;
-  synapses: SynapseEdgeOf<Id>[];
+export type SensoryNeuronState = {
+  neuron: NeuronState;
+  synapses: SynapseEdge[];
   action_synapse_start: number;
 } & SensoryReceptor;
 
-export type ApiSensoryNeuronState = SensoryNeuronStateOf<ApiScalarId>;
-export type SensoryNeuronState = SensoryNeuronStateOf<NeuronId>;
-
-type InterNeuronStateOf<Id> = {
-  neuron: NeuronStateOf<Id>;
+export type InterNeuronState = {
+  neuron: NeuronState;
   alpha: number;
   state: number;
-  synapses: SynapseEdgeOf<Id>[];
+  synapses: SynapseEdge[];
   action_synapse_start: number;
 };
 
-export type ApiInterNeuronState = InterNeuronStateOf<ApiScalarId>;
-export type InterNeuronState = InterNeuronStateOf<NeuronId>;
-
-type ActionNeuronStateOf<Id> = {
-  neuron_id: Id;
+export type ActionNeuronState = {
+  neuron_id: NeuronId;
   logit: number;
   action_type: ActionType;
 };
 
-export type ApiActionNeuronState = ActionNeuronStateOf<ApiScalarId>;
-export type ActionNeuronState = ActionNeuronStateOf<NeuronId>;
-
-type BrainStateOf<Id> = {
-  sensory: SensoryNeuronStateOf<Id>[];
-  inter: InterNeuronStateOf<Id>[];
-  action: ActionNeuronStateOf<Id>[];
+export type BrainState = {
+  sensory: SensoryNeuronState[];
+  inter: InterNeuronState[];
+  action: ActionNeuronState[];
   synapse_count: number;
   sensory_mean_activation: number[];
   inter_mean_activation: number[];
@@ -240,12 +218,13 @@ type BrainStateOf<Id> = {
   means_initialized: boolean;
 };
 
-export type ApiBrainState = BrainStateOf<ApiScalarId>;
-export type BrainState = BrainStateOf<NeuronId>;
+export type OrganismInstrumentationState = {
+  inter_ema: number[];
+};
 
-type OrganismStateOf<Id> = {
-  id: Id;
-  species_id: Id;
+export type ApiOrganismState = {
+  id: OrganismId;
+  species_id: SpeciesId;
   position: Position;
   generation: number;
   age_turns: number;
@@ -261,19 +240,18 @@ type OrganismStateOf<Id> = {
   reproductions_count: number;
   last_action_taken: ActionType;
   base_metabolic_cost: number;
-  instrumentation: { inter_ema: number[] };
-  brain: BrainStateOf<Id>;
-  genome: OrganismGenomeOf<Id>;
+  instrumentation: OrganismInstrumentationState;
+  brain: BrainState;
+  genome: OrganismGenome;
 };
 
-export type ApiOrganismState = OrganismStateOf<ApiScalarId>;
-export type OrganismState = OrganismStateOf<OrganismId> & {
+export type OrganismState = ApiOrganismState & {
   reproduction_ready: boolean;
 };
 
-type WorldOrganismStateOf<Id> = {
-  id: Id;
-  species_id: Id;
+export type WorldOrganismState = {
+  id: OrganismId;
+  species_id: SpeciesId;
   position: Position;
   generation: number;
   age_turns: number;
@@ -290,19 +268,13 @@ type WorldOrganismStateOf<Id> = {
   vision_distance: number;
 };
 
-export type ApiWorldOrganismState = WorldOrganismStateOf<ApiScalarId>;
-export type WorldOrganismState = WorldOrganismStateOf<OrganismId>;
-
-type FoodStateOf<Id> = {
-  id: Id;
+export type FoodState = {
+  id: FoodId;
   position: Position;
   energy: number;
   kind: FoodKind;
   visual: VisualProperties;
 };
-
-export type ApiFoodState = FoodStateOf<ApiScalarId>;
-export type FoodState = FoodStateOf<FoodId>;
 
 export type ApiMetricsSnapshot = {
   turns: number;
@@ -328,8 +300,6 @@ export type TerrainBody = {
   visual: VisualProperties;
 };
 
-export type ApiTerrainBody = TerrainBody;
-
 export type ApiWorldSnapshot = {
   turn: number;
   rng_seed: number;
@@ -340,9 +310,9 @@ export type ApiWorldSnapshot = {
   fovea_half_angle_deg: number;
   interaction_half_angle_deg: number;
   interaction_reach: number;
-  organisms: ApiWorldOrganismState[];
-  foods: ApiFoodState[];
-  terrain: ApiTerrainBody[];
+  organisms: WorldOrganismState[];
+  foods: FoodState[];
+  terrain: TerrainBody[];
   metrics: ApiMetricsSnapshot;
 };
 
@@ -350,13 +320,26 @@ export type WorldSnapshot = Omit<ApiWorldSnapshot, 'metrics'> & {
   metrics: MetricsSnapshot;
 };
 
+export type ApiNewWorldRequest = {
+  name?: string;
+  seed?: number;
+  config?: string;
+  set?: string[];
+  scale?: [number, number];
+  threads?: number;
+  report_every?: number;
+  founder_genomes?: OrganismGenome[];
+};
+
+export type ApiStepRequest = { count: number };
+export type ApiRunToRequest = { turn: number };
+
 export type ApiWorldResponse = {
   name: string;
   snapshot: ApiWorldSnapshot;
 };
 
-export type WorldResponse = {
-  name: string;
+export type WorldResponse = Omit<ApiWorldResponse, 'snapshot'> & {
   snapshot: WorldSnapshot;
 };
 
@@ -368,53 +351,47 @@ export type FounderEntry = {
   source_turn: number;
 };
 
-type EntityIdOf<Id> =
-  | { entity_type: 'Organism'; id: Id }
-  | { entity_type: 'Food'; id: Id };
+export type EntityId =
+  | { entity_type: 'Organism'; id: OrganismId }
+  | { entity_type: 'Food'; id: FoodId };
 
-export type ApiEntityId = EntityIdOf<ApiScalarId>;
-export type EntityId = EntityIdOf<number>;
-
-export type ApiReproductionEvent = {
-  parent_id: ApiScalarId;
-  parent_species_id: ApiScalarId;
+export type ReproductionEvent = {
+  parent_id: OrganismId;
+  parent_species_id: SpeciesId;
   parent_age_turns: number;
   parent_generation: number;
   investment_energy: number;
   parent_energy_after_event: number;
-  child_id: ApiScalarId;
+  child_id: OrganismId;
 };
 
-type RemovedEntityPositionOf<Id> = {
-  entity_id: EntityIdOf<Id>;
+export type RemovedEntityPosition = {
+  entity_id: EntityId;
   position: Position;
 };
 
-export type ApiRemovedEntityPosition = RemovedEntityPositionOf<ApiScalarId>;
-export type RemovedEntityPosition = RemovedEntityPositionOf<number>;
-
-type OrganismMoveOf<Id> = { id: Id; from: Position; to: Position };
-type OrganismFacingOf<Id> = { id: Id; facing: Orientation };
-
-export type ApiOrganismMove = OrganismMoveOf<ApiScalarId>;
-export type ApiOrganismFacing = OrganismFacingOf<ApiScalarId>;
-export type OrganismMove = OrganismMoveOf<OrganismId>;
-export type OrganismFacing = OrganismFacingOf<OrganismId>;
+export type OrganismMove = { id: OrganismId; from: Position; to: Position };
+export type OrganismFacing = { id: OrganismId; facing: Orientation };
 
 export type ApiVitals = [
-  id: number, energy: number, health: number, damage: number,
-  plants: number, prey: number, offspring: number,
+  id: OrganismId,
+  energy: number,
+  health: number,
+  damage_taken_last_turn: number,
+  plant_consumptions_count: number,
+  prey_consumptions_count: number,
+  reproductions_count: number,
 ];
 
 export type ApiTickDelta = {
   vitals: ApiVitals[];
   turn: number;
-  moves: ApiOrganismMove[];
-  facing_updates: ApiOrganismFacing[];
-  removed_positions: ApiRemovedEntityPosition[];
-  spawned: ApiWorldOrganismState[];
-  reproduction_events: ApiReproductionEvent[];
-  food_spawned: ApiFoodState[];
+  moves: OrganismMove[];
+  facing_updates: OrganismFacing[];
+  removed_positions: RemovedEntityPosition[];
+  spawned: WorldOrganismState[];
+  reproduction_events: ReproductionEvent[];
+  food_spawned: FoodState[];
   metrics: ApiMetricsSnapshot;
 };
 
@@ -429,18 +406,15 @@ export type LiveMetricsData = {
   metrics: MetricsSnapshot;
 };
 
-type OrganismDetailOf<Id> = {
+export type ApiOrganismDetail = {
   turn: number;
-  organism: OrganismStateOf<Id>;
+  organism: ApiOrganismState;
   reproduction_ready: boolean;
-  active_action_neuron_id: Id | null;
+  active_action_neuron_id: NeuronId | null;
 };
 
-export type ApiOrganismDetail = OrganismDetailOf<ApiScalarId>;
-export type OrganismDetail = {
-  turn: number;
+export type OrganismDetail = Omit<ApiOrganismDetail, 'organism' | 'reproduction_ready'> & {
   organism: OrganismState;
-  active_action_neuron_id: NeuronId | null;
 };
 
 export type ApiErrorData = {
