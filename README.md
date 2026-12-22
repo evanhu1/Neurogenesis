@@ -11,7 +11,7 @@ but they use different world and controller representations.
 
 ## Decision
 
-Use a deterministic Rust simulation with one [tick pipeline](world-sim/src/turn/mod.rs).
+Use a deterministic Rust simulation with one [turn order](universe/src/turn/mod.rs).
 Expose it through [file-based commands](docs/cli.md) and an HTTP/WebSocket
 viewer. Keep experiments and their [evidence](research/README.md) separate
 from runtime policy. See the [ownership map and change ledger](docs/adr/005-governance.md)
@@ -86,9 +86,8 @@ with a fixed genome rejects a second set of founders from the browser.
 
 ## How the simulation works
 
-The canonical parameters live in [config/world.toml](config/world.toml) and
-[config/seed_genome.toml](config/seed_genome.toml). The default habitat is a
-cube 40 units across with 2,000 founders. Organisms move freely
+The constants live in [universe/src/settings.rs](universe/src/settings.rs).
+The default habitat is a cube 40 units across with 2,000 founders. Organisms move freely
 along all three axes. The simulation has no gravity or fluid dynamics.
 
 - **Geometry.** Positions are floating-point `[x, y, z]` coordinates. Crossing
@@ -142,21 +141,20 @@ along all three axes. The simulation has no gravity or fluid dynamics.
   Kills can transfer retained energy or leave carrion. Old age can also leave
   carrion.
 
-The founder settings in `config/seed_genome.toml` specify the initial number
+The `seed` settings specify the initial number
 of hidden neurons and connections. Each genome then stores the actual hidden
 neurons, five motor biases and a sorted list of connections. The inspector
 shows both inherited and expressed link counts. Dormant connections and links
 pruned during life remain heritable.
 
-- **At birth**, the shared `[evolution]` settings in `config/world.toml`
-  control mutation. The weight operation has a 50% chance of firing and
+- **At birth**, the shared `evolution` settings control mutation. The weight operation has a 50% chance of firing and
   changes one existing link. Other operations have independent draws.
   With recurrence off, inserting a hidden neuron requires a direct connection
   from an enabled sensor to a motor. An ineligible draw leaves the link
   intact. Body mass, lifespan, visible color and visual receptors
   still evolve.
 - **During life**, the learning gain and eligibility trace retention come from
-  the genome. The world's `[learning]` settings double the gain before age 50,
+  the genome. The world's `learning` settings double the gain before age 50,
   limit each weight change to 0.05 per turn, and allow pruning every ten turns
   from age 50. Learning age has no effect on reproductive readiness. Offspring
   express their own wiring with fresh state.
@@ -164,8 +162,7 @@ pruned during life remain heritable.
   exact inherited copy at every birth. Learning still runs. Use
   `--set runtime_plasticity_enabled=false` to disable it separately.
 
-The canonical tick order is in
-[Simulation::tick](world-sim/src/turn/mod.rs). The same configuration,
+The turn order is in [universe/src/turn/mod.rs](universe/src/turn/mod.rs). The same configuration,
 founder set and seed reproduce the same trajectory on the same build. Saving
 and resuming preserves plasticity, survival cohorts and plant regrowth.
 Founder placement, genome sampling and plant randomness use separate streams.
@@ -187,6 +184,22 @@ $CLI scorecard --in "$WORLD"
 $CLI lineage --in "$WORLD"
 $CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$WORLD"
 ```
+
+## Tune the universe
+
+The simulation is two crates. [`kernel/`](kernel/) holds space, time, bodies
+and the score. [`universe/`](universe/) is a single program that holds
+everything else: constants, genomes, brains, food and the rules of a turn.
+Edit the program, rebuild, and score it.
+
+```sh
+./target/release/cli richness --seeds 1,2,3,4 --to 1500
+```
+
+`richness` counts the new kinds of life that inheritance made successful.
+`program_bytes` is the size of the program. Raise the first and lower the
+second. [ADR 010](docs/adr/010-universe-tuning.md) explains the score, the
+loop and the results so far.
 
 ## Workspace
 

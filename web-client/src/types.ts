@@ -48,7 +48,7 @@ export type PlasticityGenes = {
   eligibility_retention: number;
 };
 
-export type SeedGenomeConfig = {
+export type SeedGenome = {
   num_neurons: number;
   num_synapses: number;
   recurrent_inputs: boolean;
@@ -82,7 +82,7 @@ export type LearningConfig = {
   synapse_prune_threshold: number;
 };
 
-export type WorldConfig = {
+export type Settings = {
   world_width: number;
   interaction_fov_deg: number;
   vision_distance: number;
@@ -91,7 +91,6 @@ export type WorldConfig = {
   passive_metabolism_cost_per_unit: number;
   body_mass_metabolic_cost_coeff: number;
   motor_energy_cost: number;
-  intent_parallel_threads: number;
   food_regrowth_interval: number;
   food_regrowth_jitter: number;
   food_fertility_threshold: number;
@@ -101,7 +100,7 @@ export type WorldConfig = {
   runtime_plasticity_enabled: boolean;
   force_random_actions: boolean;
   consume_on_kill: boolean;
-  seed_genome_config: SeedGenomeConfig;
+  seed: SeedGenome;
 };
 
 export type SynapseEdge = {
@@ -179,36 +178,6 @@ export type BrainState = {
   means_initialized: boolean;
 };
 
-export type OrganismInstrumentationState = {
-  inter_ema: number[];
-};
-
-export type ApiOrganismState = {
-  id: OrganismId;
-  species_id: SpeciesId;
-  position: Position;
-  generation: number;
-  age_turns: number;
-  facing: Orientation;
-  energy: number;
-  health: number;
-  max_health: number;
-  damage_taken_last_turn: number;
-  consumptions_count: number;
-  plant_consumptions_count: number;
-  prey_consumptions_count: number;
-  reproductions_count: number;
-  last_motors: MotorCommand;
-  base_metabolic_cost: number;
-  instrumentation: OrganismInstrumentationState;
-  brain: BrainState;
-  genome: OrganismGenome;
-};
-
-export type OrganismState = ApiOrganismState & {
-  reproduction_ready: boolean;
-};
-
 export type WorldOrganismState = {
   id: OrganismId;
   species_id: SpeciesId;
@@ -225,6 +194,17 @@ export type WorldOrganismState = {
   prey_consumptions_count: number;
   reproductions_count: number;
   color: RgbColor;
+};
+
+export type ApiOrganismState = WorldOrganismState & {
+  last_motors: MotorCommand;
+  base_metabolic_cost: number;
+  brain: BrainState;
+  genome: OrganismGenome;
+};
+
+export type OrganismState = ApiOrganismState & {
+  reproduction_ready: boolean;
 };
 
 export type FoodState = {
@@ -255,7 +235,9 @@ export type MetricsSnapshot = ApiMetricsSnapshot & {
 export type ApiWorldSnapshot = {
   turn: number;
   rng_seed: number;
-  config: WorldConfig;
+  universe: string;
+  width: number;
+  settings: Settings;
   organism_radius: number;
   food_radius: number;
   interaction_half_angle_deg: number;
@@ -272,7 +254,6 @@ export type WorldSnapshot = Omit<ApiWorldSnapshot, 'metrics'> & {
 export type ApiNewWorldRequest = {
   name?: string;
   seed?: number;
-  config?: string;
   set?: string[];
   scale?: [number, number];
   threads?: number;

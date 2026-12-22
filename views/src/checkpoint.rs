@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
-use world_sim::Simulation;
+use universe::Simulation;
 
 #[derive(Serialize, Deserialize)]
 struct Sidecar<T> {

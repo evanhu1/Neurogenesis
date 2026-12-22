@@ -24,9 +24,8 @@ lint: lint-comments lint-architecture lint-wire
 
 check:
 	cargo check --locked --workspace
-	cargo check --locked -p world-sim --no-default-features --all-targets
-	cargo check --locked -p metrics -p world-sim --all-targets
-	cargo check --locked -p world-sim --features types/instrumentation --all-targets
+	cargo check --locked -p universe --no-default-features --all-targets
+	cargo check --locked -p universe --features instrumentation --all-targets
 
 test:
 	cargo test --locked --workspace
@@ -35,7 +34,7 @@ verify: check lint test web-build
 	cargo fmt --all -- --check
 
 perf-test:
-	CRITERION_HOME="$${CRITERION_HOME:-$${CARGO_TARGET_DIR:-target}/criterion}" cargo bench --locked -p world-sim --bench turn_throughput -- --quick
+	CRITERION_HOME="$${CRITERION_HOME:-$${CARGO_TARGET_DIR:-target}/criterion}" cargo bench --locked -p universe --bench turn_throughput -- --quick
 
 web-install:
 	cd web-client && npm ci

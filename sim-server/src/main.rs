@@ -15,7 +15,7 @@ use std::sync::Arc;
 use store::{worker, WorldStore};
 use tower_http::cors::CorsLayer;
 use tracing::info;
-use types::OrganismGenome;
+use universe::OrganismGenome;
 use uuid::Uuid;
 use views::{NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
@@ -77,7 +77,6 @@ struct WorldResponse {
 struct NewWorldRequest {
     name: Option<String>,
     seed: Option<u64>,
-    config: Option<String>,
     #[serde(default)]
     set: Vec<String>,
     scale: Option<[u32; 2]>,
@@ -193,16 +192,11 @@ fn build_new_world(
     seed: u64,
     req: NewWorldRequest,
 ) -> Result<World, AppError> {
-    let config_path = req.config.unwrap_or_else(|| {
-        config::default_world_config_path()
-            .to_string_lossy()
-            .into_owned()
-    });
     let sets: Vec<(String, String)> = req
         .set
         .iter()
         .map(|kv| {
-            config::parse_setting(kv)
+            kernel::parse_setting(kv)
                 .ok_or_else(|| AppError::BadRequest(format!("--set wants key=value, got `{kv}`")))
         })
         .collect::<Result<_, _>>()?;
@@ -223,13 +217,12 @@ fn build_new_world(
         None => req.founder_genomes,
     };
     World::create(NewWorldParams {
-        config_path: &config_path,
         seed,
         report_every: Some(report_every),
         threads: req.threads,
         scale: req.scale.map(|[width, population]| (width, population)),
         sets: &sets,
-        founder_genome_pool: founders,
+        founders,
     })
     .map_err(|err| AppError::BadRequest(err.to_string()))
 }
@@ -262,7 +255,7 @@ async fn get_organism(
     state
         .worlds
         .read(name, "organism", move |world| {
-            OrganismDetail::lookup(world.simulation(), types::OrganismId(id))
+            OrganismDetail::lookup(world.simulation(), kernel::OrganismId(id))
                 .map(Json)
                 .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
         })

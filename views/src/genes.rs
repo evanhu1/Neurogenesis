@@ -4,7 +4,7 @@ use anyhow::{anyhow, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
-use types::OrganismState;
+use universe::OrganismState;
 
 type Extractor = fn(&OrganismState) -> f64;
 const GENES: &[(&str, &str, Extractor)] = &[

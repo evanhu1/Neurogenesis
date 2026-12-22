@@ -25,7 +25,7 @@ and Markdown HTML comments too.
 The context collector keeps its output filenames, headers and literal
 file delimiters for existing readers. These are generated text under
 `artifacts/llm-context/`. Use `npm run gather:llm-context` to produce it.
-For the four bundled libraries, resolve file declarations in module order
+For the two bundled libraries, resolve file declarations in module order
 under the declaring module's directory. Both `name.rs` and `name/mod.rs`
 own their children under `name/`. The architecture lint checks for missing,
 ambiguous and omitted library files without writing bundles. A new layout

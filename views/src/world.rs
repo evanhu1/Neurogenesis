@@ -1,14 +1,13 @@
 use crate::{checkpoint, genes::PopulationGenes, output::Format, ReadCtx};
 use anyhow::{anyhow, ensure, Result};
-use config::WorldConfigSource;
+use kernel::{resolve_settings, TickDelta};
 use metrics::{
     ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger,
     LineageHistory,
 };
 use std::io::BufReader;
 use std::path::Path;
-use types::{OrganismGenome, TickDelta};
-use world_sim::Simulation;
+use universe::{OrganismGenome, Settings, Simulation};
 
 pub const DEFAULT_REPORT_EVERY: u64 = 10_000;
 
@@ -25,13 +24,12 @@ pub fn load_founder_genome(path: impl AsRef<Path>) -> Result<OrganismGenome> {
 }
 
 pub struct NewWorldParams<'a> {
-    pub config_path: &'a str,
     pub seed: u64,
     pub report_every: Option<u64>,
     pub threads: Option<u32>,
     pub scale: Option<(u32, u32)>,
     pub sets: &'a [(String, String)],
-    pub founder_genome_pool: Vec<OrganismGenome>,
+    pub founders: Vec<OrganismGenome>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,24 +45,20 @@ pub struct World {
 
 impl World {
     pub fn create(params: NewWorldParams<'_>) -> Result<Self> {
-        let mut config = WorldConfigSource::read(params.config_path)?.resolve(params.sets)?;
-        if let Some(threads) = params.threads {
-            config.intent_parallel_threads = threads;
-        }
+        let mut settings: Settings = resolve_settings(params.sets)?;
         if let Some((width, population)) = params.scale {
-            config.world_width = width;
-            config.num_organisms = population;
+            settings.world_width = width;
+            settings.num_organisms = population;
         }
         ensure!(
             params.report_every != Some(0),
             "report_every must be positive"
         );
-        let mut sim = Simulation::new_with_founder_genome_pool(
-            config,
-            params.seed,
-            params.founder_genome_pool,
-        )?;
-        sim.set_experiment_scaled(params.scale.is_some());
+        let mut sim = Simulation::with_founders(settings, params.seed, params.founders)?;
+        sim.set_scaled(params.scale.is_some());
+        if let Some(threads) = params.threads {
+            sim.set_threads(threads);
+        }
         let recorder = params
             .report_every
             .map(|every| start_recording(&sim, every));
@@ -120,7 +114,7 @@ impl World {
                 &mut rec.ledger,
                 &mut rec.intervals,
                 &delta,
-                sim.action_records(),
+                sim.universe().action_records(),
                 sim.foods().len(),
             ));
             rec.lineages.observe(delta.turn, sim.organisms());

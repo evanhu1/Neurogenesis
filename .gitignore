@@ -12,6 +12,5 @@ sim-server/worlds/
 !/artifacts/research/
 /artifacts/research/*
 !/artifacts/research/README.md
-.autoresearch_archive/
 /in.bin
 /in.metrics

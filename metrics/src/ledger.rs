@@ -1,8 +1,9 @@
 use crate::schema::{OrganismLifetimeRow, OrganismOrigin};
+use kernel::{OrganismId, ReproductionEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use types::{ActionRecord, OrganismId, ReproductionEvent};
+use universe::{ActionRecord, OrganismState};
 
 #[derive(Default)]
 struct IdHasher(u64);
@@ -104,14 +105,10 @@ impl Ledger {
             .or_insert_with(|| OrganismEntry::new(id.0, origin))
     }
 
-    pub(crate) fn record_newborn(&mut self, organism: &types::OrganismState, tick: u64) {
-        self.birth(organism.id, organism.generation).born_at = Some(tick);
-    }
-
-    pub fn register_existing(&mut self, organism: &types::OrganismState) {
+    pub fn register_existing(&mut self, organism: &OrganismState) {
         let entry = self.birth(organism.id, organism.generation);
-        entry.starting_plants = organism.plant_consumptions_count;
-        entry.starting_prey = organism.prey_consumptions_count;
+        entry.starting_plants = organism.life.plant_consumptions_count;
+        entry.starting_prey = organism.life.prey_consumptions_count;
     }
 
     pub fn record_action(&mut self, record: &ActionRecord) {
@@ -124,12 +121,14 @@ impl Ledger {
         entry.prey_consumptions = record.prey_consumptions_count;
     }
 
-    pub fn record_reproduction(&mut self, event: &ReproductionEvent) {
+    pub fn record_reproduction(&mut self, event: &ReproductionEvent, tick: u64) {
         self.births += 1;
         self.total_parent_age += event.parent_age_turns;
         if let Some(entry) = self.sidecar.get_mut(&event.parent_id) {
             entry.num_offspring = entry.num_offspring.saturating_add(1);
         }
+        self.birth(event.child_id, event.parent_generation + 1)
+            .born_at = Some(tick);
     }
 
     pub fn death(&mut self, id: OrganismId, tick: u64) -> Option<OrganismLifetimeRow> {
@@ -192,7 +191,7 @@ impl Default for Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use types::{MotorCommand, MouthAction, OrganismId};
+    use universe::{MotorCommand, MouthAction};
 
     fn record(motors: MotorCommand, age: u64) -> ActionRecord {
         ActionRecord {

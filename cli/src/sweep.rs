@@ -1,14 +1,14 @@
 use crate::args::{required, RunOptions};
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
-use config::{WorldConfig, WorldConfigSource};
+use kernel::{parse_setting, resolve_settings};
 use metrics::{ingest_tick, register_founders, IntervalSeries, Ledger, Rate, Scorecard, RATES};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::Mutex;
-use world_sim::Simulation;
+use universe::{Settings, Simulation};
 
 type Run = Result<Scorecard, String>;
 
@@ -59,7 +59,6 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
         }
     }
     let RunOptions {
-        config_path,
         report_every,
         threads,
     } = options;
@@ -72,8 +71,6 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
         bail!("sweep needs --seeds N[,N...]");
     }
     let to = to.ok_or_else(|| anyhow!("sweep needs --to TICK"))?;
-
-    let source = WorldConfigSource::read(config_path)?;
 
     let cells = cartesian(&grid);
     let baseline_idx = match baseline.as_ref() {
@@ -103,19 +100,11 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     )?;
     out.flush()?;
 
-    let configs: Vec<_> = cells
+    let settings: Vec<_> = cells
         .iter()
-        .map(|overrides| {
-            source
-                .resolve(overrides)
-                .map(|mut config| {
-                    config.intent_parallel_threads = threads;
-                    config
-                })
-                .map_err(|e| e.to_string())
-        })
+        .map(|overrides| resolve_settings(overrides).map_err(|e| e.to_string()))
         .collect();
-    let outcomes = run_grid(&configs, &seeds, to, report_every, workers);
+    let outcomes = run_grid(&settings, &seeds, to, report_every, threads, workers);
     let summaries = summarize(&cells, &outcomes, seeds.len(), baseline_idx);
     let mut runs = Vec::new();
     let mut errors = Vec::new();
@@ -132,7 +121,6 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     }
     let result = json!({
         "mode": "sweep",
-        "config": config_path,
         "to": to,
         "seeds": seeds,
         "baseline": summaries[baseline_idx].overrides,
@@ -153,13 +141,14 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
 }
 
 fn run_grid(
-    configs: &[Result<WorldConfig, String>],
+    settings: &[Result<Settings, String>],
     seeds: &[u64],
     to: u64,
     report_every: u64,
+    threads: u32,
     workers: usize,
 ) -> Vec<Run> {
-    let mut slots = vec![None; configs.len() * seeds.len()];
+    let mut slots = vec![None; settings.len() * seeds.len()];
     let queue = Mutex::new(slots.iter_mut().enumerate());
     std::thread::scope(|scope| {
         for _ in 0..workers {
@@ -168,8 +157,9 @@ fn run_grid(
                     break;
                 };
                 let seed = seeds[index % seeds.len()];
-                let config = configs[index / seeds.len()].clone();
-                *slot = Some(config.and_then(|c| run_cell_seed(c, seed, to, report_every)));
+                let settings = settings[index / seeds.len()].clone();
+                *slot =
+                    Some(settings.and_then(|s| run_cell_seed(s, seed, to, report_every, threads)));
             });
         }
     });
@@ -179,8 +169,9 @@ fn run_grid(
         .collect()
 }
 
-fn run_cell_seed(config: WorldConfig, seed: u64, to: u64, report_every: u64) -> Run {
-    let mut sim = Simulation::new(config, seed).map_err(|e| e.to_string())?;
+fn run_cell_seed(settings: Settings, seed: u64, to: u64, report_every: u64, threads: u32) -> Run {
+    let mut sim = Simulation::new(settings, seed).map_err(|e| e.to_string())?;
+    sim.set_threads(threads);
     let mut ledger = Ledger::new();
     register_founders(&mut ledger, sim.organisms());
     let mut history = IntervalSeries::new(report_every);
@@ -190,7 +181,7 @@ fn run_cell_seed(config: WorldConfig, seed: u64, to: u64, report_every: u64) -> 
             &mut ledger,
             &mut history,
             &delta,
-            sim.action_records(),
+            sim.universe().action_records(),
             sim.foods().len(),
         );
     }
@@ -215,10 +206,7 @@ fn cartesian(grid: &[(String, Vec<String>)]) -> Vec<Vec<(String, String)>> {
 
 fn parse_overrides(spec: &str) -> Result<Vec<(String, String)>> {
     spec.split(',')
-        .map(|kv| {
-            config::parse_setting(kv)
-                .ok_or_else(|| anyhow!("override wants KEY=value (got `{kv}`)"))
-        })
+        .map(|kv| parse_setting(kv).ok_or_else(|| anyhow!("override wants KEY=value (got `{kv}`)")))
         .collect()
 }
 

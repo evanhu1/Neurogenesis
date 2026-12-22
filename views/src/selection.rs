@@ -3,7 +3,7 @@ use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::io::Write;
 use strum::{Display, EnumString, VariantNames};
-use types::OrganismState;
+use universe::OrganismState;
 
 #[derive(Clone, Copy, Display, EnumString, VariantNames)]
 #[strum(serialize_all = "snake_case")]
@@ -49,23 +49,25 @@ impl Field {
             Self::Y => o.position.y as f64,
             Self::Z => o.position.z as f64,
             Self::Energy => o.energy as f64,
-            Self::Health => o.health as f64,
-            Self::MaxHealth => o.max_health as f64,
+            Self::Health => o.life.health as f64,
+            Self::MaxHealth => o.life.max_health as f64,
             Self::Age => o.age_turns as f64,
             Self::Generation => o.generation as f64,
             Self::Species => o.species_id.0 as f64,
-            Self::Consumptions => o.consumptions_count as f64,
-            Self::Plant => o.plant_consumptions_count as f64,
-            Self::Prey => o.prey_consumptions_count as f64,
+            Self::Consumptions => o.life.consumptions_count() as f64,
+            Self::Plant => o.life.plant_consumptions_count as f64,
+            Self::Prey => o.life.prey_consumptions_count as f64,
             Self::Reproductions => o.reproductions_count as f64,
             Self::Neurons => o.genome.brain.inter.len() as f64,
-            Self::Synapses => o.brain.synapse_count as f64,
+            Self::Synapses => o.life.brain.synapse_count as f64,
             Self::Receptors => o.genome.topology.visual_receptors.len() as f64,
             Self::BodyMass => o.genome.lifecycle.body_mass as f64,
-            Self::ReproductionReady => f64::from(ctx.sim.reproduction_ready(o)),
+            Self::ReproductionReady => {
+                f64::from(ctx.sim.universe().reproduction_ready(ctx.sim.world(), o))
+            }
             Self::RecurrentInputs => f64::from(o.genome.topology.recurrent_inputs),
             Self::HebbEta => o.genome.plasticity.hebb_eta_gain as f64,
-            Self::Hue => types::color_hue(o.genome.lifecycle.body_color) as f64,
+            Self::Hue => o.color.hue() as f64,
         }
     }
 
@@ -202,8 +204,8 @@ pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Wri
     if fmt.is_json() {
         let rows: Vec<_> = rows.iter().take(n).map(|(o, value)| {
             json!({ "id": o.id, "value": value, "position": o.position, "generation": o.generation,
-                "energy": o.energy, "age": o.age_turns, "consumptions": o.consumptions_count,
-                "reproductions": o.reproductions_count, "last_motors": o.last_motors })
+                "energy": o.energy, "age": o.age_turns, "consumptions": o.life.consumptions_count(),
+                "reproductions": o.reproductions_count, "last_motors": o.life.last_motors })
         }).collect();
         return writeln!(out, "{}", json!({"field": field.to_string(), "rows": rows}))
             .map_err(Into::into);
@@ -218,9 +220,9 @@ pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Wri
             o.energy,
             o.age_turns,
             o.generation,
-            o.consumptions_count,
+            o.life.consumptions_count(),
             o.reproductions_count,
-            o.last_motors
+            o.life.last_motors
         )?;
     }
     Ok(())

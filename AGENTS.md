@@ -4,19 +4,17 @@
 
 The workspace contains the following components.
 
-- `types/` defines the shared domain types and continuous 3D geometry.
-- `config/` parses the canonical TOML files and owns the hidden food policy.
-- `brain/` handles genome mutation, expression, recurrent evaluation and
-  optional Hebbian plasticity.
-- `world-sim/` implements deterministic 3D world generation, sensory encoding,
-  the canonical tick pipeline, energy accounting and reproduction.
+- `kernel/` holds what every universe shares: periodic 3D space, bodies, time,
+  births, deaths, saving, threads and the net richness score.
+- `universe/` is the universe program: constants, genome, brain, sensing,
+  metabolism, food, reproduction and the turn order.
 - `metrics/` and `views/` share metric calculations, file I/O and presentation.
 - `cli/` is the sole headless research interface, including ecology sweeps.
 - `sim-server/` serves worlds over HTTP and WebSockets using Axum.
 - `web-client/` uses React, TailwindCSS, Vite and Three.js.
 
-`config/world.toml` and `config/seed_genome.toml` are the single canonical
-baseline. Do not create mirrored world TOMLs under any other crate.
+`universe/src/settings.rs` holds the single canonical baseline. To tune the
+universe, follow the loop in `docs/adr/010-universe-tuning.md`.
 
 Research hypotheses, proposals, conclusions, and the experiment index belong in
 `research/` and are tracked by Git. Generated research worlds, datasets, logs,
@@ -43,6 +41,7 @@ records into ignored artifact directories.
   given the opportunity and offspring survival), `state`, `eco`, `lineage`,
   `genome`, `timeseries`, and per-organism `find`/`top`/`hist`/`inspect`/`brain`/
   `decide`; `bench [N]` for throughput; `query` for batch reads off one load;
+  `richness [--seeds N,N] [--to T]` scores the universe program;
   `sweep --grid k=v,v --seeds N,N --to T` for parallel grid×seed experiments
   (writes a result file under `--out-dir`, default `artifacts/research/runs/`).
   `scorecard` includes a `granular` per-interval series. The metric sidecar
@@ -64,7 +63,7 @@ records into ignored artifact directories.
   prefer zero-cost abstractions.
 - Keep Rust and web data models synchronized using this split:
   - `web-client/src/types.ts` `Api*` types must match Rust wire schema
-    (`types/src/lib.rs` + `sim-server/src/protocol.rs`) exactly.
+    (`kernel/src/bodies.rs`, `universe/src/` + `sim-server/src/protocol.rs`) exactly.
   - UI-only types in `web-client/src/types.ts` may extend/derive fields, but
     must be produced by normalization in `web-client/src/protocol.ts`.
   - Do not read raw API payloads directly in feature code; normalize at the
@@ -98,8 +97,8 @@ records into ignored artifact directories.
   hashes of `(seed, turn, organism IDs)`. Any change to turn logic must preserve
   determinism.
 - **Canonical tick execution order** lives in
-  `world-sim/src/turn/mod.rs::Simulation::run_tick` — treat that as the source of
+  `universe/src/turn/mod.rs::run_turn` — treat that as the source of
   truth for phase ordering.
-- The food-ecology policy is hidden/owned by `config`, not configurable in
-  the world TOML beyond the documented threshold overrides.
-- No species registry / speciation in world-sim.
+- The food-ecology policy belongs to `universe`; only its documented
+  thresholds can be set with `--set`.
+- No species registry / speciation in the kernel or the universe.

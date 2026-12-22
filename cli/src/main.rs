@@ -1,14 +1,17 @@
 mod args;
 mod reads;
+mod richness;
 mod sweep;
 mod tui;
 
 use anyhow::{anyhow, bail, Result};
 use args::{required, take_format, RunOptions};
+use kernel::Universe;
 use reads::ReadCommand;
 use serde_json::json;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
+use universe::Neurogenesis;
 use views::output::Format;
 use views::{
     destination_metrics, resolve_metrics_path, NewWorldParams, OpenMode, World,
@@ -76,12 +79,15 @@ fn print_world_help(out: &mut impl Write) -> Result<()> {
          \x20 --no-metrics         skip metrics and invalidate stale output history\n\
          \n\
          MUTATING\n\
-         \x20 new [--config P] [--seed N] [--seed-genome-snapshot P] [--set k=v]... [--scale W,POP] [--threads K] [--report-every R] --out WORLD\n\
+         \x20 new [--seed N] [--seed-genome-snapshot P] [--set k=v]... [--scale W,POP] [--threads K] [--report-every R] --out WORLD\n\
          \x20 step [N] --in WORLD [--out WORLD]\n\
          \x20 run-to T --in WORLD [--out WORLD]\n\
          \x20 watch T [--every E] --in WORLD [--out WORLD]\n\
          \x20 bench [N] --in WORLD\n\
          \x20 sweep (alias ecology) --grid k=v,v... --seeds N,N --to T [--out-dir D]\n\
+         \n\
+         TUNING\n\
+         \x20 richness [--seeds N,N] [--to T] [--set k=v]... score the universe program\n\
          \n\
          READ-ONLY\n\
          \x20 turn | state | scorecard | eco | food | lineage | genome --in WORLD\n\
@@ -140,6 +146,9 @@ fn run() -> Result<()> {
     if cmd == "sweep" {
         let mut out = io::stdout().lock();
         return sweep::run_sweep(&cmd_args, out_dir, &mut out);
+    }
+    if cmd == "richness" {
+        return richness::run(&cmd_args, &mut io::stdout().lock());
     }
     if cmd == "tui" {
         return tui::run_tui_cli(&cmd_args, in_path, metrics_flag, no_metrics);
@@ -260,7 +269,7 @@ impl App {
             bail!("bench needs N >= 1");
         }
         let recording = self.world.report_every().is_some();
-        let threads = self.world.simulation().config().intent_parallel_threads;
+        let threads = self.world.simulation().threads();
         let start = std::time::Instant::now();
         self.world.advance(n);
         let elapsed = start.elapsed().as_secs_f64();
@@ -365,7 +374,7 @@ fn build_world_cli(
             "--set" => {
                 let kv = required(&mut args, arg, "key=value")?;
                 sets.push(
-                    config::parse_setting(kv)
+                    kernel::parse_setting(kv)
                         .ok_or_else(|| anyhow!("--set wants key=value (e.g. food_energy=24)"))?,
                 );
             }
@@ -375,38 +384,36 @@ fn build_world_cli(
     }
 
     let RunOptions {
-        config_path,
         report_every,
         threads,
     } = options;
-    let founder_genome_pool = match seed_genome_snapshot {
+    let founders = match seed_genome_snapshot {
         Some(path) => vec![views::load_founder_genome(path)?],
         None => Vec::new(),
     };
     let world = World::create(NewWorldParams {
-        config_path,
         seed,
         report_every: (!no_metrics).then_some(report_every),
         threads,
         scale,
         sets: &sets,
-        founder_genome_pool,
+        founders,
     })?;
     let sim = world.simulation();
-    let scaled = sim.experiment_scaled();
+    let scaled = sim.scaled();
     if fmt.is_json() {
         writeln!(
             out,
             "{}",
             json!({
-                "config": config_path,
+                "universe": <Neurogenesis as Universe>::NAME,
                 "seed": seed,
                 "report_every": report_every,
-                "threads": sim.config().intent_parallel_threads,
-                "world_width": sim.config().world_width,
+                "threads": sim.threads(),
+                "world_width": sim.settings().world_width,
                 "dimensions": 3,
-                "food_energy": sim.config().food_energy,
-                "num_organisms": sim.config().num_organisms,
+                "food_energy": sim.settings().food_energy,
+                "num_organisms": sim.settings().num_organisms,
                 "overrides": sets.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
                 "turn": 0,
                 "population": sim.organisms().len(),
@@ -421,10 +428,10 @@ fn build_world_cli(
         };
         writeln!(
             out,
-            "created config={config_path} seed={seed} report_every={report_every} threads={}: world_width={} num_organisms={} turn=0 population={}{scaled_tag}",
-            sim.config().intent_parallel_threads,
-            sim.config().world_width,
-            sim.config().num_organisms,
+            "created seed={seed} report_every={report_every} threads={}: world_width={} num_organisms={} turn=0 population={}{scaled_tag}",
+            sim.threads(),
+            sim.settings().world_width,
+            sim.settings().num_organisms,
             sim.organisms().len(),
         )?;
     }

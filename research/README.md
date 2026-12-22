@@ -89,7 +89,7 @@ preregister -> plan -> run -> analyze -> conclude/archive
 - Persist periodic population checkpoints rather than rerunning evolution for
   structural analysis.
 - Keep negative results indexed.
-- Use `config/seed_genome.toml` as the canonical founder configuration.
+- Use the `seed` group in `universe/src/settings.rs` as the canonical founder configuration.
 
 Do not create mirrored baseline TOMLs. Generated data never substitutes for a
 tracked hypothesis, method, or conclusion.

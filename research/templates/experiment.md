@@ -14,7 +14,7 @@ plausible result that would falsify the mechanism.
 ## Contract
 
 - Code revision:
-- Canonical config: `config/world.toml`
+- Canonical config: `universe/src/settings.rs`
 - Control:
 - Treatment:
 - Evolutionary seeds:

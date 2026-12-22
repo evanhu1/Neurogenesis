@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use types::OrganismState;
+use universe::OrganismState;
 
 const MAX_SAMPLES: usize = 256;
 const INITIAL_STRIDE: u64 = 10;

@@ -22,7 +22,7 @@ use anyhow::{anyhow, Result};
 use output::Format;
 use serde_json::json;
 use std::io::Write;
-use world_sim::Simulation;
+use universe::Simulation;
 
 pub struct ReadCtx<'a> {
     sim: &'a Simulation,
@@ -31,9 +31,9 @@ pub struct ReadCtx<'a> {
 }
 
 impl ReadCtx<'_> {
-    fn organism(&self, id: u64) -> Result<&types::OrganismState> {
+    fn organism(&self, id: u64) -> Result<&universe::OrganismState> {
         self.sim
-            .organism(types::OrganismId(id))
+            .organism(kernel::OrganismId(id))
             .ok_or_else(|| anyhow!("no live organism with id {id}"))
     }
 }

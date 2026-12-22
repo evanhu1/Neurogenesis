@@ -11,14 +11,12 @@ from pathlib import Path
 from sources import WEB_LANGUAGES, nodes, parser, project_files
 
 ALLOWED = {
-    "config": set(),
-    "types": {"config"},
-    "brain": {"types"},
-    "world-sim": {"brain", "config", "types"},
-    "metrics": {"types"},
-    "views": {"brain", "config", "metrics", "types", "world-sim"},
-    "cli": {"config", "metrics", "views", "world-sim"},
-    "sim-server": {"config", "types", "views", "world-sim"},
+    "kernel": set(),
+    "universe": {"kernel"},
+    "metrics": {"kernel", "universe"},
+    "views": {"kernel", "metrics", "universe"},
+    "cli": {"kernel", "metrics", "universe", "views"},
+    "sim-server": {"kernel", "universe", "views"},
 }
 WEB = Path("web-client/src")
 TRANSPORT = "features/sim/api/worldClient.ts"
@@ -158,10 +156,8 @@ def layout(files, errors):
     for path in files:
         if path.parts[0] in {"target-native", "target"}:
             errors.append(f"{path}: do not track build outputs")
-        if path.name in {"world.toml", "seed_genome.toml"} and path.parent != Path(
-            "config"
-        ):
-            errors.append(f"{path}: keep the simulation baseline in config/")
+        if path.name in {"world.toml", "seed_genome.toml"}:
+            errors.append(f"{path}: keep the constants in universe/src/settings.rs")
         if path.name in {"pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}:
             errors.append(f"{path}: use the npm lockfile")
 

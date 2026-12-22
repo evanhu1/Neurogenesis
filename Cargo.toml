@@ -1,13 +1,11 @@
 [workspace]
 members = [
-  "config",
-  "brain",
-  "world-sim",
+  "kernel",
+  "universe",
   "metrics",
-  "types",
-  "sim-server",
-  "cli",
   "views",
+  "cli",
+  "sim-server",
 ]
 resolver = "2"
 
@@ -21,12 +19,10 @@ lto = "fat"
 codegen-units = 1
 
 [workspace.dependencies]
-brain = { path = "brain" }
-config = { path = "config" }
+kernel = { path = "kernel" }
 metrics = { path = "metrics" }
-types = { path = "types" }
+universe = { path = "universe" }
 views = { path = "views" }
-world-sim = { path = "world-sim" }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["ws", "json"] }
@@ -47,7 +43,6 @@ strum = { version = "0.27", features = ["derive"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
-toml = "0.9"
 tower-http = { version = "0.6", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
