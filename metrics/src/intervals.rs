@@ -1,7 +1,8 @@
+use kernel::FoodKind;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
-use types::{ActionRecord, FoodKind, MouthAction};
+use universe::{ActionRecord, MouthAction};
 
 pub const SURVIVAL_AGE: usize = 100;
 

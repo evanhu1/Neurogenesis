@@ -71,7 +71,7 @@ impl Session {
                     bail!(
                         "tui: interactive session over one resident world.\n\
                          usage: cli tui --in <world.bin>\n\
-                         \x20      cli tui --new [--seed N] [--set k=v]... [--config P] [--scale W,POP]\n\
+                         \x20      cli tui --new [--seed N] [--set k=v]... [--scale W,POP]\n\
                          inside: any read/mutation command, plus save/help/clear/quit; changes are in-memory until `save`."
                     );
                 }
@@ -436,7 +436,7 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             " {w}×{w}×{w} · t={} · pop {}{dirty}{running}",
             sim.turn(),
             sim.organisms().len(),
-            w = sim.config().world_width,
+            w = sim.settings().world_width,
         );
         let bar = Paragraph::new(text).style(
             Style::default()

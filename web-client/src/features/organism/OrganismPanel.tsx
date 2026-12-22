@@ -101,7 +101,7 @@ function Details({ organism, snapshot }: {
   snapshot: NonNullable<WorldController['snapshot']>;
 }) {
   const { genome, brain } = organism;
-  const mass = genome.lifecycle.body_mass, cost = snapshot.config.motor_energy_cost;
+  const mass = genome.lifecycle.body_mass, cost = snapshot.settings.motor_energy_cost;
   const lowEnergy = Math.fround(organism.energy - cost) < mass;
   return (
     <>
@@ -119,7 +119,7 @@ function Details({ organism, snapshot }: {
       <Motors organism={organism} />
       <BrainView organism={organism} />
       <Sight key={organism.id} brain={brain} receptors={genome.topology.visual_receptors}
-        range={snapshot.config.vision_distance} sensed={organism.age_turns > 0} />
+        range={snapshot.settings.vision_distance} sensed={organism.age_turns > 0} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
           Genome <span className="text-mist transition-transform group-open:rotate-180"><Chevron /></span>

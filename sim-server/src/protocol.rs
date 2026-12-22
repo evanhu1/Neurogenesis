@@ -1,9 +1,9 @@
-use serde::{Deserialize, Serialize};
-use types::{
-    FoodState, MetricsSnapshot, OrganismFacing, OrganismId, OrganismMove, OrganismState,
-    Orientation, RemovedEntityPosition, ReproductionEvent, RgbColor, SpeciesId, TickDelta,
+use kernel::{
+    FoodState, MetricsSnapshot, OrganismFacing, OrganismId, OrganismMove, Orientation,
+    RemovedEntityPosition, ReproductionEvent, RgbColor, SpeciesId, TickDelta, Universe, Vec3,
 };
-use world_sim::Simulation;
+use serde::{Deserialize, Serialize};
+use universe::{BrainState, MotorCommand, Neurogenesis, OrganismGenome, Settings, Simulation};
 
 pub const MAX_FOUNDERS: usize = 32;
 
@@ -17,7 +17,7 @@ pub struct ApiError {
 pub struct WorldOrganismState {
     pub id: OrganismId,
     pub species_id: SpeciesId,
-    pub position: types::Vec3,
+    pub position: Vec3,
     pub generation: u64,
     pub age_turns: u64,
     pub facing: Orientation,
@@ -32,8 +32,9 @@ pub struct WorldOrganismState {
     pub color: RgbColor,
 }
 
-impl From<&OrganismState> for WorldOrganismState {
-    fn from(organism: &OrganismState) -> Self {
+impl From<&universe::OrganismState> for WorldOrganismState {
+    fn from(organism: &universe::OrganismState) -> Self {
+        let condition = Neurogenesis::condition(organism);
         Self {
             id: organism.id,
             species_id: organism.species_id,
@@ -42,14 +43,14 @@ impl From<&OrganismState> for WorldOrganismState {
             age_turns: organism.age_turns,
             facing: organism.facing,
             energy: organism.energy,
-            health: organism.health,
-            max_health: organism.max_health,
-            damage_taken_last_turn: organism.damage_taken_last_turn,
-            consumptions_count: organism.consumptions_count,
-            plant_consumptions_count: organism.plant_consumptions_count,
-            prey_consumptions_count: organism.prey_consumptions_count,
+            health: condition.health,
+            max_health: condition.max_health,
+            damage_taken_last_turn: condition.damage_taken_last_turn,
+            consumptions_count: condition.consumptions_count(),
+            plant_consumptions_count: condition.plant_consumptions_count,
+            prey_consumptions_count: condition.prey_consumptions_count,
             reproductions_count: organism.reproductions_count,
-            color: organism.genome.lifecycle.body_color,
+            color: organism.color,
         }
     }
 }
@@ -58,7 +59,9 @@ impl From<&OrganismState> for WorldOrganismState {
 pub struct WorldSnapshotView {
     pub turn: u64,
     pub rng_seed: u64,
-    pub config: types::WorldConfig,
+    pub universe: String,
+    pub width: f32,
+    pub settings: Settings,
     pub organism_radius: f32,
     pub food_radius: f32,
     pub interaction_half_angle_deg: f32,
@@ -73,11 +76,13 @@ impl From<&Simulation> for WorldSnapshotView {
         Self {
             turn: sim.turn(),
             rng_seed: sim.seed(),
-            config: sim.config().clone(),
-            organism_radius: types::ORGANISM_RADIUS,
-            food_radius: types::FOOD_RADIUS,
-            interaction_half_angle_deg: sim.config().interaction_half_angle_deg(),
-            interaction_reach: types::INTERACTION_REACH,
+            universe: Neurogenesis::NAME.to_owned(),
+            width: sim.world().width(),
+            settings: sim.settings().clone(),
+            organism_radius: kernel::ORGANISM_RADIUS,
+            food_radius: kernel::FOOD_RADIUS,
+            interaction_half_angle_deg: sim.settings().interaction_half_angle_deg(),
+            interaction_reach: universe::INTERACTION_REACH,
             organisms: sim
                 .organisms()
                 .iter()
@@ -92,16 +97,17 @@ impl From<&Simulation> for WorldSnapshotView {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Vitals(OrganismId, f32, f32, f32, u64, u64, u64);
 
-impl From<&OrganismState> for Vitals {
-    fn from(o: &OrganismState) -> Self {
+impl From<&universe::OrganismState> for Vitals {
+    fn from(organism: &universe::OrganismState) -> Self {
+        let condition = Neurogenesis::condition(organism);
         Self(
-            o.id,
-            o.energy,
-            o.health,
-            o.damage_taken_last_turn,
-            o.plant_consumptions_count,
-            o.prey_consumptions_count,
-            o.reproductions_count,
+            organism.id,
+            organism.energy,
+            condition.health,
+            condition.damage_taken_last_turn,
+            condition.plant_consumptions_count,
+            condition.prey_consumptions_count,
+            organism.reproductions_count,
         )
     }
 }
@@ -127,7 +133,12 @@ impl TickDeltaView {
             vitals: sim.organisms().iter().map(Vitals::from).collect(),
             facing_updates: delta.facing_updates,
             removed_positions: delta.removed_positions,
-            spawned: delta.spawned.iter().map(WorldOrganismState::from).collect(),
+            spawned: sim
+                .world()
+                .newborns()
+                .iter()
+                .map(WorldOrganismState::from)
+                .collect(),
             reproduction_events: delta.reproduction_events,
             food_spawned: delta.food_spawned,
             metrics: delta.metrics,
@@ -155,6 +166,29 @@ pub enum StreamControl {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OrganismState {
+    #[serde(flatten)]
+    pub body: WorldOrganismState,
+    pub last_motors: MotorCommand,
+    pub base_metabolic_cost: f32,
+    pub brain: BrainState,
+    pub genome: OrganismGenome,
+}
+
+impl From<&universe::OrganismState> for OrganismState {
+    fn from(organism: &universe::OrganismState) -> Self {
+        let life = &organism.life;
+        Self {
+            body: organism.into(),
+            last_motors: life.last_motors,
+            base_metabolic_cost: life.base_metabolic_cost,
+            brain: life.brain.clone(),
+            genome: organism.genome.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OrganismDetail {
     pub turn: u64,
     pub organism: OrganismState,
@@ -166,8 +200,8 @@ impl OrganismDetail {
         let organism = sim.organism(id)?;
         Some(Self {
             turn: sim.turn(),
-            reproduction_ready: sim.reproduction_ready(organism),
-            organism: organism.clone(),
+            reproduction_ready: sim.universe().reproduction_ready(sim.world(), organism),
+            organism: organism.into(),
         })
     }
 }

@@ -1,0 +1,31 @@
+[package]
+name = "universe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+profiling = []
+instrumentation = []
+
+[dependencies]
+kernel.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rand_distr.workspace = true
+rayon.workspace = true
+serde.workspace = true
+strum.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+name = "turn_throughput"
+harness = false
+
+[[example]]
+name = "profile_turn_path"
+path = "profiling/profile_turn_path.rs"

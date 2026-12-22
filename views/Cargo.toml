@@ -7,14 +7,12 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 bincode.workspace = true
-brain.workspace = true
 ciborium.workspace = true
-config.workspace = true
+kernel.workspace = true
 metrics.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 strum.workspace = true
 tempfile.workspace = true
-types.workspace = true
-world-sim = { workspace = true, features = ["instrumentation"] }
+universe = { workspace = true, features = ["instrumentation"] }

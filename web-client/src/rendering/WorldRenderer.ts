@@ -148,13 +148,13 @@ export class WorldRenderer {
     this.lastTick = this.interpolationMs = 0;
     this.pickCount = 0;
     this.setHover(null);
-    const width = world.config.world_width;
+    const width = world.width;
     this.bounds.scale.setScalar(width);
     this.bounds.position.setScalar(width / 2);
     this.controls.maxDistance = width * 6;
     this.camera.far = width * 9;
     this.camera.updateProjectionMatrix();
-    if (!previous || previous.rng_seed !== world.rng_seed || previous.config.world_width !== width) {
+    if (!previous || previous.rng_seed !== world.rng_seed || previous.width !== width) {
       this.resetCamera();
     }
     this.dirty = true;
@@ -189,7 +189,7 @@ export class WorldRenderer {
       this.setOverview(false);
       const o = findOrganism(this.snapshot, id);
       if (o) {
-        const distance = (this.snapshot.config.vision_distance + 0.4) / Math.sin(this.limitingAngle());
+        const distance = (this.snapshot.settings.vision_distance + 0.4) / Math.sin(this.limitingAngle());
         this.desiredDistance = THREE.MathUtils.clamp(distance, 3.3, this.controls.maxDistance);
       }
     }
@@ -208,7 +208,7 @@ export class WorldRenderer {
 
   resetCamera(overview = false) {
     if (!this.snapshot) return;
-    const width = this.snapshot.config.world_width;
+    const width = this.snapshot.width;
     const limiting = this.limitingAngle();
     const distance = overview
       ? (width * 0.91) / Math.sin(limiting)
@@ -238,7 +238,7 @@ export class WorldRenderer {
     this.lastTime = time;
     const world = this.snapshot;
     if (!world) return;
-    const width = world.config.world_width;
+    const width = world.width;
     const t = this.interpolationMs ? THREE.MathUtils.clamp((time - this.lastTick) / this.interpolationMs, 0, 1) : 1;
     if (this.interpolationMs) {
       this.dirty = true;
@@ -279,10 +279,10 @@ export class WorldRenderer {
   }
 
   private draw(world: WorldSnapshot, t: number, focus: WorldOrganismState | null) {
-    const width = world.config.world_width, distance = this.controls.getDistance();
+    const width = world.width, distance = this.controls.getDistance();
     this.bounds.visible = this.overview;
     this.fog.near = Math.max(1, distance - (this.overview ? width * 0.8 : 11));
-    this.fog.far = distance + (this.overview ? width * 0.92 : Math.max(8, world.config.vision_distance * 1.65));
+    this.fog.far = distance + (this.overview ? width * 0.92 : Math.max(8, world.settings.vision_distance * 1.65));
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const halfWidth = this.camera.aspect * halfHeight;
     const front = this.overview ? 0 : Math.max(0, distance * 0.56 - 1);
@@ -352,7 +352,7 @@ export class WorldRenderer {
             this.sight.visible = true;
             this.sight.position.copy(this.position);
             this.sight.quaternion.copy(this.direction);
-            this.sight.scale.setScalar(world.config.vision_distance);
+            this.sight.scale.setScalar(world.settings.vision_distance);
           }
         }
       }

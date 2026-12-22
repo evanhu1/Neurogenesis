@@ -5,7 +5,7 @@
 ## Context
 
 The 3D restoration retired the symbolic engine and retained its experiments.
-The workspace has eight Rust packages, a browser application and historical
+At the baseline the workspace had eight Rust packages, a browser application and historical
 research tools. A single-file command, resident terminal and live server all
 own parts of loading, advancing and reporting the same population. A change
 to one biological rule can therefore look like a transport or reporting
@@ -13,7 +13,9 @@ change. Work is easiest to parallelize when each responsibility has one owner.
 
 ## Decision
 
-Keep the existing crate boundaries. Move repeated decisions to the lowest
+Keep crate boundaries that match an owner. [ADR 010](010-universe-tuning.md)
+later merged the engine, brain, types and constants into `kernel` and
+`universe`. Move repeated decisions to the lowest
 layer that already knows their inputs. Preserve the CBOR layout, bincode
 founders, HTTP and stream payloads, CLI results, browser storage keys, tick
 order, numeric operations and random draws. Prefer typed state and private
@@ -30,14 +32,12 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Owner | Depends on | Responsibilities and lifetime |
 | --- | --- | --- |
-| [`config`](../../config/) | none | Canonical world and seed TOML, defaults for omitted fields, validation and food policy. A run owns its resolved parameters. |
-| [`types`](../../types/) | config | IDs, geometry, genome, brain and tick data. Profiling counters are process-local and feature gated. |
-| [`brain`](../../brain/) | types | Generate, validate, mutate and express a genome. Evaluate and learn on an organism's runtime brain. Reuse worker scratch space. |
-| [`world-sim`](../../world-sim/) | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::run_tick` sequences phases. `tick` and `advance_n` run it inside the worker pool. |
-| [`metrics`](../../metrics/) | types | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
-| [`views`](../../views/) | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
-| [`cli`](../../cli/) | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
-| [`sim-server`](../../sim-server/) | config, types, views, world-sim | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
+| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, checkpoints, setting overrides and the richness score. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
+| [`universe`](../../universe/) | kernel | The universe program: constants, genome, brain, sensing, metabolism, food, reproduction and turn order. Owns its RNG and regrowth queue. Profiling counters are process-local and feature gated. |
+| [`metrics`](../../metrics/) | kernel, universe | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
+| [`views`](../../views/) | kernel, metrics, universe | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
+| [`cli`](../../cli/) | kernel, metrics, universe, views | Parse one-shot commands, drive a resident TUI, score the universe, schedule sweep jobs and write results. |
+| [`sim-server`](../../sim-server/) | kernel, universe, views | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
 | [Browser](../../web-client/) | HTTP and WebSocket | `worldClient` and `protocol.ts` translate transport. The [session](009-browser-session.md) tracks selection, last save and live state. React presents samples. Three.js owns camera and GPU resources. |
 | Research and tooling | CLI, archived protocols | Proposals, methods and results are indexed in [research](../../research/README.md). Historical scripts and visualizations do not participate in a simulation tick. |
 
@@ -61,10 +61,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
   Vite uses `VITE_API_BASE` for HTTP and derives the stream URL. Exposure
   outside a trusted environment requires a separate access-policy decision.
 - Profiling counters aggregate across worker threads only with the
-  `profiling` feature. Reset between workloads. The phase report accepts
-  `WORLD_SIM_INTENT_PARALLEL_THREADS` for the performance fixture. An
-  explicit `--config` takes precedence. Criterion uses its normal output
-  directory under `target` unless an environment override is supplied.
+  `profiling` feature. Reset between workloads. The phase report takes
+  `--threads` and `--set`. Criterion uses its normal output directory under `target` unless an environment override is supplied.
 - Browser local storage holds a last-world hint and selected inherited genomes.
   A full snapshot starts a sequence of consecutive deltas. Match survivors
   by ID before appending births. Saved-world reads refresh after a save,
@@ -131,7 +129,7 @@ refer to the starting revision.
 
 | Group | Paths | Purpose |
 | --- | --- | --- |
-| Instructions | `AGENTS.md`, its `CLAUDE.md` symlink and `.claude/skills/autoresearch/SKILL.md` | Agent rules and an older research workflow. The skill references retired commands. |
+| Instructions | `AGENTS.md` and its `CLAUDE.md` symlink | Agent rules |
 | Research navigation | `research/INDEX.md`, `research/BRIEF.md`, `research/archive/README.md`, `research/templates/experiment.md` | Evidence ledger, historical objective, archive map and template |
 | Research evidence | `research/archive/experiments/*.md` (91), `research/archive/reports/*.md` (21), `research/proposed/*.md` (11) | Empirical results, audits and unexecuted proposals |
 | Historical design | `research/archive/redesign.md`, `research/archive/legacy-operating-procedure.md` | Superseded designs and operational history |

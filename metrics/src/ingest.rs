@@ -1,5 +1,6 @@
 use crate::{IntervalSeries, Ledger};
-use types::{ActionRecord, EntityId, OrganismState, TickDelta};
+use kernel::{EntityId, TickDelta};
+use universe::{ActionRecord, OrganismState};
 
 pub fn register_founders(ledger: &mut Ledger, organisms: &[OrganismState]) {
     for organism in organisms {
@@ -39,11 +40,9 @@ pub fn ingest_tick(
         intervals.record_action(record);
     }
     for event in &delta.reproduction_events {
-        ledger.record_reproduction(event);
+        ledger.record_reproduction(event, delta.turn);
     }
-    for spawned in &delta.spawned {
-        ledger.record_newborn(spawned, delta.turn);
-    }
+    let births = delta.reproduction_events.len();
     let mut deaths = 0;
     for removed in &delta.removed_positions {
         if let EntityId::Organism(id) = removed.entity_id {
@@ -57,14 +56,14 @@ pub fn ingest_tick(
     intervals.finish_tick(
         delta.turn,
         descendants,
-        delta.spawned.len() as u64,
+        births as u64,
         delta.metrics.predations_last_turn,
     );
     EcoSample {
         population: delta.metrics.organisms,
         descendants,
         food: food_count as u32,
-        births: delta.spawned.len() as u32,
+        births: births as u32,
         deaths,
         starvations: delta.metrics.starvations_last_turn as u32,
         age_deaths: delta.metrics.age_deaths_last_turn as u32,

@@ -7,9 +7,10 @@ from sources import nodes, parser
 RUST = (
     "sim-server/src/main.rs",
     "sim-server/src/protocol.rs",
-    "types/src/lib.rs",
-    "types/src/space.rs",
-    "config/src/config.rs",
+    "kernel/src/bodies.rs",
+    "kernel/src/geometry.rs",
+    "universe/src/organism.rs",
+    "universe/src/settings.rs",
     "views/src/selection.rs",
     "views/src/dashboards.rs",
     "views/src/scorecard.rs",
@@ -103,7 +104,7 @@ def rust_shape(item, resolve, tuple_fields, rust):
             return "[" + ",".join([value(sized[1])] * length) + "]"
         if array := re.fullmatch(r"\[(.+); (\d+)]", text):
             return "[" + ",".join([value(array[1])] * int(array[2])) + "]"
-        return resolve(text.removeprefix("types::"))
+        return resolve(re.sub(r"^\w+::", "", text))
 
     def fields(body):
         for field in body.named_children:
@@ -223,7 +224,11 @@ def main():
                 constants[name(item)] = strings(value)
                 if name(item) == "MAX_FOUNDERS":
                     max_founders = value.text
-            if item.type in {"struct_item", "enum_item"}:
+            if item.type == "struct_item" and re.search(
+                rb"\(pub u\d+\);$", item.text
+            ):
+                ids.add(name(item))
+            elif item.type in {"struct_item", "enum_item"}:
                 rust[name(item)] = item
     root = parser("typescript").parse(CLIENT.read_bytes()).root_node
     client = {

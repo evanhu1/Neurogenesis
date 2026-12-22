@@ -4,10 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const targets = [
-  ["brain", "brain crate"],
-  ["world-sim", "world simulation crate"],
-  ["types", "shared domain types"],
-  ["config", "ecology configuration"],
+  ["kernel", "simulation kernel"],
+  ["universe", "universe program"],
 ];
 
 function collectModules(crate, check) {

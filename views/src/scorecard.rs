@@ -56,7 +56,7 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let p = &report.scorecard;
     let n_intervals = report.intervals;
     let report_every = rec.intervals.report_every();
-    let scaled = ctx.sim.experiment_scaled();
+    let scaled = ctx.sim.scaled();
     if ctx.format.is_json() {
         let granular = ScorecardHistory {
             report_every,

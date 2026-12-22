@@ -10,30 +10,27 @@ pub(super) fn required<'a>(
         .ok_or_else(|| anyhow!("{flag} needs {expected}"))
 }
 
-pub(super) struct RunOptions<'a> {
-    pub config_path: &'a str,
+pub(super) struct RunOptions {
     pub report_every: u64,
     pub threads: Option<u32>,
 }
 
-impl Default for RunOptions<'_> {
+impl Default for RunOptions {
     fn default() -> Self {
         Self {
-            config_path: config::CANONICAL_WORLD_CONFIG_PATH,
             report_every: views::DEFAULT_REPORT_EVERY,
             threads: None,
         }
     }
 }
 
-impl<'a> RunOptions<'a> {
-    pub fn consume(
+impl RunOptions {
+    pub fn consume<'a>(
         &mut self,
         flag: &str,
         args: &mut impl Iterator<Item = &'a str>,
     ) -> Result<bool> {
         match flag {
-            "--config" => self.config_path = required(args, flag, "a path")?,
             "--report-every" => {
                 self.report_every = required(args, flag, "a value")?.parse()?;
                 if self.report_every == 0 {

@@ -45,18 +45,15 @@ $CLI food --in "$DIR/run.bin"
 $CLI scorecard --in "$DIR/run.bin"
 ```
 
-- `new --out WORLD` creates a world at turn zero. The default configuration
-  comes from `config/world.toml` and the adjacent `config/seed_genome.toml`.
-  `--config PATH` chooses a different world file and reads its sibling seed
-  genome configuration.
+- `new --out WORLD` creates a world at turn zero. Its constants
+  come from `universe/src/settings.rs`.
 - `--seed N` specifies the random seed. `--seed-genome-snapshot PATH` loads a
   single bincode-encoded `OrganismGenome` for every initial founder. Otherwise
   each founder receives an independently sampled seed genome. All later
   organisms are offspring of parents in the same world.
 - `--set KEY=VALUE` overrides a world field in memory. Repeat it for multiple
   fields, for example `--set food_energy=70 --set runtime_plasticity_enabled=false`.
-  Use the `seed.` prefix for fields in the seed genome file. Unknown keys
-  fail. The hidden food policy belongs to the config crate.
+  Use the `seed.` prefix for founder fields. Unknown keys fail.
 - `--set interaction_fov_deg=60` sets the full width of the shared Eat and
   Attack cone. It must be positive and at most 180°. The default is 90°.
 - `--set vision_distance=5` sets how far every organism sees, from 1 to 10 units.
@@ -71,7 +68,7 @@ $CLI scorecard --in "$DIR/run.bin"
 - `--set global_mutation_rate_modifier=0` copies the parent's complete genome
   at every birth. The child starts with fresh neural state. By default the
   multiplier is 1 and each scaled mutation probability is capped at 0.5.
-  All mutation settings live in `[evolution]` in `config/world.toml`.
+  All mutation settings live in the `evolution` group.
 - `--set mutation_rate_weight=0` disables edits of existing weights at birth.
   One weight event changes one link when a link exists. Link addition,
   removal and neuron insertion have separate draws. A split with feedback
@@ -82,12 +79,12 @@ $CLI scorecard --in "$DIR/run.bin"
 - `--set seed.hebb_eta_gain=0.02 --set seed.eligibility_retention=0.95` sets
   the two heritable learning traits on generated founders. `age_of_maturity`,
   `juvenile_eta_scale`, `max_weight_delta_per_tick` and `synapse_prune_threshold`
-  are shared `[learning]` settings. An explicit founder supplies its own genes
+  are shared `learning` settings. An explicit founder supplies its own genes
   and follows the world's mutation and learning rules.
 - `--scale WIDTH,POPULATION` overrides the cube side length and initial
   population target, and marks the run as scaled. For example, `--scale 20,250`
   keeps the default founder density. Placement requires space, so a crowded
-  world may start with fewer founders. `--threads K` sets intent workers.
+  world may start with fewer founders. `--threads K` sets worker threads.
 - `--report-every R` sets the metric interval in turns at creation. The CLI
   default is 10,000. The web client requests 100 for interactive worlds.
 
@@ -238,6 +235,23 @@ are `population descendants food births deaths consumptions predations reproduct
 Interval columns are the five metrics above and `pop` for living descendants at
 the end of the interval. Each series has its own cadence.
 
+## Score the universe program
+
+`richness` starts fresh worlds, so it takes no `--in`. Each seed runs twice,
+once normally and once with inheritance shuffled. The score is the difference.
+[ADR 010](adr/010-universe-tuning.md) defines it.
+
+```sh
+$CLI richness --seeds 1,2,3,4 --to 1500 --set food_energy=70
+```
+
+- `richness` is the mean over seeds. `program_bytes` is the source size of the
+  universe built into this binary. Rebuild after editing it.
+- Each entry in `runs` gives `new_kinds`, `lucky_kinds` from the shuffled twin,
+  their difference as `richness`, total `births` and the final `population`.
+- `kinds` lists each new kind by its first member's ID in `founder`, with its
+  `births` and the `expected_births` had it bred like its contemporaries.
+
 ## Compare configurations
 
 `ecology` is an alias for `sweep`. Each combination of overrides and seeds
@@ -253,7 +267,7 @@ $CLI ecology --grid food_energy=70,80 --seeds 7,17,27 --to 2000 \
 
 Supply additional `KEY=v1,v2` tokens after `--grid` for more dimensions. The
 optional `--baseline` identifies a cell for reporting differences. `--jobs`
-limits concurrent worlds and `--threads` sets the intent workers per world.
+limits concurrent worlds and `--threads` sets the worker threads per world.
 The result file keeps each seed's pooled scorecard under `runs` alongside
 the summary for each configuration. The grid order and then the supplied seed
 order determine both successful and failed rows. Each mean uses only finite

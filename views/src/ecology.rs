@@ -5,7 +5,7 @@ use metrics::EcoSample;
 use serde::Serialize;
 use serde_json::json;
 use std::io::Write;
-use world_sim::Simulation;
+use universe::Simulation;
 
 #[derive(Serialize)]
 struct EcoView {
@@ -53,8 +53,8 @@ fn food_summary(sim: &Simulation) -> Food {
     let mut total_energy = 0.0;
     for food in sim.foods() {
         match food.kind {
-            types::FoodKind::Plant => plants += 1,
-            types::FoodKind::Corpse => corpses += 1,
+            kernel::FoodKind::Plant => plants += 1,
+            kernel::FoodKind::Corpse => corpses += 1,
         }
         total_energy += f64::from(food.energy);
     }
@@ -233,7 +233,7 @@ pub fn watch_row(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
 pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let fmt = ctx.format;
     let scorecard = ctx.live_scorecard();
-    let scaled = ctx.sim.experiment_scaled();
+    let scaled = ctx.sim.scaled();
     let sim = ctx.sim;
     let orgs = sim.organisms();
     let Census {
@@ -250,7 +250,7 @@ pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let m = sim.metrics();
 
     let energy = Stats::of(orgs.iter().map(|o| o.energy as f64));
-    let health = Stats::of(orgs.iter().map(|o| o.health as f64));
+    let health = Stats::of(orgs.iter().map(|o| o.life.health as f64));
     let age = Stats::of(orgs.iter().map(|o| o.age_turns as f64));
     let gen = Stats::of(orgs.iter().map(|o| o.generation as f64));
 
@@ -264,8 +264,8 @@ pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
             "health": health,
             "age_turns": age,
             "generation": gen,
-            "world": { "dimensions": 3, "width": sim.config().world_width, "volume": f64::from(sim.config().volume()) },
-            "food": { "regrowing": sim.regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
+            "world": { "dimensions": 3, "width": sim.settings().world_width, "volume": f64::from(sim.world().volume()) },
+            "food": { "regrowing": sim.universe().regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
             "last_turn": {
                 "consumptions": m.consumptions_last_turn,
                 "predations": m.predations_last_turn,
@@ -337,7 +337,7 @@ pub fn food(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         total_energy: energy,
     } = food_summary(sim);
     let total = plants + corpses;
-    let volume = f64::from(sim.config().volume());
+    let volume = f64::from(sim.world().volume());
     let density = total as f64 / volume;
     if fmt.is_json() {
         return writeln!(
@@ -348,7 +348,7 @@ pub fn food(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
                 "corpses": corpses,
                 "total": total,
                 "total_energy": energy,
-                "regrowing": sim.regrowing_plants(),
+                "regrowing": sim.universe().regrowing_plants(),
                 "density": density,
                 "volume": volume,
             })
