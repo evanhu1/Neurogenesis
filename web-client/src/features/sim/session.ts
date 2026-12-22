@@ -92,7 +92,6 @@ export function createWorldSession() {
       speedLevels: SPEED_LEVELS,
       focusedOrganismId: focus?.id ?? null,
       focusedOrganism: focus?.detail?.organism ?? null,
-      activeActionNeuronId: focus?.detail?.active_action_neuron_id ?? null,
       registerRenderer,
       openWorld,
       createWorld,

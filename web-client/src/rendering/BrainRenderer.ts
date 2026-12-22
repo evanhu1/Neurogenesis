@@ -5,7 +5,7 @@ import {
   type BrainLayout,
   type BrainTransform,
 } from './brainCanvas';
-import type { BrainState, NeuronId, OrganismId } from '../types';
+import type { BrainState, OrganismId } from '../types';
 
 export class BrainRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -76,7 +76,6 @@ export class BrainRenderer {
 
   setBrain(
     brain: BrainState | null,
-    activeActionNeuronId: NeuronId | null,
     actionBiases: readonly number[],
     focusOrganismId: OrganismId | null,
   ): void {
@@ -87,7 +86,7 @@ export class BrainRenderer {
       this.draw();
       return;
     }
-    this.layout = computeBrainLayout(brain, activeActionNeuronId, actionBiases);
+    this.layout = computeBrainLayout(brain, actionBiases);
     const fitKey = [
       focusOrganismId ?? 'none',
       brain.sensory.length,

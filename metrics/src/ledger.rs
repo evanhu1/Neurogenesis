@@ -192,13 +192,14 @@ impl Default for Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use types::{ActionType, OrganismId, VisionSector};
+    use types::{MotorCommand, MouthAction, OrganismId, VisionSector};
 
-    fn record(action: ActionType, failed: bool, age: u64) -> ActionRecord {
+    fn record(motors: MotorCommand, age: u64) -> ActionRecord {
         ActionRecord {
             organism_id: OrganismId(1),
-            selected_action: action,
-            action_failed: failed,
+            motors,
+            moved: false,
+            mouth_succeeded: false,
             reproduction_available: false,
             prey_in_reach: false,
             meal: None,
@@ -215,9 +216,20 @@ mod tests {
     fn lifetime_row_counts_actions_and_consumptions() {
         let mut ledger = Ledger::new();
         ledger.birth(OrganismId(1), 0);
-        ledger.record_action(&record(ActionType::TurnLeft, true, 0));
-        ledger.record_action(&record(ActionType::Eat, true, 0));
-        let mut ate = record(ActionType::Eat, false, 1);
+        ledger.record_action(&record(
+            MotorCommand {
+                yaw: -1.0,
+                ..Default::default()
+            },
+            0,
+        ));
+        let eat = MotorCommand {
+            mouth: Some(MouthAction::Eat),
+            ..Default::default()
+        };
+        ledger.record_action(&record(eat, 0));
+        let mut ate = record(eat, 1);
+        ate.mouth_succeeded = true;
         ate.plant_consumptions_count = 1;
         ledger.record_action(&ate);
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { OrganismState } from '../../types';
-import { Button, Chevron, CloseIcon, Facts } from '../../ui/controls';
-import { int, num, words } from '../../ui/format';
+import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
+import { int, num, percent } from '../../ui/format';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
@@ -55,19 +55,50 @@ export function OrganismPanel({ world }: { world: WorldController }) {
         <Button kind="bare" className="!px-2" aria-label="Stop following" title="Stop following (Esc)" onClick={world.defocusOrganism}><CloseIcon /></Button>
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">
-        {ready ? <Details world={world} organism={organism} snapshot={snapshot} /> : <p className="text-mist">Reading the organism…</p>}
+        {ready ? <Details organism={organism} snapshot={snapshot} /> : <p className="text-mist">Reading the organism…</p>}
       </div>
     </div>
   );
 }
 
-function Details({ world, organism, snapshot }: {
-  world: WorldController;
+function Motors({ organism }: { organism: OrganismState }) {
+  const command = organism.last_motors;
+  const actions = [command.mouth, command.reproduce && 'Split'].filter(Boolean);
+  const resting = !(command.thrust || command.yaw || command.pitch || actions.length);
+  const status = !organism.age_turns ? 'No turns yet' : resting ? 'Resting' : actions.join(' · ');
+  return (
+    <Section title="Motor outputs" aside={status}>
+      <div className="space-y-1.5 tabular-nums">
+        {organism.brain.action.map(({ action_type: motor, activation: drive }) => {
+          const signed = motor === 'Yaw' || motor === 'Pitch' || motor === 'Mouth';
+          const direction = motor === 'Yaw' ? (drive > 0 ? 'right' : 'left')
+            : motor === 'Pitch' ? (drive > 0 ? 'up' : 'down')
+            : motor === 'Mouth' ? (drive > 0 ? 'eat' : 'attack') : '';
+          const magnitude = Math.abs(drive);
+          return (
+            <div key={motor} className="grid grid-cols-[5.25rem_1fr_6.25rem] items-center gap-2">
+              <span>{motor}</span>
+              <div className="relative h-1.5 bg-ledge">
+                {signed && <span className="absolute -inset-y-0.5 left-1/2 w-px bg-mist" />}
+                <span className={drive < 0 ? 'absolute h-full bg-ember' : 'absolute h-full bg-sea'}
+                  style={{ left: `${signed ? 50 + Math.min(0, drive) * 50 : 0}%`, width: `${magnitude * (signed ? 50 : 100)}%` }} />
+              </div>
+              <span className="text-right text-mist">{drive !== 0 && direction} {percent(magnitude)}</span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-mist">Mouth and reproduction show the chance of an attempt this turn. A split also needs energy and space.</p>
+    </Section>
+  );
+}
+
+function Details({ organism, snapshot }: {
   organism: OrganismState;
   snapshot: NonNullable<WorldController['snapshot']>;
 }) {
   const { genome, brain } = organism;
-  const mass = genome.lifecycle.body_mass, cost = snapshot.config.move_action_energy_cost;
+  const mass = genome.lifecycle.body_mass, cost = snapshot.config.motor_energy_cost;
   const lowEnergy = Math.fround(organism.energy - cost) < mass;
   return (
     <>
@@ -78,12 +109,12 @@ function Details({ world, organism, snapshot }: {
         <Meter label="Age" value={organism.age_turns} max={genome.lifecycle.max_organism_age} color="bg-sea" />
       </div>
       <Facts rows={[
-        ['Last action', words(organism.last_action_taken)],
         ['Offspring', int(organism.reproductions_count)],
         ['Plants eaten', int(organism.plant_consumptions_count)],
         ['Animals eaten', int(organism.prey_consumptions_count)],
       ]} />
-      <BrainView organism={organism} activeActionNeuronId={world.activeActionNeuronId} />
+      <Motors organism={organism} />
+      <BrainView organism={organism} />
       <VisionMap brain={brain}
         halfAngle={snapshot.vision_half_angle_deg} fovea={snapshot.fovea_half_angle_deg}
         interactionHalfAngle={snapshot.interaction_half_angle_deg} reach={snapshot.interaction_reach}
@@ -94,14 +125,13 @@ function Details({ world, organism, snapshot }: {
         </summary>
         <div className="mt-2.5">
           <Facts rows={[
-            ['Hidden neurons', int(genome.topology.num_neurons)],
+            ['Hidden neurons', int(genome.brain.inter.length)],
             ['Inherited connections', int(genome.brain.edges.length)],
             ['Active connections', int(brain.synapse_count)],
             ['Recurrent connections', genome.topology.recurrent_inputs ? 'Allowed' : 'Off'],
             ['Body mass', int(mass)],
             ['Vision range', num(genome.topology.vision_distance)],
             ['Maximum age', int(genome.lifecycle.max_organism_age)],
-            ['Age of maturity', int(genome.lifecycle.age_of_maturity)],
             ['Learning rate', num(genome.plasticity.hebb_eta_gain)],
             ['Memory trace', num(genome.plasticity.eligibility_retention)],
             ['Position', organism.position.map(v => v.toFixed(1)).join(', ')],

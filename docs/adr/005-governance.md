@@ -30,7 +30,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Owner | Depends on | Responsibilities and lifetime |
 | --- | --- | --- |
-| [`config`](../../config/) | none | Canonical world and seed TOML, defaults for omitted fields, validation and terrain/food policies. A run owns its resolved parameters. |
+| [`config`](../../config/) | none | Canonical world and seed TOML, defaults for omitted fields, validation and food policy. A run owns its resolved parameters. |
 | [`types`](../../types/) | config | IDs, geometry, genome, brain and tick data. Profiling counters are process-local and feature gated. |
 | [`brain`](../../brain/) | types | Generate, validate, mutate and express a genome. Evaluate and learn on an organism's runtime brain. Reuse worker scratch space. |
 | [`world-sim`](../../world-sim/) | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::tick` sequences phases. |
@@ -46,7 +46,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 - World creation resolves settings before spawning founders. A fixed server
   genome and browser-supplied founders are mutually exclusive. Newborns
   receive inherited genes and fresh runtime state.
-- Lifecycle precedes shared sensing. Action selection reserves births in ID
+- Lifecycle precedes shared sensing. Parents reserve births in ID
   order. Movement resolution and interaction commit precede age, plasticity,
   delta production and observation. Preserve ordering across worker counts.
 - [Checkpoint semantics](../cli.md) apply to both shells and the server.

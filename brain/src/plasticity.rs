@@ -1,4 +1,3 @@
-use crate::fast_tanh;
 use crate::BrainScratch;
 
 #[cfg(feature = "profiling")]
@@ -6,27 +5,29 @@ use crate::profiling::{self, BrainStage};
 use crate::topology::{constrain_weight, refresh_action_synapse_starts_and_count, ACTION_COUNT};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
-use types::{BrainState, OrganismGenome, OrganismState, SynapseEdge};
+use types::{BrainState, LearningConfig, OrganismState, SynapseEdge};
 
 const PLASTIC_WEIGHT_DECAY: f32 = 0.001;
 const SYNAPSE_PRUNE_INTERVAL_TICKS: u64 = 10;
 const PRUNE_ELIGIBILITY_MULTIPLIER: f32 = 2.0;
+
 const ACTIVATION_MEAN_ALPHA: f32 = 0.05;
 
 struct PlasticityStepParams {
     eta: f32,
     eligibility_retention: f32,
     max_weight_delta_per_tick: f32,
-    should_prune: bool,
-    weight_prune_threshold: f32,
 }
 
-fn action_activation(logit: f32) -> f32 {
-    fast_tanh(logit)
-}
-
-pub fn compute_pending_coactivations(organism: &mut OrganismState, scratch: &mut BrainScratch) {
-    let effective_eta = learning_rate_at_age(&organism.genome, organism.age_turns + 1);
+pub fn compute_pending_coactivations(
+    organism: &mut OrganismState,
+    scratch: &mut BrainScratch,
+    learning: &LearningConfig,
+) {
+    let effective_eta = learning.effective_eta(
+        organism.genome.plasticity.hebb_eta_gain,
+        organism.age_turns + 1,
+    );
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
@@ -45,9 +46,10 @@ pub fn compute_pending_coactivations(organism: &mut OrganismState, scratch: &mut
         scratch
             .inter_activations
             .extend(brain.inter.iter().map(|inter| inter.neuron.activation));
+
         let mut action_activations = [0.0_f32; ACTION_COUNT];
         for (slot, action) in action_activations.iter_mut().zip(brain.action.iter()) {
-            *slot = action_activation(action.logit);
+            *slot = action.activation;
         }
         let sensory_means = &brain.sensory_mean_activation;
         let inter_means = &brain.inter_mean_activation;
@@ -57,6 +59,7 @@ pub fn compute_pending_coactivations(organism: &mut OrganismState, scratch: &mut
         let stage_started = Instant::now();
         for (sensory_idx, sensory) in brain.sensory.iter_mut().enumerate() {
             let pre_signal = sensory.neuron.activation;
+
             let pre_mean = sensory_means[sensory_idx];
             compute_pending_edge_coactivations(
                 &mut sensory.synapses,
@@ -75,6 +78,7 @@ pub fn compute_pending_coactivations(organism: &mut OrganismState, scratch: &mut
 
         #[cfg(feature = "profiling")]
         let stage_started = Instant::now();
+
         debug_assert_eq!(scratch.prev_inter.len(), brain.inter.len());
         for (pre_idx, inter) in brain.inter.iter_mut().enumerate() {
             let pre_prev = scratch.prev_inter[pre_idx];
@@ -122,7 +126,7 @@ fn bootstrap_means(brain: &mut BrainState) {
         .iter_mut()
         .zip(brain.action.iter())
     {
-        *mean = action_activation(action.logit);
+        *mean = action.activation;
     }
     brain.means_initialized = true;
 }
@@ -148,7 +152,7 @@ fn update_activation_means(brain: &mut BrainState) {
         .iter_mut()
         .zip(brain.action.iter())
     {
-        *mean = retention * *mean + ACTIVATION_MEAN_ALPHA * action_activation(action.logit);
+        *mean = retention * *mean + ACTIVATION_MEAN_ALPHA * action.activation;
     }
 }
 
@@ -157,11 +161,16 @@ fn should_prune_synapses(age_turns: u64, age_of_maturity: u32) -> bool {
     age_turns >= maturity_ticks && age_turns.is_multiple_of(SYNAPSE_PRUNE_INTERVAL_TICKS)
 }
 
-pub fn apply_runtime_weight_updates(organism: &mut OrganismState) {
+pub fn apply_runtime_weight_updates(organism: &mut OrganismState, learning: &LearningConfig) {
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
 
-    let params = PlasticityStepParams::from_organism(organism);
+    let genes = &organism.genome.plasticity;
+    let params = PlasticityStepParams {
+        eta: learning.effective_eta(genes.hebb_eta_gain, organism.age_turns),
+        eligibility_retention: genes.eligibility_retention,
+        max_weight_delta_per_tick: learning.max_weight_delta_per_tick,
+    };
 
     #[cfg(feature = "profiling")]
     profiling::record_brain_stage(BrainStage::PlasticitySetup, stage_started.elapsed());
@@ -186,46 +195,14 @@ pub fn apply_runtime_weight_updates(organism: &mut OrganismState) {
     #[cfg(feature = "profiling")]
     profiling::record_brain_stage(BrainStage::PlasticityInterTuning, stage_started.elapsed());
 
-    if params.should_prune {
+    if learning.synapse_prune_threshold > 0.0
+        && should_prune_synapses(organism.age_turns, learning.age_of_maturity)
+    {
         #[cfg(feature = "profiling")]
         let stage_started = Instant::now();
-        prune_low_weight_synapses(&mut organism.brain, params.weight_prune_threshold);
+        prune_low_weight_synapses(&mut organism.brain, learning.synapse_prune_threshold);
         #[cfg(feature = "profiling")]
         profiling::record_brain_stage(BrainStage::PlasticityPrune, stage_started.elapsed());
-    }
-}
-
-pub fn learning_rate_at_age(genome: &OrganismGenome, age_turns: u64) -> f32 {
-    let scale = if age_turns >= u64::from(genome.lifecycle.age_of_maturity) {
-        1.0
-    } else {
-        genome.plasticity.juvenile_eta_scale.max(0.0)
-    };
-    genome.plasticity.hebb_eta_gain.max(0.0) * scale
-}
-
-impl PlasticityStepParams {
-    fn from_organism(organism: &OrganismState) -> Self {
-        let eta = learning_rate_at_age(&organism.genome, organism.age_turns);
-
-        Self {
-            eta,
-            eligibility_retention: organism
-                .genome
-                .plasticity
-                .eligibility_retention
-                .clamp(0.0, 1.0),
-            max_weight_delta_per_tick: organism
-                .genome
-                .plasticity
-                .max_weight_delta_per_tick
-                .max(0.0),
-            should_prune: should_prune_synapses(
-                organism.age_turns,
-                organism.genome.lifecycle.age_of_maturity,
-            ),
-            weight_prune_threshold: organism.genome.plasticity.synapse_prune_threshold.max(0.0),
-        }
     }
 }
 
@@ -276,6 +253,7 @@ fn apply_edge_weight_update_and_fold_pending(
         );
         let updated_weight = edge.weight + capped_delta;
         edge.weight = constrain_weight(updated_weight);
+
         edge.eligibility =
             params.eligibility_retention * edge.eligibility + edge.pending_coactivation;
         edge.pending_coactivation = 0.0;

@@ -1,6 +1,6 @@
-use crate::space::{swept_distance_squared, Kind, Space};
+use crate::space::{swept_distance_squared, Kind, Space, MAX_BODY_RADIUS};
 use types::{
-    ActionType, OrganismState, SensoryReceptor, Vec3, VisionChannel, VisionSector,
+    MouthAction, OrganismState, SensoryReceptor, Vec3, VisionChannel, VisionSector,
     VisualProperties, ORGANISM_RADIUS,
 };
 
@@ -76,12 +76,13 @@ pub(crate) fn encode_sensory_inputs(
             SensoryReceptor::Energy => energy,
             SensoryReceptor::Health => health,
             SensoryReceptor::EnergyDelta => delta,
-            SensoryReceptor::LastActionForward => {
-                f32::from(recurrent && o.last_action_taken == ActionType::Forward)
-            }
-            SensoryReceptor::LastActionEat => {
-                f32::from(recurrent && o.last_action_taken == ActionType::Eat)
-            }
+            SensoryReceptor::LastThrust if recurrent => o.last_motors.thrust,
+            SensoryReceptor::LastMouth if recurrent => match o.last_motors.mouth {
+                Some(MouthAction::Eat) => 1.0,
+                Some(MouthAction::Attack) => -1.0,
+                None => 0.0,
+            },
+            SensoryReceptor::LastThrust | SensoryReceptor::LastMouth => 0.0,
         };
     }
     #[cfg(feature = "profiling")]
@@ -96,16 +97,12 @@ fn contact_ahead_signal(o: &OrganismState, space: &Space) -> f32 {
     let travel = o.facing.forward();
     f32::from(space.any_near(
         o.position,
-        1.0 + ORGANISM_RADIUS + space.max_radius,
+        1.0 + ORGANISM_RADIUS + MAX_BODY_RADIUS,
         |b, offset, _| {
             if b.kind == Kind::Organism(o.id) {
                 return false;
             }
-            let radius = if b.solid() {
-                b.radius + ORGANISM_RADIUS
-            } else {
-                b.radius
-            };
+            let radius = b.radius + ORGANISM_RADIUS;
             swept_distance_squared(offset, travel, space.width) <= radius * radius
         },
     ))
@@ -129,7 +126,7 @@ fn scan(
     let inverse = o.facing.0.conjugate();
     let mut nearest = [None::<(f32, Kind, Vec3)>; VisionSector::COUNT];
     scratch.candidates.clear();
-    space.any_near(o.position, range + space.max_radius, |b, offset, d2| {
+    space.any_near(o.position, range + MAX_BODY_RADIUS, |b, offset, d2| {
         if b.kind == Kind::Organism(o.id) || d2 > (range + b.radius).powi(2) {
             return false;
         }
@@ -149,7 +146,7 @@ fn scan(
             local,
             distance_squared: d2,
             radius_squared: b.radius * b.radius,
-            strength: ((range + b.radius.max(1.0) - distance) / range).clamp(0.0, 1.0),
+            strength: ((range + 1.0 - distance) / range).clamp(0.0, 1.0),
             visual: b.visual,
             kind: b.kind,
         });
@@ -250,24 +247,26 @@ mod tests {
     }
 
     #[test]
-    fn contact_ahead_detects_spikes_and_occupants() {
+    fn contact_ahead_detects_food_and_organisms() {
         let o = test_organism();
         let mut space = Space::new(&types::WorldConfig {
             world_width: 4,
             ..types::WorldConfig::test_fixture()
         });
-        let mut obstacle = Body {
-            kind: Kind::Mountain(0),
+        let food = Body {
+            kind: Kind::Food(types::FoodId(0)),
             position: o.position + Vec3::X,
-            radius: 0.4,
-            visual: VisualProperties::default(),
+            radius: types::FOOD_RADIUS,
+            visual: types::food_visual(types::FoodKind::Plant),
         };
         assert_eq!(contact_ahead_signal(&o, &space), 0.0);
-        space.insert(obstacle);
+        space.insert(food);
         assert_eq!(contact_ahead_signal(&o, &space), 1.0);
-        space.remove(obstacle.position, obstacle.kind);
-        obstacle.kind = Kind::Spikes(0);
-        space.insert(obstacle);
+        space.remove(food.position, food.kind);
+        let mut other = test_organism();
+        other.id = OrganismId(2);
+        other.position = food.position;
+        space.insert(Body::organism(&other));
         assert_eq!(contact_ahead_signal(&o, &space), 1.0);
     }
 

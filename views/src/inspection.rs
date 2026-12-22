@@ -20,11 +20,12 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
             "id": o.id, "position": o.position, "facing": o.facing, "forward": o.facing.forward(),
             "energy": o.energy, "health": o.health, "max_health": o.max_health, "age": o.age_turns,
             "generation": o.generation, "species": o.species_id,
-            "last_action": o.last_action_taken, "last_decision": rec, "consumptions": o.consumptions_count,
+            "last_motors": o.last_motors, "last_decision": rec, "consumptions": o.consumptions_count,
             "plant_consumptions": o.plant_consumptions_count, "prey_consumptions": o.prey_consumptions_count,
             "reproduction_ready": sim.reproduction_ready(o),
-            "reproductions": o.reproductions_count, "genome": o.genome, "action_logits": o.brain.action,
+            "reproductions": o.reproductions_count, "genome": o.genome, "motor_outputs": o.brain.action,
             "synapses": o.brain.synapse_count,
+            "inherited_synapses": o.genome.brain.edges.len(),
         });
         return writeln!(out, "{value}").map_err(Into::into);
     }
@@ -43,8 +44,8 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     )?;
     writeln!(
         out,
-        "  last_action={:?} consumptions={} (plant={}, prey={}) offspring={} reproduction_ready={}",
-        o.last_action_taken,
+        "  last_motors={:?} consumptions={} (plant={}, prey={}) offspring={} reproduction_ready={}",
+        o.last_motors,
         o.consumptions_count,
         o.plant_consumptions_count,
         o.prey_consumptions_count,
@@ -54,30 +55,23 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     let g = &o.genome;
     writeln!(
         out,
-        "  genome: num_neurons={} synapses={} vision_distance={} recurrent_inputs={} | hebb_eta={:.4} juv_scale={:.3} elig_ret={:.3} max_dw={:.4} prune={:.4} | maturity={} body_mass={} max_age={}",
-        g.topology.num_neurons,
-        o.brain.synapse_count,
-        g.topology.vision_distance,
-        g.topology.recurrent_inputs,
-        g.plasticity.hebb_eta_gain,
-        g.plasticity.juvenile_eta_scale,
-        g.plasticity.eligibility_retention,
-        g.plasticity.max_weight_delta_per_tick,
-        g.plasticity.synapse_prune_threshold,
-        g.lifecycle.age_of_maturity,
+        "  genome: hidden={} inherited_synapses={} expressed_synapses={} vision_distance={} recurrent_inputs={} | hebb_eta={:.4} elig_ret={:.3} | body_mass={} max_age={}",
+        g.brain.inter.len(), g.brain.edges.len(), o.brain.synapse_count,
+        g.topology.vision_distance, g.topology.recurrent_inputs,
+        g.plasticity.hebb_eta_gain, g.plasticity.eligibility_retention,
         g.lifecycle.body_mass,
         g.lifecycle.max_organism_age,
     )?;
-    write!(out, "  action logits:")?;
+    write!(out, "  motor outputs:")?;
     for a in &o.brain.action {
-        write!(out, " {:?}={:.3}", a.action_type, a.logit)?;
+        write!(out, " {:?}={:.3}", a.action_type, a.activation)?;
     }
     writeln!(out)?;
     if let Some(rec) = rec {
         writeln!(
             out,
-            "  this-tick: selected={:?} failed={} food_visible(sectors)={:?} utilization={:.3}",
-            rec.selected_action, rec.action_failed, rec.food_visible, rec.utilization
+            "  this-tick: moved={} mouth_succeeded={} food_visible(sectors)={:?} utilization={:.3}",
+            rec.moved, rec.mouth_succeeded, rec.food_visible, rec.utilization
         )?;
     }
     Ok(())
@@ -89,7 +83,7 @@ pub fn brain(ctx: &ReadCtx, id: u64, view: BrainView, out: &mut impl Write) -> R
     let rec = ctx.sim.action_record(o.id);
 
     match view {
-        BrainView::Summary => brain_summary(o, rec, fmt, out),
+        BrainView::Summary => brain_summary(o, ctx.sim.config(), rec, fmt, out),
         BrainView::Synapses => brain_synapses(o, fmt, out),
         BrainView::Activations => brain_activations(o, fmt, out),
         BrainView::Dot => brain_dot(o, fmt, out),
@@ -99,7 +93,6 @@ pub fn brain(ctx: &ReadCtx, id: u64, view: BrainView, out: &mut impl Write) -> R
 pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     let fmt = ctx.format;
     let sim = ctx.sim;
-    let temperature = sim.config().action_temperature;
     let o = ctx.organism(id)?;
     let rec = sim.action_record(o.id);
 
@@ -116,42 +109,25 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
         return Ok(());
     };
 
-    let random = sim.config().force_random_actions;
-    let logits = (!random).then(|| std::array::from_fn(|i| o.brain.action[i].logit));
-    let (weights, idle_weight, weight_sum) =
-        brain::action_weights(logits, temperature, rec.reproduction_available);
-    let idle_prob = idle_weight / weight_sum;
-    let note = if random {
-        "Uniform random control. Logits were bypassed for this decision."
+    let note = if sim.config().force_random_actions {
+        "Independent random motor inputs. The controller was bypassed."
     } else {
-        "Inputs and action probabilities are from the last decision. Position and orientation are after movement."
+        "Signed mouth drive is positive for eating and negative for attacking. Mouth magnitude and reproduction drive set independent attempt probabilities."
     };
 
     let inter_stats = Stats::of(o.brain.inter.iter().map(|n| f64::from(n.neuron.activation)));
 
     if fmt.is_json() {
-        let actions: Vec<Value> = o
-            .brain
-            .action
-            .iter()
-            .enumerate()
-            .map(|(k, a)| {
-                json!({
-                    "action": a.action_type,
-                    "logit": round3(a.logit),
-                    "prob": round3(weights[k] / weight_sum),
-                })
-            })
-            .collect();
         let v = json!({
             "id": id,
             "decided": true,
             "inputs": sensory_rows(&o.brain),
             "inter": inter_stats,
-            "actions": actions,
-            "idle_prob": round3(idle_prob),
-            "selected": rec.selected_action,
-            "action_failed": rec.action_failed,
+            "motor_outputs": o.brain.action,
+            "motors": rec.motors,
+            "moved": rec.moved,
+            "mouth_succeeded": rec.mouth_succeeded,
+            "motor_energy_cost": rec.motors.effort() * sim.config().motor_energy_cost,
             "reproduction_available": rec.reproduction_available,
             "recurrent_inputs": o.genome.topology.recurrent_inputs,
             "prey_in_reach": rec.prey_in_reach,
@@ -180,21 +156,13 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
         Some(st) => writeln!(out, "  inter ({}): {}", o.brain.inter.len(), st.text())?,
         None => writeln!(out, "  inter: (none)")?,
     }
-    writeln!(out, "  actions (logit -> prob):")?;
-    for (k, a) in o.brain.action.iter().enumerate() {
-        writeln!(
-            out,
-            "    {:<10} logit={:>8.3}  p={:.3}",
-            format!("{:?}", a.action_type),
-            a.logit,
-            weights[k] / weight_sum
-        )?;
+    for a in &o.brain.action {
+        writeln!(out, "    {:?} {:.3}", a.action_type, a.activation)?;
     }
-    writeln!(out, "    {:<10} (implicit)     p={:.3}", "Idle", idle_prob)?;
     writeln!(
         out,
-        "  selected={:?} failed={} reproduction_available={} food_visible(sectors)={:?}",
-        rec.selected_action, rec.action_failed, rec.reproduction_available, rec.food_visible
+        "  motors={:?} moved={} mouth_succeeded={} reproduction_available={} meal={:?}",
+        rec.motors, rec.moved, rec.mouth_succeeded, rec.reproduction_available, rec.meal
     )?;
     writeln!(out, "  {note}")?;
     Ok(())
@@ -271,8 +239,8 @@ fn receptor_label(r: &SensoryReceptor) -> String {
         SensoryReceptor::Energy => "Energy".into(),
         SensoryReceptor::Health => "Health".into(),
         SensoryReceptor::EnergyDelta => "EnergyDelta".into(),
-        SensoryReceptor::LastActionForward => "LastActForward".into(),
-        SensoryReceptor::LastActionEat => "LastActEat".into(),
+        SensoryReceptor::LastThrust => "LastThrust".into(),
+        SensoryReceptor::LastMouth => "LastMouth".into(),
     }
 }
 
@@ -302,6 +270,7 @@ fn edges_by_neuron(o: &OrganismState) -> Vec<&SynapseEdge> {
 
 fn brain_summary(
     o: &OrganismState,
+    config: &types::WorldConfig,
     rec: Option<&types::ActionRecord>,
     fmt: Format,
     out: &mut impl Write,
@@ -318,7 +287,12 @@ fn brain_summary(
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(mn, mx), v| {
             (mn.min(v), mx.max(v))
         });
-    let eta = brain::learning_rate_at_age(&o.genome, o.age_turns);
+    let learning = &config.learning;
+    let eta = if config.runtime_plasticity_enabled && !config.force_random_actions {
+        learning.effective_eta(o.genome.plasticity.hebb_eta_gain, o.age_turns)
+    } else {
+        0.0
+    };
     let g = &o.genome.plasticity;
 
     if fmt.is_json() {
@@ -338,14 +312,13 @@ fn brain_summary(
             "recurrent_inputs": o.genome.topology.recurrent_inputs,
             "neurons": { "sensory": b.sensory.len(), "inter": b.inter.len(), "action": b.action.len() },
             "synapse_count": b.synapse_count,
+            "inherited_synapses": o.genome.brain.edges.len(),
+            "learning": learning,
             "top_synapses": top_json,
             "alpha": if b.inter.is_empty() { Value::Null } else { json!({ "min": alpha_min, "max": alpha_max }) },
             "plasticity": {
                 "hebb_eta_gain": g.hebb_eta_gain,
-                "juvenile_eta_scale": g.juvenile_eta_scale,
                 "eligibility_retention": g.eligibility_retention,
-                "max_weight_delta_per_tick": g.max_weight_delta_per_tick,
-                "synapse_prune_threshold": g.synapse_prune_threshold,
                 "effective_eta": effective_eta_round(eta),
             },
             "utilization": rec.map(|r| round3(r.utilization)),
@@ -387,10 +360,10 @@ fn brain_summary(
         out,
         "  plasticity: hebb_eta={:.4} juv_scale={:.3} elig_ret={:.3} max_dw={:.4} prune={:.4} -> effective_eta={:.5}",
         g.hebb_eta_gain,
-        g.juvenile_eta_scale,
+        learning.juvenile_eta_scale,
         g.eligibility_retention,
-        g.max_weight_delta_per_tick,
-        g.synapse_prune_threshold,
+        learning.max_weight_delta_per_tick,
+        learning.synapse_prune_threshold,
         eta
     )?;
     match rec {
@@ -449,7 +422,7 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
         let actions: Vec<Value> = b
             .action
             .iter()
-            .map(|a| json!({ "action": a.action_type, "logit": round3(a.logit) }))
+            .map(|a| json!({ "action": a.action_type, "activation": round3(a.activation) }))
             .collect();
         let v = json!({
             "id": o.id.0,
@@ -479,13 +452,13 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
         }
         None => writeln!(out, "  inter: (none)")?,
     }
-    writeln!(out, "  action logits:")?;
+    writeln!(out, "  motor outputs:")?;
     for a in &b.action {
         writeln!(
             out,
             "    {:<10} {:>8.3}",
             format!("{:?}", a.action_type),
-            a.logit
+            a.activation
         )?;
     }
     Ok(())

@@ -94,37 +94,6 @@ export function remains() {
   ]);
 }
 
-export function outcrop() {
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  const vertices = g.getAttribute('position');
-  const v = new THREE.Vector3();
-  for (let i = 0; i < vertices.count; i++) {
-    v.fromBufferAttribute(vertices, i);
-    v.multiplyScalar(0.975 + 0.025 * Math.cos(v.x * 12 + v.y * 8 - v.z * 5));
-    vertices.setXYZ(i, v.x, v.y, v.z);
-  }
-  g.computeVertexNormals();
-  return tint(g, 0x15233a, 0x536b88);
-}
-
-export function urchin() {
-  const parts = [tint(new THREE.IcosahedronGeometry(0.42), 0x5e213f, 0xe65758)];
-  const vertices = new THREE.IcosahedronGeometry(1).getAttribute('position');
-  const seen = new Set<string>();
-  const v = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < vertices.count; i++) {
-    v.fromBufferAttribute(vertices, i);
-    const key = v.toArray().join(',');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const spike = tint(new THREE.ConeGeometry(0.155, 0.84, 5, 1, true), 0x8a2548, 0xff9869);
-    spike.translate(0, 0.58, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v));
-    parts.push(spike);
-  }
-  return join(parts);
-}
-
 export class Batch {
   private mesh: THREE.InstancedMesh;
   private count = 0;

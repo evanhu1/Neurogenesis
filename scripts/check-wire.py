@@ -83,7 +83,7 @@ def client_shape(node):
     return result
 
 
-def rust_shape(item, resolve, tuple_fields):
+def rust_shape(item, resolve, tuple_fields, rust):
     def value(text):
         if re.fullmatch(r"[uif]\d+|usize", text):
             return "number"
@@ -97,6 +97,10 @@ def rust_shape(item, resolve, tuple_fields):
             return value(text[4:-1]) + "[]"
         if text.startswith("Option<"):
             return value(text[7:-1]) + "|null"
+        if sized := re.fullmatch(r"\[(.+); (\w+)::ALL\.len\(\)]", text):
+            body = rust[sized[2]].child_by_field_name("body")
+            length = sum(child.type == "enum_variant" for child in body.named_children)
+            return "[" + ",".join([value(sized[1])] * length) + "]"
         if array := re.fullmatch(r"\[(.+); (\d+)]", text):
             return "[" + ",".join([value(array[1])] * int(array[2])) + "]"
         return resolve(text.removeprefix("types::"))
@@ -270,7 +274,7 @@ def main():
         if re.search(r"serde\([^)]*(?:rename|skip|with|untagged|transparent)", attrs):
             errors.append(f"{key} uses an unsupported serialization attribute")
             continue
-        expected = rust_shape(item, resolve, vitals)
+        expected = rust_shape(item, resolve, vitals, rust)
         if isinstance(expected, list):
             actual = [compact(v.text.decode()) for v in node.named_children]
             if expected != actual:

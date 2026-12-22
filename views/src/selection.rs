@@ -58,7 +58,7 @@ impl Field {
             Self::Plant => o.plant_consumptions_count as f64,
             Self::Prey => o.prey_consumptions_count as f64,
             Self::Reproductions => o.reproductions_count as f64,
-            Self::Neurons => o.genome.topology.num_neurons as f64,
+            Self::Neurons => o.genome.brain.inter.len() as f64,
             Self::Synapses => o.brain.synapse_count as f64,
             Self::Vision => o.genome.topology.vision_distance as f64,
             Self::BodyMass => o.genome.lifecycle.body_mass as f64,
@@ -203,7 +203,7 @@ pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Wri
         let rows: Vec<_> = rows.iter().take(n).map(|(o, value)| {
             json!({ "id": o.id, "value": value, "position": o.position, "generation": o.generation,
                 "energy": o.energy, "age": o.age_turns, "consumptions": o.consumptions_count,
-                "reproductions": o.reproductions_count, "last_action": o.last_action_taken })
+                "reproductions": o.reproductions_count, "last_motors": o.last_motors })
         }).collect();
         return writeln!(out, "{}", json!({"field": field.to_string(), "rows": rows}))
             .map_err(Into::into);
@@ -220,7 +220,7 @@ pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Wri
             o.generation,
             o.consumptions_count,
             o.reproductions_count,
-            o.last_action_taken
+            o.last_motors
         )?;
     }
     Ok(())

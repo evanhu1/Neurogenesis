@@ -2,11 +2,10 @@ use super::support::{stable_test_config, test_genome};
 use super::*;
 
 #[test]
-fn stochastic_action_sampling_is_deterministic_for_repeated_runs() {
+fn motor_control_is_deterministic_for_repeated_runs() {
     let mut cfg = stable_test_config();
     cfg.world_width = 30;
     cfg.num_organisms = 120;
-    cfg.action_temperature = 1.2;
 
     let mut run_a = Simulation::new(cfg.clone(), 2026).expect("simulation should initialize");
     let mut run_b = Simulation::new(cfg, 2026).expect("simulation should initialize");
@@ -26,16 +25,34 @@ fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
     cfg.num_organisms = 32;
 
     let mut founder_a = test_genome();
-    founder_a.topology.num_neurons = 2;
     founder_a.topology.vision_distance = 7;
-    founder_a.brain.inter_biases = vec![0.1, -0.2];
-    founder_a.brain.inter_log_time_constants = vec![0.0, 0.2];
+    founder_a.brain.inter = vec![
+        types::HiddenGene {
+            bias: 0.1,
+            log_time_constant: 0.0,
+        },
+        types::HiddenGene {
+            bias: -0.2,
+            log_time_constant: 0.2,
+        },
+    ];
 
     let mut founder_b = founder_a.clone();
-    founder_b.topology.num_neurons = 3;
     founder_b.topology.vision_distance = 9;
-    founder_b.brain.inter_biases = vec![0.3, -0.4, 0.5];
-    founder_b.brain.inter_log_time_constants = vec![0.0, 0.1, 0.2];
+    founder_b.brain.inter = vec![
+        types::HiddenGene {
+            bias: 0.3,
+            log_time_constant: 0.0,
+        },
+        types::HiddenGene {
+            bias: -0.4,
+            log_time_constant: 0.1,
+        },
+        types::HiddenGene {
+            bias: 0.5,
+            log_time_constant: 0.2,
+        },
+    ];
 
     let founder_genome_pool = vec![founder_a.clone(), founder_b.clone()];
     let mut run =
@@ -70,10 +87,25 @@ fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
     cfg.num_organisms = 16;
 
     let mut founder = test_genome();
-    founder.topology.num_neurons = 4;
     founder.topology.vision_distance = 10;
-    founder.brain.inter_biases = vec![0.0, 0.1, 0.2, 0.3];
-    founder.brain.inter_log_time_constants = vec![0.0, 0.1, 0.2, 0.3];
+    founder.brain.inter = vec![
+        types::HiddenGene {
+            bias: 0.0,
+            log_time_constant: 0.0,
+        },
+        types::HiddenGene {
+            bias: 0.1,
+            log_time_constant: 0.1,
+        },
+        types::HiddenGene {
+            bias: 0.2,
+            log_time_constant: 0.2,
+        },
+        types::HiddenGene {
+            bias: 0.3,
+            log_time_constant: 0.3,
+        },
+    ];
 
     let mut sim = Simulation::new_with_founder_genome_pool(cfg, 99, vec![founder.clone()])
         .expect("simulation should initialize");

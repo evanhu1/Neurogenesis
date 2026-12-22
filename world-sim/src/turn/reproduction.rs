@@ -14,9 +14,7 @@ pub(super) fn birth_site(parent: &OrganismState, space: &Space, cost: f32) -> Op
     ] {
         let offset = parent.facing.0 * local;
         let position = wrap(parent.position + offset, space.width);
-        if !space.blocked(position, ORGANISM_RADIUS)
-            && !space.crosses_rock(parent.position, offset, ORGANISM_RADIUS)
-        {
+        if !space.blocked(position, ORGANISM_RADIUS) {
             return Some(position);
         }
     }
@@ -25,7 +23,7 @@ pub(super) fn birth_site(parent: &OrganismState, space: &Space, cost: f32) -> Op
 
 impl Simulation {
     pub fn reproduction_ready(&self, organism: &OrganismState) -> bool {
-        birth_site(organism, &self.space, self.config.move_action_energy_cost).is_some()
+        birth_site(organism, &self.space, self.config.motor_energy_cost).is_some()
     }
 
     pub(super) fn split(&mut self, idx: usize, position: Vec3) -> ReproductionEvent {

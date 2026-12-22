@@ -3,7 +3,7 @@ pub(super) use brain::{make_action_neuron, make_sensory_neuron};
 pub(super) use std::collections::HashMap;
 pub(super) use types::{
     ActionType, BrainState, FoodId, InterNeuronState, NeuronId, NeuronState, NeuronType,
-    OrganismGenome, Orientation, Quat, SensoryReceptor, SynapseEdge, SynapseGene, TerrainType,
+    OrganismGenome, Orientation, Quat, SensoryReceptor, SynapseEdge, SynapseGene,
 };
 
 mod config_and_seed;

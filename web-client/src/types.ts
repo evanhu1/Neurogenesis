@@ -20,19 +20,17 @@ export type VisualProperties = {
   shape: number;
 };
 
-export type ActionType =
-  | 'Idle'
-  | 'TurnLeft'
-  | 'TurnRight'
-  | 'PitchUp'
-  | 'PitchDown'
-  | 'Forward'
-  | 'Eat'
-  | 'Attack'
-  | 'Reproduce';
+export type ActionType = 'Thrust' | 'Yaw' | 'Pitch' | 'Mouth' | 'Reproduce';
+export type MouthAction = 'Eat' | 'Attack';
+export type MotorCommand = {
+  thrust: number;
+  yaw: number;
+  pitch: number;
+  mouth: MouthAction | null;
+  reproduce: boolean;
+};
 
 export type FoodKind = 'Plant' | 'Corpse';
-export type TerrainType = 'Spikes' | 'Mountain';
 export type VisionChannel = 'Red' | 'Green' | 'Blue' | 'Shape';
 
 export type NeuronType = 'Sensory' | 'Inter' | 'Action';
@@ -42,99 +40,69 @@ export type VisionSector =
   | 'Left' | 'DownLeft' | 'Down' | 'DownRight';
 
 export type TopologyGenes = {
-  recurrent_inputs: boolean;
-  num_neurons: number;
-  num_synapses: number;
   vision_distance: number;
+  recurrent_inputs: boolean;
 };
 
 export type LifecycleGenes = {
   body_color: RgbColor;
-  age_of_maturity: number;
   body_mass: number;
   max_organism_age: number;
 };
 
 export type PlasticityGenes = {
   hebb_eta_gain: number;
-  juvenile_eta_scale: number;
   eligibility_retention: number;
-  max_weight_delta_per_tick: number;
-  synapse_prune_threshold: number;
-};
-
-export type MutationRateGenes = {
-  recurrent_inputs: number;
-  age_of_maturity: number;
-  body_mass: number;
-  max_organism_age: number;
-  vision_distance: number;
-  hebb_eta_gain: number;
-  juvenile_eta_scale: number;
-  inter_bias: number;
-  inter_update_rate: number;
-  eligibility_retention: number;
-  synapse_prune_threshold: number;
-  synapse_weight_perturbation: number;
-  add_synapse: number;
-  remove_synapse: number;
-  remove_neuron: number;
-  add_neuron_split_edge: number;
-  max_weight_delta_per_tick: number;
 };
 
 export type SeedGenomeConfig = {
-  recurrent_inputs: boolean;
-  mutation_rate_recurrent_inputs: number;
   num_neurons: number;
   num_synapses: number;
   vision_distance: number;
-  age_of_maturity: number;
+  recurrent_inputs: boolean;
   body_mass: number;
   max_organism_age: number;
   hebb_eta_gain: number;
-  juvenile_eta_scale: number;
   eligibility_retention: number;
-  max_weight_delta_per_tick: number;
-  synapse_prune_threshold: number;
-  mutation_rate_age_of_maturity: number;
-  mutation_rate_body_mass: number;
-  mutation_rate_max_organism_age: number;
-  mutation_rate_vision_distance: number;
+};
+
+export type EvolutionConfig = {
+  global_mutation_rate_modifier: number;
+  mutation_rate_weight: number;
+  mutation_rate_neuron: number;
+  mutation_rate_body: number;
+  mutation_rate_recurrent_inputs: number;
   mutation_rate_hebb_eta_gain: number;
-  mutation_rate_juvenile_eta_scale: number;
-  mutation_rate_inter_bias: number;
-  mutation_rate_inter_update_rate: number;
   mutation_rate_eligibility_retention: number;
-  mutation_rate_synapse_prune_threshold: number;
-  mutation_rate_synapse_weight_perturbation: number;
   mutation_rate_add_synapse: number;
   mutation_rate_remove_synapse: number;
-  mutation_rate_remove_neuron: number;
   mutation_rate_add_neuron_split_edge: number;
-  mutation_rate_max_weight_delta_per_tick: number;
+  mutation_rate_remove_neuron: number;
+};
+
+export type LearningConfig = {
+  age_of_maturity: number;
+  juvenile_eta_scale: number;
+  max_weight_delta_per_tick: number;
+  synapse_prune_threshold: number;
 };
 
 export type WorldConfig = {
+  world_width: number;
   vision_fov_deg: number;
   interaction_fov_deg: number;
-  world_width: number;
   num_organisms: number;
   food_energy: number;
   passive_metabolism_cost_per_unit: number;
   body_mass_metabolic_cost_coeff: number;
-  move_action_energy_cost: number;
-  action_temperature: number;
+  motor_energy_cost: number;
   intent_parallel_threads: number;
   food_regrowth_interval: number;
   food_regrowth_jitter: number;
   food_fertility_threshold: number;
   food_fertility_jitter_strength: number;
-  terrain_noise_scale: number;
-  terrain_threshold: number;
-  spike_density: number;
-  global_mutation_rate_modifier: number;
-  meta_mutation_enabled: boolean;
+  evolution: EvolutionConfig;
+  learning: LearningConfig;
   runtime_plasticity_enabled: boolean;
   force_random_actions: boolean;
   consume_on_kill: boolean;
@@ -155,10 +123,14 @@ export type SynapseGene = {
   weight: number;
 };
 
+export type HiddenGene = {
+  bias: number;
+  log_time_constant: number;
+};
+
 export type BrainTopology = {
-  inter_biases: number[];
-  inter_log_time_constants: number[];
-  action_biases: number[];
+  inter: HiddenGene[];
+  action_biases: [number, number, number, number, number];
   edges: SynapseGene[];
 };
 
@@ -166,7 +138,6 @@ export type OrganismGenome = {
   topology: TopologyGenes;
   lifecycle: LifecycleGenes;
   plasticity: PlasticityGenes;
-  mutation_rates: MutationRateGenes;
   brain: BrainTopology;
 };
 
@@ -184,8 +155,8 @@ export type SensoryReceptor =
   | { receptor_type: 'Health' }
   | { receptor_type: 'EnergyDelta' }
   | { receptor_type: 'ReproductionReady' }
-  | { receptor_type: 'LastActionForward' }
-  | { receptor_type: 'LastActionEat' };
+  | { receptor_type: 'LastThrust' }
+  | { receptor_type: 'LastMouth' };
 
 export type SensoryNeuronState = {
   neuron: NeuronState;
@@ -203,7 +174,7 @@ export type InterNeuronState = {
 
 export type ActionNeuronState = {
   neuron_id: NeuronId;
-  logit: number;
+  activation: number;
   action_type: ActionType;
 };
 
@@ -238,7 +209,7 @@ export type ApiOrganismState = {
   plant_consumptions_count: number;
   prey_consumptions_count: number;
   reproductions_count: number;
-  last_action_taken: ActionType;
+  last_motors: MotorCommand;
   base_metabolic_cost: number;
   instrumentation: OrganismInstrumentationState;
   brain: BrainState;
@@ -293,13 +264,6 @@ export type MetricsSnapshot = ApiMetricsSnapshot & {
   species_counts: Record<string, number>;
 };
 
-export type TerrainBody = {
-  position: Position;
-  terrain_type: TerrainType;
-  radius: number;
-  visual: VisualProperties;
-};
-
 export type ApiWorldSnapshot = {
   turn: number;
   rng_seed: number;
@@ -312,7 +276,6 @@ export type ApiWorldSnapshot = {
   interaction_reach: number;
   organisms: WorldOrganismState[];
   foods: FoodState[];
-  terrain: TerrainBody[];
   metrics: ApiMetricsSnapshot;
 };
 
@@ -405,7 +368,6 @@ export type ApiOrganismDetail = {
   turn: number;
   organism: ApiOrganismState;
   reproduction_ready: boolean;
-  active_action_neuron_id: NeuronId | null;
 };
 
 export type OrganismDetail = Omit<ApiOrganismDetail, 'organism' | 'reproduction_ready'> & {
@@ -544,8 +506,6 @@ export type LineageView = {
 };
 
 export type GenomeGeneStat = { group: string; stats: StatsSummary | null };
-type MutationActivity = 'hot' | 'cold';
-export type GenomeMutationRate = { mean: number; state: MutationActivity };
 
 type GenomeDrift = {
   baseline_turn: number | null;
@@ -555,7 +515,6 @@ type GenomeDrift = {
 export type GenomeView = Partial<GenomeDrift> & {
   population: number;
   genes: Record<string, GenomeGeneStat>;
-  mutation_rates: Record<string, GenomeMutationRate>;
 };
 
 export const SERIES_COLUMNS = [

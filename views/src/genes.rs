@@ -1,7 +1,6 @@
 use crate::output::{opt, write_json, Stats};
 use crate::ReadCtx;
 use anyhow::{anyhow, Result};
-use brain::genome::{MutationRateGene, MUTATION_RATE_GENES};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -10,19 +9,16 @@ use types::OrganismState;
 type Extractor = fn(&OrganismState) -> f64;
 const GENES: &[(&str, &str, Extractor)] = &[
     ("num_neurons", "topology", |o| {
-        o.genome.topology.num_neurons as f64
+        o.genome.brain.inter.len() as f64
     }),
     ("num_synapses", "topology", |o| {
-        o.genome.topology.num_synapses as f64
+        o.genome.brain.edges.len() as f64
     }),
     ("vision_distance", "topology", |o| {
         o.genome.topology.vision_distance as f64
     }),
     ("recurrent_inputs", "topology", |o| {
         f64::from(o.genome.topology.recurrent_inputs)
-    }),
-    ("age_of_maturity", "lifecycle", |o| {
-        o.genome.lifecycle.age_of_maturity as f64
     }),
     ("body_mass", "lifecycle", |o| {
         o.genome.lifecycle.body_mass as f64
@@ -33,39 +29,18 @@ const GENES: &[(&str, &str, Extractor)] = &[
     ("hebb_eta_gain", "plasticity", |o| {
         o.genome.plasticity.hebb_eta_gain as f64
     }),
-    ("juvenile_eta_scale", "plasticity", |o| {
-        o.genome.plasticity.juvenile_eta_scale as f64
-    }),
     ("eligibility_retention", "plasticity", |o| {
         o.genome.plasticity.eligibility_retention as f64
-    }),
-    ("max_weight_delta_per_tick", "plasticity", |o| {
-        o.genome.plasticity.max_weight_delta_per_tick as f64
-    }),
-    ("synapse_prune_threshold", "plasticity", |o| {
-        o.genome.plasticity.synapse_prune_threshold as f64
     }),
 ];
 
 pub(super) struct PopulationGenes<'a> {
     organisms: &'a [OrganismState],
-    rates: [(&'static MutationRateGene, GenomeMutationRate); MUTATION_RATE_GENES.len()],
 }
 
 impl<'a> PopulationGenes<'a> {
     pub(super) fn new(organisms: &'a [OrganismState]) -> Self {
-        let rates = std::array::from_fn(|i| {
-            let rate = &MUTATION_RATE_GENES[i];
-            if organisms.is_empty() {
-                return (rate, GenomeMutationRate::new(0.0));
-            }
-            let sum = organisms
-                .iter()
-                .map(|o| f64::from((rate.read)(&o.genome)))
-                .sum::<f64>();
-            (rate, GenomeMutationRate::new(sum / organisms.len() as f64))
-        });
-        Self { organisms, rates }
+        Self { organisms }
     }
 
     pub(super) fn means(&self) -> BTreeMap<String, f64> {
@@ -81,11 +56,6 @@ impl<'a> PopulationGenes<'a> {
                     orgs.iter().map(extract).sum::<f64>() / orgs.len() as f64,
                 )
             })
-            .chain(
-                self.rates
-                    .iter()
-                    .map(|(rate, value)| (rate.seed_field.to_owned(), value.mean)),
-            )
             .collect()
     }
 }
@@ -94,19 +64,13 @@ fn gene_stats(orgs: &[OrganismState], name: &str) -> Result<(&'static str, Optio
     if let Some(&(key, _, extract)) = GENES.iter().find(|(g, _, _)| *g == name) {
         return Ok((key, Stats::of(orgs.iter().map(extract))));
     }
-    let rate = MUTATION_RATE_GENES
-        .iter()
-        .find(|r| r.name == name || r.seed_field == name)
-        .ok_or_else(|| anyhow!("unknown gene `{name}`"))?;
-    let stats = Stats::of(orgs.iter().map(|o| f64::from((rate.read)(&o.genome))));
-    Ok((rate.seed_field, stats))
+    Err(anyhow!("unknown gene `{name}`"))
 }
 
 #[derive(Serialize)]
 struct GenomeView {
     population: usize,
     genes: BTreeMap<&'static str, GenomeGeneStat>,
-    mutation_rates: BTreeMap<&'static str, GenomeMutationRate>,
     #[serde(flatten)]
     changes: Option<GenomeDrift>,
 }
@@ -121,30 +85,6 @@ struct GenomeDrift {
 struct GenomeGeneStat {
     group: &'static str,
     stats: Option<Stats>,
-}
-
-#[derive(Serialize)]
-struct GenomeMutationRate {
-    mean: f64,
-    state: MutationActivity,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
-enum MutationActivity {
-    Hot,
-    Cold,
-}
-
-impl GenomeMutationRate {
-    fn new(mean: f64) -> Self {
-        let state = if mean > 1e-6 * 10.0 {
-            MutationActivity::Hot
-        } else {
-            MutationActivity::Cold
-        };
-        Self { mean, state }
-    }
 }
 
 #[derive(Serialize)]
@@ -225,17 +165,11 @@ pub fn genome(
         )
     });
     if fmt.is_json() {
-        let mutation_rates = population
-            .rates
-            .into_iter()
-            .map(|(rate, summary)| (rate.name, summary))
-            .collect();
         return write_json(
             out,
             GenomeView {
                 population: orgs.len(),
                 genes: genes.collect(),
-                mutation_rates,
                 changes,
             },
         );
@@ -253,27 +187,6 @@ pub fn genome(
             None => writeln!(out, "    {name:<26} (none)")?,
         }
     }
-    writeln!(out, "  [mutation_rates] (hot = mean above floor)")?;
-    let mut rates = population.rates;
-    rates.sort_by_key(|(rate, _)| rate.name != "recurrent_inputs");
-    let mut hot = Vec::new();
-    let mut cold = Vec::new();
-    for (rate, GenomeMutationRate { mean, state }) in rates {
-        match state {
-            MutationActivity::Hot => hot.push((rate.name, mean)),
-            MutationActivity::Cold => cold.push(rate.name),
-        }
-    }
-    hot.sort_by(|a, b| b.1.total_cmp(&a.1));
-    write!(out, "    hot:")?;
-    if hot.is_empty() {
-        write!(out, " (none)")?;
-    }
-    for (n, m) in &hot {
-        write!(out, " {n}={m:.5}")?;
-    }
-    writeln!(out)?;
-    writeln!(out, "    cold ({}): {}", cold.len(), cold.join(", "))?;
     if let Some(changes) = changes {
         if let Some(start) = changes.baseline_turn.filter(|_| !changes.drift.is_empty()) {
             writeln!(out, "  [change in mean since turn {start}]")?;

@@ -2,7 +2,7 @@ use super::*;
 
 struct CommitPhaseContext<'a> {
     sim: &'a mut Simulation,
-    intents: &'a [OrganismIntent],
+    decisions: &'a [Decision],
     resolutions: &'a [MoveResolution],
     removed_food: Vec<bool>,
     dead_organisms: Vec<bool>,
@@ -12,17 +12,17 @@ struct CommitPhaseContext<'a> {
 impl Simulation {
     pub(super) fn commit_phase(
         &mut self,
-        intents: &[OrganismIntent],
+        decisions: &[Decision],
         resolutions: &[MoveResolution],
     ) -> CommitResult {
-        CommitPhaseContext::new(self, intents, resolutions).run()
+        CommitPhaseContext::new(self, decisions, resolutions).run()
     }
 }
 
 impl<'a> CommitPhaseContext<'a> {
     fn new(
         sim: &'a mut Simulation,
-        intents: &'a [OrganismIntent],
+        decisions: &'a [Decision],
         resolutions: &'a [MoveResolution],
     ) -> Self {
         let org_count = sim.organisms.len();
@@ -35,7 +35,7 @@ impl<'a> CommitPhaseContext<'a> {
         dead_organisms.resize(org_count, false);
         Self {
             sim,
-            intents,
+            decisions,
             resolutions,
             removed_food,
             dead_organisms,
@@ -46,26 +46,22 @@ impl<'a> CommitPhaseContext<'a> {
     fn run(mut self) -> CommitResult {
         self.apply_facing();
         self.apply_moves();
-        self.apply_spike_hazards();
         self.resolve_interactions();
         self.finalize();
         self.result
     }
 
     fn apply_facing(&mut self) {
-        for (idx, intent) in self.intents.iter().enumerate() {
-            debug_assert_eq!(intent.idx, idx);
+        for (idx, intent) in self.decisions.iter().enumerate() {
             let organism = &mut self.sim.organisms[idx];
-            if organism.facing != intent.facing_after_actions {
+            if organism.facing != intent.facing {
                 self.result.facing_updates.push(OrganismFacing {
                     id: organism.id,
-                    facing: intent.facing_after_actions,
+                    facing: intent.facing,
                 });
             }
-            organism.facing = intent.facing_after_actions;
-            if intent.action != ActionType::Idle {
-                self.result.actions_applied += 1;
-            }
+            organism.facing = intent.facing;
+            self.result.actions_applied += organism.last_motors.count();
         }
     }
 
@@ -75,40 +71,25 @@ impl<'a> CommitPhaseContext<'a> {
             body.position = m.to;
             self.sim.space.insert(body);
             self.sim.organisms[m.actor_idx].position = m.to;
-        }
-    }
-
-    fn apply_spike_hazards(&mut self) {
-        for idx in 0..self.intents.len() {
-            let o = &mut self.sim.organisms[idx];
-            let travel = self.sim.turn_scratch.accepted_motion[idx];
-            if !self.sim.space.crosses_spikes(o.position, -travel) {
-                #[cfg(feature = "instrumentation")]
-                if travel != Vec3::ZERO {
-                    self.sim.mark_action_succeeded(idx);
-                }
-                continue;
-            }
-            let damage = (o.max_health * SPIKE_DAMAGE_FRACTION).min(o.health);
-            o.health -= damage;
-            o.damage_taken_last_turn += damage;
-            if o.health <= 0.0 {
-                self.kill_organism(idx, true);
+            #[cfg(feature = "instrumentation")]
+            {
+                self.sim.action_records[m.actor_idx].moved = true;
             }
         }
     }
 
     fn resolve_interactions(&mut self) {
-        for (idx, intent) in self.intents.iter().enumerate() {
-            if !matches!(intent.action, ActionType::Eat | ActionType::Attack)
-                || self.dead_organisms[idx]
-            {
+        for idx in 0..self.decisions.len() {
+            if self.dead_organisms[idx] {
                 continue;
             }
-            let target = self.sim.space.target_ahead(&self.sim.organisms[idx]);
-            match (intent.action, target) {
-                (ActionType::Eat, Some(Kind::Food(id))) => self.consume_food(idx, id),
-                (ActionType::Attack, Some(Kind::Organism(id))) => {
+            let organism = &self.sim.organisms[idx];
+            let Some(mouth) = organism.last_motors.mouth else {
+                continue;
+            };
+            match (mouth, self.sim.space.target_ahead(organism)) {
+                (MouthAction::Eat, Some(Kind::Food(id))) => self.consume_food(idx, id),
+                (MouthAction::Attack, Some(Kind::Organism(id))) => {
                     self.resolve_attack_damage(idx, id)
                 }
                 _ => {}
@@ -153,14 +134,13 @@ impl<'a> CommitPhaseContext<'a> {
             );
             self.sim
                 .record_consumption_counts(predator_idx, kind, total, plant, prey);
-            self.sim.mark_action_succeeded(predator_idx);
         }
         self.result.consumptions += 1;
     }
 
     fn resolve_attack_damage(&mut self, predator_idx: usize, prey_id: OrganismId) {
         let prey_idx = organism_index_by_id(&self.sim.organisms, prey_id).expect("indexed prey");
-        if prey_idx >= self.intents.len() {
+        if prey_idx >= self.decisions.len() {
             return;
         }
         let predator = &self.sim.organisms[predator_idx];
@@ -179,7 +159,9 @@ impl<'a> CommitPhaseContext<'a> {
         let killed = prey.health <= 0.0;
         let retained = prey.energy.max(0.0) * CORPSE_ENERGY_RETENTION;
         #[cfg(feature = "instrumentation")]
-        self.sim.mark_action_succeeded(predator_idx);
+        {
+            self.sim.action_records[predator_idx].mouth_succeeded = true;
+        }
         if killed {
             self.result.predations += 1;
             let direct = self.sim.config.consume_on_kill;

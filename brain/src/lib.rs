@@ -3,9 +3,7 @@ mod expression;
 pub mod genome;
 mod plasticity;
 mod topology;
-pub use plasticity::{
-    apply_runtime_weight_updates, compute_pending_coactivations, learning_rate_at_age,
-};
+pub use plasticity::{apply_runtime_weight_updates, compute_pending_coactivations};
 #[cfg(feature = "profiling")]
 pub use types::profiling;
 
@@ -25,11 +23,8 @@ pub use crate::topology::{
     valid_brain_layout, ACTION_COUNT, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE,
     SENSORY_COUNT,
 };
-pub use evaluation::{action_weights, evaluate_brain, sample_action_from_logits};
+pub use evaluation::{evaluate_brain, set_motor_activations};
 pub use expression::{express_genome, make_action_neuron, make_sensory_neuron};
-
-const MIN_ACTION_TEMPERATURE: f32 = 1.0e-6;
-pub(crate) const EXPLICIT_IDLE_LOGIT_BIAS: f32 = -0.01;
 
 #[inline(always)]
 pub(crate) fn fast_tanh(x: f32) -> f32 {
@@ -43,12 +38,6 @@ pub(crate) fn fast_tanh(x: f32) -> f32 {
     let num = x * (135135.0 + x2 * (17325.0 + x2 * (378.0 + x2)));
     let den = 135135.0 + x2 * (62370.0 + x2 * (3150.0 + x2 * 28.0));
     num / den
-}
-
-#[derive(Debug, Default)]
-pub struct BrainEvaluation {
-    pub action_logits: [f32; ACTION_COUNT],
-    pub synapse_ops: u64,
 }
 
 pub struct BrainScratch {

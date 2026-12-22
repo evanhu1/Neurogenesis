@@ -1,14 +1,14 @@
 use types::{
-    organism_visual, FoodId, FoodState, OrganismId, OrganismState, TerrainBody, TerrainType, Vec3,
-    VisualProperties, FOOD_RADIUS, INTERACTION_REACH, ORGANISM_RADIUS,
+    organism_visual, FoodId, FoodState, OrganismId, OrganismState, Vec3, VisualProperties,
+    FOOD_RADIUS, INTERACTION_REACH, ORGANISM_RADIUS,
 };
+
+pub(crate) const MAX_BODY_RADIUS: f32 = ORGANISM_RADIUS.max(FOOD_RADIUS);
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum Kind {
-    Mountain(usize),
     Organism(OrganismId),
     Food(FoodId),
-    Spikes(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,22 +36,6 @@ impl Body {
             radius: FOOD_RADIUS,
             visual: f.visual,
         }
-    }
-
-    pub fn terrain(index: usize, terrain: &TerrainBody) -> Self {
-        Self {
-            kind: match terrain.terrain_type {
-                TerrainType::Spikes => Kind::Spikes(index),
-                TerrainType::Mountain => Kind::Mountain(index),
-            },
-            position: terrain.position,
-            radius: terrain.radius,
-            visual: terrain.visual,
-        }
-    }
-
-    pub fn solid(self) -> bool {
-        !matches!(self.kind, Kind::Spikes(_))
     }
 }
 
@@ -118,7 +102,6 @@ pub(crate) struct Space {
     interaction_cos_sq: f32,
     side: i32,
     scale: f32,
-    pub max_radius: f32,
     buckets: Vec<Vec<Body>>,
     pub len: usize,
 }
@@ -140,7 +123,6 @@ impl Space {
                 .powi(2),
             side,
             scale: side as f32 / width as f32,
-            max_radius: ORGANISM_RADIUS,
             buckets: vec![Vec::new(); (side as usize).pow(3)],
             len: 0,
         }
@@ -160,7 +142,6 @@ impl Space {
         let slot = bucket.partition_point(|b| b.kind < body.kind);
         debug_assert!(bucket.get(slot).is_none_or(|b| b.kind != body.kind));
         bucket.insert(slot, body);
-        self.max_radius = self.max_radius.max(body.radius);
         self.len += 1;
     }
 
@@ -243,60 +224,28 @@ impl Space {
     }
 
     pub fn blocked(&self, position: Vec3, radius: f32) -> bool {
-        self.any_near(position, radius + self.max_radius, |body, _, d2| {
-            body.solid() && d2 < (radius + body.radius).powi(2)
+        self.any_near(position, radius + MAX_BODY_RADIUS, |body, _, d2| {
+            d2 < (radius + body.radius).powi(2)
         })
-    }
-
-    pub fn wall_at(&self, position: Vec3, radius: f32) -> bool {
-        self.any_near(position, radius + self.max_radius, |body, _, d2| {
-            matches!(body.kind, Kind::Mountain(_)) && d2 < (radius + body.radius).powi(2)
-        })
-    }
-
-    pub fn crosses_spikes(&self, position: Vec3, travel: Vec3) -> bool {
-        self.any_near(
-            position,
-            travel.length() + self.max_radius,
-            |body, offset, _| {
-                matches!(body.kind, Kind::Spikes(_))
-                    && swept_distance_squared(offset, travel, self.width)
-                        <= body.radius * body.radius
-            },
-        )
-    }
-
-    pub fn crosses_rock(&self, origin: Vec3, travel: Vec3, radius: f32) -> bool {
-        self.any_near(
-            origin,
-            travel.length() + radius + self.max_radius,
-            |body, offset, _| {
-                matches!(body.kind, Kind::Mountain(_))
-                    && swept_distance_squared(offset, travel, self.width)
-                        < (body.radius + radius).powi(2)
-            },
-        )
     }
 
     pub fn target_ahead(&self, organism: &OrganismState) -> Option<Kind> {
         let origin = organism.position;
         let forward = organism.facing.forward();
-        let mut best: Option<(f32, Kind, Vec3)> = None;
+        let mut best: Option<(f32, Kind)> = None;
         self.any_near(origin, INTERACTION_REACH, |b, d, d2| {
-            if !b.solid() || b.kind == Kind::Organism(organism.id) {
+            if b.kind == Kind::Organism(organism.id) {
                 return false;
             }
             let along = forward.dot(d);
             if along > 0.0
                 && along * along >= self.interaction_cos_sq * d2
-                && best.is_none_or(|(dist, kind, _)| (d2, b.kind) < (dist, kind))
+                && best.is_none_or(|hit| (d2, b.kind) < hit)
             {
-                best = Some((d2, b.kind, d));
+                best = Some((d2, b.kind));
             }
             false
         });
-        let (_, kind, travel) = best?;
-        let blocked = self.crosses_rock(origin, travel, 0.0);
-        (!blocked).then_some(kind)
+        best.map(|(_, kind)| kind)
     }
 }

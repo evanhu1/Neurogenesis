@@ -61,12 +61,26 @@ $CLI scorecard --in "$DIR/run.bin"
   of the radial visual field and the shared Eat and Attack cone. Vision must
   exceed the central 60° and can extend to 180°. The interaction cone must be
   positive and fit within vision. The default interaction width is 90°.
-- New seed genomes have `recurrent_inputs=false` and a starting 1% probability
-  of toggling this gene at each birth. `--set seed.recurrent_inputs=true`
-  enables both previous-action inputs and hidden recurrence in new seed
-  genomes. `--set seed.mutation_rate_recurrent_inputs=0` fixes the switch
-  across generations. Effective mutation probabilities are capped at 0.5
-  after the global multiplier. A supplied genome carries its own genes.
+- `--set seed.recurrent_inputs=true` enables previous-action inputs and hidden
+  recurrence in generated founders. The default is off. The shared setting
+  `--set mutation_rate_recurrent_inputs=0` locks the inherited switch in each
+  lineage. Its default flip probability is 1% per birth.
+- `--set global_mutation_rate_modifier=0` copies the parent's complete genome
+  at every birth. The child starts with fresh neural state. By default the
+  multiplier is 1 and each scaled mutation probability is capped at 0.5.
+  All mutation settings live in `[evolution]` in `config/world.toml`.
+- `--set mutation_rate_weight=0` disables edits of existing weights at birth.
+  One weight event changes one link when a link exists. Link addition,
+  removal and neuron insertion have separate draws. A split with feedback
+  off requires a direct enabled sensor-to-action link. An ineligible draw
+  skips the split. `mutation_rate_neuron` covers separate draws for hidden
+  biases, action biases and time constants. `mutation_rate_body` covers
+  separate draws for mass, lifespan, sight range and color.
+- `--set seed.hebb_eta_gain=0.02 --set seed.eligibility_retention=0.95` sets
+  the two heritable learning traits on generated founders. `age_of_maturity`,
+  `juvenile_eta_scale`, `max_weight_delta_per_tick` and `synapse_prune_threshold`
+  are shared `[learning]` settings. An explicit founder supplies its own genes
+  and follows the world's mutation and learning rules.
 - `--scale WIDTH,POPULATION` overrides the cube side length and initial
   population target, and marks the run as scaled. For example, `--scale 20,250`
   keeps the default founder density. Placement requires space, so a crowded
@@ -83,10 +97,17 @@ $CLI scorecard --in "$DIR/run.bin"
 | `watch T --every E --in WORLD` | Advance to T and emit newline-delimited progress every E turns |
 | `bench [N] --in WORLD` | Time N turns and discard the advanced state |
 
-World state is CBOR. The file includes RNG state, coordinates, orientations,
-genomes, runtime brains, terrain, food and scheduled plant regrowth.
-The engine reconstructs its spatial search index on load. Use a new world for
-this version. Previous 2D and neural-controller snapshots are incompatible.
+World state is CBOR. The file includes plant RNG state, coordinates,
+orientations, genomes, runtime brains, food and scheduled regrowth.
+The engine reconstructs its spatial search index on load. Each birth gets a
+mutation stream keyed by world seed, parent ID and number of prior births by
+that parent. Extra mutation draws cannot shift plant randomness or the next
+birth's stream. Behavior changes can still change what gets eaten.
+
+Start a fresh world for this version. Previous 3D worlds and founder
+snapshots with inherited mutation probabilities require the earlier build.
+Founder files must contain five motor biases, one bias and log time
+constant per hidden neuron, and sorted unique links with valid endpoints.
 
 Mutating commands write to `--in` unless `--out PATH` specifies a fork. To
 make a manual checkpoint copy both `name.bin` and `name.metrics` to the new
@@ -125,7 +146,7 @@ Reads use `--in WORLD` and leave files untouched.
 | `genome [--gene G] [--drift]` | Inherited trait distributions and optional change in mean since recording began |
 | `inspect ID` | Position, orientation, state, brain size and lifetime counters |
 | `brain ID --view summary` | Brain summary, also available as `synapses`, `activations` and `dot` |
-| `decide ID` | Last decision, sensory activations and action probabilities when available |
+| `decide ID` | Last sensory inputs, motor outputs, issued commands and outcomes |
 | `top FIELD [N]`, `hist FIELD` | Rankings or a histogram |
 | `find EXPR [--fields LIST] [--limit N]` | Living organisms matching numeric comparisons |
 
@@ -146,11 +167,27 @@ reproduction_ready recurrent_inputs hebb_eta hue`. `species` is the founder's
 ID. An individual's `reproductions` counts offspring born. Its lifetime `prey`
 count includes scavenged meals. Both binary fields accept 0 or 1.
 
-`inspect` and `find` report readiness at the saved position and energy. The
-`ReproductionReady` sensor in `decide` reflects the last sensing phase, after
-passive metabolism. `reproduction_available` reflects the last action mask,
-including any space reserved by earlier births. A masked Reproduce has zero
-probability, including under random actions. A newborn first acts next turn.
+`genome --gene num_neurons` counts hidden neurons and `genome --gene num_synapses`
+counts inherited links, including dormant ones. The six other names are
+`vision_distance`, `recurrent_inputs`, `body_mass`, `max_organism_age`,
+`hebb_eta_gain` and `eligibility_retention`. `--drift` uses the actual
+initial population at the start of recording. The `synapses` field in `find`
+and `inspect` counts expressed links after masking and pruning. `inspect` and
+`brain` also report `inherited_synapses`. The brain summary separates the
+shared learning schedule from the organism's learning traits.
+
+`inspect` and `find` report readiness at the saved position and energy.
+`ReproductionReady` records availability at sensing. In `decide`,
+`reproduction_available` includes motion and mouth costs and earlier site
+claims. `motor_outputs` shows the five bounded drives. `motors` records the
+commands issued. Mouth and reproduction use separate draws. Positive mouth
+drive means Eat and negative means Attack. `moved` and `mouth_succeeded` track
+outcomes independently. The newborn first acts next turn.
+
+Set `--set motor_energy_cost=0.4` to charge 0.4 per full stride, full turn,
+mouth attempt or split. Steering effort is the length of the yaw and pitch
+vector, capped at one. `--set force_random_actions=true` drives the motors
+with independent random inputs and bypasses learning.
 
 ```sh
 $CLI find 'reproduction_ready == 1' --fields id,energy,body_mass,recurrent_inputs --in "$DIR/run.bin"
@@ -184,7 +221,7 @@ contributes only its actual observations. A rate with no denominator is null.
   actions, founders and living organisms. A kill with `consume_on_kill=false`
   contributes to kills alone unless the remains are later scavenged.
 - `attack_opportunity_rate` measures the fraction of decisions with a
-  targetable organism in reach at sensing that selected Attack. Movement and
+  targetable organism in reach at sensing that attempted an attack. Movement and
   other actions can change the target before the attack resolves.
 - `offspring_survival_rate` is the fraction of offspring alive at age 100.
   Each observed birth enters the denominator exactly 100 turns later, even

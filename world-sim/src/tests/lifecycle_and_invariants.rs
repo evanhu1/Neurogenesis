@@ -15,7 +15,7 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
                 0,
                 Vec3::new(1.0, 1.0, 0.0),
                 FORWARD,
-                ActionType::Forward,
+                Some((ActionType::Thrust, 1.0)),
                 0.9,
                 100.0,
             ),
@@ -23,7 +23,7 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
                 1,
                 Vec3::new(5.0, 3.0, 0.0),
                 FORWARD,
-                ActionType::Attack,
+                Some((ActionType::Mouth, -1.0)),
                 0.9,
                 100.0,
             ),
@@ -32,7 +32,7 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
                     2,
                     Vec3::new(6.0, 3.0, 0.0),
                     FORWARD.opposite(),
-                    ActionType::Idle,
+                    None,
                     0.1,
                     100.0,
                 );
@@ -44,7 +44,7 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
                 3,
                 Vec3::new(1.0, 4.0, 0.0),
                 FORWARD,
-                ActionType::Eat,
+                Some((ActionType::Mouth, 1.0)),
                 0.9,
                 100.0,
             ),
@@ -52,15 +52,13 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
                 4,
                 Vec3::new(4.0, 5.0, 0.0),
                 FORWARD,
-                ActionType::Reproduce,
+                Some((ActionType::Reproduce, 1.0)),
                 0.9,
                 900.0,
             ),
         ],
     );
 
-    terrain(&mut sim, Vec3::new(3.0, 1.0, 0.0), TerrainType::Mountain);
-    terrain(&mut sim, Vec3::new(2.0, 1.0, 0.0), TerrainType::Spikes);
     plant(&mut sim, Vec3::new(2.0, 4.0, 0.0));
     sim.validate_state()
         .expect("mixed scenario should start from a valid state");

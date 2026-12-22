@@ -3,14 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OrganismId, Position, WorldOrganismState, WorldSnapshot } from '../types';
 import { findOrganism } from '../world';
 import {
-  Batch, disposeObject, outcrop, remains, sprout, organismBody, organismEyes, urchin,
+  Batch, disposeObject, remains, sprout, organismBody, organismEyes,
   visionCap,
 } from './worldCanvas';
 
 export const DEFAULT_VISIBILITY = Object.freeze({
   organisms: true,
   plants: true,
-  terrain: true,
   vision: true,
 });
 
@@ -56,8 +55,6 @@ export class WorldRenderer {
   private readonly eyes = new Batch(this.scene, organismEyes(), surface(65, 0x233742));
   private readonly sprouts = new Batch(this.scene, sprout(), surface(14, 0x194334));
   private readonly carrion = new Batch(this.scene, remains(), surface(8, 0x4b3311));
-  private readonly rocks = new Batch(this.scene, outcrop(), surface(6, 0x0c1726));
-  private readonly hazards = new Batch(this.scene, urchin(), surface(25, 0x3f1431));
   private readonly bounds = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
     new THREE.LineBasicMaterial({ color: 0x8ac5d1, transparent: true, opacity: 0.44, fog: false }),
@@ -291,22 +288,6 @@ export class WorldRenderer {
       if (focus && depth < distance - r && q.x*q.x + q.y*q.y < (r + 0.26) ** 2) return false;
       return true;
     };
-    this.rocks.begin(world.terrain.length);
-    this.hazards.begin(world.terrain.length);
-    if (this.visibility.terrain) {
-      for (const body of world.terrain) {
-        locate(this.position, body.position, this.origin, width);
-        if (!visible(body.radius)) continue;
-        this.direction.setFromAxisAngle(this.axis, body.position[1] * 2.97);
-        this.matrix.compose(this.position, this.direction, this.size.setScalar(body.radius));
-        const brightness = 0.72 + body.visual.r * 0.24 + body.visual.b;
-        this.color.setScalar(brightness);
-        (body.terrain_type === 'Mountain' ? this.rocks : this.hazards).add(this.matrix, this.color);
-      }
-    }
-    this.rocks.end();
-    this.hazards.end();
-
     this.sprouts.begin(world.foods.length);
     this.carrion.begin(world.foods.length);
     if (this.visibility.plants) {
@@ -438,7 +419,7 @@ export class WorldRenderer {
     this.controls.removeEventListener('change', this.invalidate);
     this.controls.removeEventListener('start', this.interruptZoom);
     this.controls.dispose();
-    for (const batch of [this.organismBodies, this.eyes, this.sprouts, this.carrion, this.rocks, this.hazards]) {
+    for (const batch of [this.organismBodies, this.eyes, this.sprouts, this.carrion]) {
       batch.dispose();
     }
     if (this.cap) disposeObject(this.cap);

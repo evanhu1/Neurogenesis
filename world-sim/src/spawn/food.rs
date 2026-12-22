@@ -1,4 +1,3 @@
-use super::world::Noise;
 use super::*;
 use config::food_ecology_policy;
 use rand::SeedableRng;
@@ -63,7 +62,7 @@ impl Simulation {
         let interval = i64::from(self.config.food_regrowth_interval);
         let jitter = i64::from(self.config.food_regrowth_jitter);
         let offset = if jitter > 0 {
-            self.rng.random_range(-jitter..=jitter)
+            self.plant_rng.random_range(-jitter..=jitter)
         } else {
             0
         };
@@ -85,8 +84,11 @@ impl Simulation {
     fn spawn_food(&mut self, position: Vec3, energy: f32, kind: FoodKind) -> FoodState {
         let mut visual = types::food_visual(kind);
         if kind == FoodKind::Plant {
-            visual =
-                crate::jitter_visual_rgb_uniform(visual, &mut self.rng, crate::PLANT_COLOR_JITTER);
+            const JITTER: f32 = 0.15;
+            for channel in [&mut visual.r, &mut visual.g, &mut visual.b] {
+                *channel =
+                    (*channel + self.plant_rng.random_range(-JITTER..=JITTER)).clamp(0.0, 1.0);
+            }
         }
         let food = FoodState {
             id: FoodId(self.next_food_id),
@@ -99,5 +101,55 @@ impl Simulation {
         self.space.insert(Body::food(&food));
         self.foods.push(food.clone());
         food
+    }
+}
+
+struct Noise {
+    seed: u64,
+    period: u32,
+    scale: f32,
+}
+
+impl Noise {
+    fn new(seed: u64, width: f32, frequency: f32) -> Self {
+        let period = (width * frequency).round().max(1.0) as u32;
+        Self {
+            seed,
+            period,
+            scale: period as f32 / width,
+        }
+    }
+
+    fn at(&self, position: Vec3) -> f32 {
+        let v = position * self.scale;
+        let base = v.floor();
+        let d = v - base;
+        let fade = d * d * d * (d * (d * 6.0 - Vec3::splat(15.0)) + Vec3::splat(10.0));
+        let corner = |x: u32, y: u32, z: u32| {
+            let i = (base.x as u32).wrapping_add(x) % self.period;
+            let j = (base.y as u32).wrapping_add(y) % self.period;
+            let k = (base.z as u32).wrapping_add(z) % self.period;
+            let mut h = self.seed
+                ^ u64::from(i).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                ^ u64::from(j).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+                ^ u64::from(k).wrapping_mul(0x94D0_49BB_1331_11EB);
+            h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let g = (h ^ (h >> 31)) & 15;
+            let p = d - Vec3::new(x as f32, y as f32, z as f32);
+            let a = if g < 8 { p.x } else { p.y };
+            let b = if g < 4 {
+                p.y
+            } else if g == 12 || g == 14 {
+                p.x
+            } else {
+                p.z
+            };
+            (if g & 1 == 0 { a } else { -a }) + (if g & 2 == 0 { b } else { -b })
+        };
+        let lerp = |a: f32, b: f32, t: f32| a + t * (b - a);
+        let line = |y, z| lerp(corner(0, y, z), corner(1, y, z), fade.x);
+        let plane = |z| lerp(line(0, z), line(1, z), fade.y);
+        (0.5 + 0.5 * lerp(plane(0), plane(1), fade.z)).clamp(0.0, 1.0)
     }
 }
