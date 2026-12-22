@@ -165,9 +165,12 @@ The Make targets use the checked-in dependency versions.
 | [sim-server](sim-server/) | HTTP snapshots, persisted worlds and live WebSocket updates |
 | [web-client](web-client/) | React controls, Three.js habitat and brain inspector |
 
+[ADR 005](docs/adr/005-governance.md) maps state, dependencies and pending
+decisions. Use Rust with Clippy and rustfmt, Node 22, npm and uv. After a
+clean install, `make verify` runs the same checks as CI. `make graph` emits
+the current workspace and browser dependency graph in DOT format.
+
 ```sh
-make check
-make test
-make lint
-cd web-client && npm run typecheck && npm run build
+make web-install
+make verify
 ```

@@ -1,19 +1,31 @@
-.PHONY: fmt lint lint-comments test check perf-test web-install web-build start
+PYTHON = uv run --no-project --python 3.12 --with tree-sitter-language-pack==0.9.0 --with tree-sitter==0.27.0 python -B
+
+.PHONY: fmt lint lint-comments lint-architecture graph test check verify perf-test web-install web-build start
 
 fmt:
 	cargo fmt --all
 
 lint-comments:
-	uv run --no-project --python 3.12 --with tree-sitter-language-pack==0.9.0 --with tree-sitter==0.27.0 python scripts/check-comments.py
+	$(PYTHON) scripts/check-comments.py
 
-lint: lint-comments
-	cargo clippy --locked --workspace --all-targets -- -D warnings
+lint-architecture:
+	$(PYTHON) scripts/check-architecture.py
+
+graph:
+	@$(PYTHON) scripts/check-architecture.py --graph
+
+lint: lint-comments lint-architecture
+	cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
 check:
 	cargo check --locked --workspace
+	cargo check --locked -p world-sim --no-default-features --all-targets
 
 test:
 	cargo test --locked --workspace
+
+verify: check lint test web-build
+	cargo fmt --all -- --check
 
 perf-test:
 	cargo bench --locked -p world-sim --bench turn_throughput -- --quick

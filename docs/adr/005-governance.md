@@ -69,7 +69,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | Batch | Evidence at baseline | Choice and verification | State |
 | --- | --- | --- | --- |
 | Source policy | Line, block, inline, Rust doc and config comments. Clap derives two help strings from docs. | Parse syntax, preserve help as data, lint staged and untracked sources. Compare help, build and tests. | [Done](006-source-policy.md) |
-| Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | In progress |
+| Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | Done |
 | Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Done |
 | Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Done |
 | Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Open |
@@ -146,6 +146,16 @@ Cargo rejects crate cycles. Browser edges include type imports.
   changing direct ranges. Vite 7.3.8 and PostCSS 8.5.35 resolved. A clean
   install, strict type check and production build passed. Both installed
   and lockfile audits reported zero advisories at review time.
+
+- **Enforcement** Generate the graph with `make graph` instead of tracking
+  another file to update. The initial check covered 8 crates and 29 browser
+  modules with 76 direct edges. Cargo metadata and syntax trees supply the
+  edges, including type imports and re-exports. Guard workspace inheritance,
+  allowed crate edges, renderer and contract direction, transport and storage
+  ownership, a single baseline, project ADRs and the npm lockfile. A temporary
+  cycle, raw API type, direct fetch, storage access, copied TOML and comment
+  all failed lint as intended. Local `make verify` and actionlint passed.
+  The GitHub workflow uses a read-only token and runs the same gate.
 
 ### Pending confirmation
 

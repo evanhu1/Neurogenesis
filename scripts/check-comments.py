@@ -1,19 +1,31 @@
-from functools import cache
-from pathlib import Path
 import re
-import subprocess
 import sys
 
-from tree_sitter_language_pack import get_parser
-
+from sources import nodes, parser, project_files
 
 LANGUAGES = {
-    ".rs": "rust", ".py": "python", ".toml": "toml", "Cargo.lock": "toml",
-    ".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx",
-    ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascript",
-    ".json": "json", ".jsonc": "json", ".css": "css", ".html": "html",
-    ".sh": "bash", ".bash": "bash", ".zsh": "bash", "Makefile": "make",
-    ".yaml": "yaml", ".yml": "yaml",
+    ".rs": "rust",
+    ".py": "python",
+    ".toml": "toml",
+    "Cargo.lock": "toml",
+    ".ts": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
+    ".tsx": "tsx",
+    ".js": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+    ".jsx": "javascript",
+    ".json": "json",
+    ".jsonc": "json",
+    ".css": "css",
+    ".html": "html",
+    ".sh": "bash",
+    ".bash": "bash",
+    ".zsh": "bash",
+    "Makefile": "make",
+    ".yaml": "yaml",
+    ".yml": "yaml",
 }
 
 
@@ -23,27 +35,14 @@ CARGO_HEADER = (
 )
 
 
-def source_files():
-    paths = subprocess.check_output(["git", "ls-files", "-coz", "--exclude-standard"])
-    for name in paths.decode().split("\0"):
-        path = Path(name)
-        if path.is_symlink() or not path.is_file():
-            continue
-        if path.suffix in LANGUAGES or path.name in LANGUAGES or path.suffix == ".md" or path.name == ".gitignore":
-            yield path
-
-
-@cache
-def parser(language):
-    return get_parser(language)
-
-
 def comment_ranges(source, language):
-    pending = [parser(language).parse(source).root_node]
-    while pending:
-        node = pending.pop()
+    for node in nodes(parser(language).parse(source).root_node):
         if node.type in {"comment", "line_comment", "block_comment"}:
-            if language in {"python", "bash"} and node.start_byte == 0 and node.text.startswith((b"#!/", b"#! /")):
+            if (
+                language in {"python", "bash"}
+                and node.start_byte == 0
+                and node.text.startswith((b"#!/", b"#! /"))
+            ):
                 continue
             yield node.start_byte, node.end_byte
         elif language == "make" and node.type == "shell_text":
@@ -53,14 +52,16 @@ def comment_ranges(source, language):
             embedded = "css" if node.parent.type == "style_element" else "javascript"
             for start, end in comment_ranges(node.text, embedded):
                 yield node.start_byte + start, node.start_byte + end
-        else:
-            pending.extend(reversed(node.named_children))
 
 
 def comments(path, source):
     language = LANGUAGES.get(path.name, LANGUAGES.get(path.suffix))
     if language:
-        header = len(CARGO_HEADER) if path.name == "Cargo.lock" and source.startswith(CARGO_HEADER) else 0
+        header = (
+            len(CARGO_HEADER)
+            if path.name == "Cargo.lock" and source.startswith(CARGO_HEADER)
+            else 0
+        )
         for start, end in comment_ranges(source, language):
             if start >= header:
                 yield start, end
@@ -74,7 +75,14 @@ def comments(path, source):
 
 def main():
     failed = False
-    for path in source_files():
+    for path in project_files():
+        if (
+            path.suffix not in LANGUAGES
+            and path.name not in LANGUAGES
+            and path.suffix != ".md"
+            and path.name != ".gitignore"
+        ):
+            continue
         source = path.read_bytes()
         for start, _ in comments(path, source):
             line = source.count(b"\n", 0, start) + 1
