@@ -183,7 +183,10 @@ impl<'a> CommitPhaseContext<'a> {
         });
         self.sim.space.remove(position, Kind::Organism(o.id));
         if leave_corpse {
-            if let Some(corpse) = self.sim.spawn_corpse(position, o.energy) {
+            if let Some(corpse) =
+                self.sim
+                    .spawn_corpse(position, o.energy, o.genome.lifecycle.body_color)
+            {
                 self.result.food_spawned.push(corpse);
             }
         }

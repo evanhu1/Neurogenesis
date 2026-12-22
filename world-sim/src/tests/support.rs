@@ -57,7 +57,7 @@ fn forced_brain_with_action(
     let sensory = vec![make_sensory_neuron(
         0,
         SensoryReceptor::Vision {
-            sector: types::VisionSector::Forward,
+            receptor: 0,
             channel: types::VisionChannel::Green,
         },
     )];
@@ -194,7 +194,7 @@ pub(super) fn plant(sim: &mut Simulation, position: Vec3) {
         position,
         energy: sim.config.food_energy,
         kind: types::FoodKind::Plant,
-        visual: types::food_visual(types::FoodKind::Plant),
+        color: types::PLANT_COLOR,
     };
     sim.space.insert(Body::food(&f));
     sim.foods.push(f);

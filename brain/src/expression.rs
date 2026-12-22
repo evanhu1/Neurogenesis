@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn express_genome(genome: &OrganismGenome) -> BrainState {
-    let sensory = SensoryReceptor::ordered()
+    let sensory = SensoryReceptor::ordered(genome.topology.visual_receptors.len())
         .enumerate()
         .map(|(idx, receptor)| make_sensory_neuron(idx as u32, receptor))
         .collect::<Vec<_>>();
@@ -72,7 +72,7 @@ fn wire_birth_synapses_from_genome(
             continue;
         }
 
-        if edge.pre_neuron_id.0 < SENSORY_COUNT {
+        if edge.pre_neuron_id.0 < INTER_ID_BASE {
             let Some(pre) = sensory.get_mut(edge.pre_neuron_id.0 as usize) else {
                 continue;
             };

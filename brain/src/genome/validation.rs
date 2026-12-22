@@ -5,7 +5,13 @@ pub fn valid_genome(genome: &OrganismGenome) -> bool {
     let color = genome.lifecycle.body_color;
     let plasticity = &genome.plasticity;
     let n = brain.inter.len();
+    let receptors = &genome.topology.visual_receptors;
+    let sensory = SensoryReceptor::count(receptors.len());
     brain.inter.len() <= MAX_INTER_NEURONS as usize
+        && receptors.len() <= types::MAX_VISUAL_RECEPTORS
+        && receptors
+            .iter()
+            .all(|r| r.axis.is_normalized() && (0.0..=types::MAX_RECEPTOR_FOCUS).contains(&r.focus))
         && (types::MIN_VISION_DISTANCE..=types::MAX_VISION_DISTANCE)
             .contains(&genome.topology.vision_distance)
         && (types::MIN_BODY_MASS..=types::MAX_BODY_MASS).contains(&genome.lifecycle.body_mass)
@@ -27,7 +33,7 @@ pub fn valid_genome(genome: &OrganismGenome) -> bool {
             .all(|pair| pair[0].key() < pair[1].key())
         && brain.edges.iter().all(|edge| {
             let (pre, post) = edge.key();
-            (pre.0 < SENSORY_COUNT || pre.inter_index(n).is_some())
+            (pre.0 < sensory || pre.inter_index(n).is_some())
                 && (post.inter_index(n).is_some() || post.action_index().is_some())
                 && (SYNAPSE_STRENGTH_MIN..=SYNAPSE_STRENGTH_MAX).contains(&edge.weight.abs())
         })

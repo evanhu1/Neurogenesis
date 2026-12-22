@@ -7,7 +7,7 @@ const NODE_RADIUS = 10;
 const FONT = '"Hanken Grotesk Variable", sans-serif';
 const HULL = '#1c1b1e', FOAM = '#f1efec', MIST = '#aea9ae', LAMP = '#f5e0a6';
 const EXCITE = '#d5d1ce', INHIBIT = '#d9743f';
-const CHANNELS = { Red: '#e8685f', Green: '#4fae6c', Blue: '#5b8cf0', Shape: FOAM };
+const CHANNELS = { Red: '#e8685f', Green: '#4fae6c', Blue: '#5b8cf0' };
 
 const receptorLabels: Partial<Record<SensoryNeuronState['receptor_type'], string>> = {
   ContactAhead: 'Contact ahead',
@@ -48,7 +48,7 @@ export function computeBrainLayout(
   const y = (index: number, count: number) => count === 1 ? height / 2 : height * index / (count - 1);
   brain.sensory.forEach((s, i) => {
     const label = s.receptor_type === 'Vision'
-      ? `${words(s.sector)}, ${s.channel.toLowerCase()}`
+      ? `Receptor ${s.receptor + 1}, ${s.channel.toLowerCase()}`
       : receptorLabels[s.receptor_type] ?? s.receptor_type;
     positions.set(s.neuron.neuron_id, {
       id: s.neuron.neuron_id, type: 'sensory', label, color: s.receptor_type === 'Vision' ? CHANNELS[s.channel] : MIST, value: s.neuron.activation, synapses: s.synapses,

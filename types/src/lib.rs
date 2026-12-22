@@ -26,8 +26,8 @@ id_newtype!(FoodId, u64);
 pub const INTER_NEURON_ID_BASE: u32 = 1000;
 pub const ACTION_NEURON_ID_BASE: u32 = 2000;
 pub const MAX_INTER_NEURONS: u32 = ACTION_NEURON_ID_BASE - INTER_NEURON_ID_BASE;
-pub const ORGANISM_VISUAL_OPACITY: f32 = 0.8;
-pub const FOOD_VISUAL_OPACITY: f32 = 0.8;
+pub const MAX_VISUAL_RECEPTORS: usize = 32;
+pub const MAX_RECEPTOR_FOCUS: f32 = 32.0;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub enum FoodKind {
@@ -98,7 +98,7 @@ pub struct ActionRecord {
     pub reproduction_available: bool,
     pub prey_in_reach: bool,
     pub meal: Option<FoodKind>,
-    pub food_visible: [bool; VisionSector::COUNT],
+    pub food_in_range: bool,
     pub age_turns: u64,
     pub utilization: f32,
     pub consumptions_count: u64,
@@ -136,27 +136,6 @@ impl RgbColor {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
-pub struct VisualProperties {
-    pub r: f32,
-    pub g: f32,
-    pub b: f32,
-    pub opacity: f32,
-    pub shape: f32,
-}
-
-impl VisualProperties {
-    pub fn clamped(self) -> Self {
-        Self {
-            r: self.r.clamp(0.0, 1.0),
-            g: self.g.clamp(0.0, 1.0),
-            b: self.b.clamp(0.0, 1.0),
-            opacity: self.opacity.clamp(0.0, 1.0),
-            shape: self.shape.clamp(0.0, 1.0),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "entity_type", content = "id")]
 pub enum EntityId {
@@ -180,7 +159,6 @@ pub enum VisionChannel {
     Red,
     Green,
     Blue,
-    Shape,
 }
 
 impl VisionChannel {
@@ -191,7 +169,7 @@ impl VisionChannel {
 #[serde(tag = "receptor_type")]
 pub enum SensoryReceptor {
     Vision {
-        sector: VisionSector,
+        receptor: u32,
         channel: VisionChannel,
     },
     ContactAhead,
@@ -208,7 +186,6 @@ impl SensoryReceptor {
         matches!(self, Self::LastThrust | Self::LastMouth)
     }
 
-    pub const VISION_CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
     const SCALARS: &'static [Self] = &[
         Self::ContactAhead,
         Self::Energy,
@@ -218,66 +195,40 @@ impl SensoryReceptor {
         Self::LastMouth,
         Self::ReproductionReady,
     ];
-    pub const SCALAR_NEURON_COUNT: u32 = Self::SCALARS.len() as u32;
-    pub const VISION_NEURON_COUNT: u32 = (VisionSector::COUNT as u32) * Self::VISION_CHANNEL_COUNT;
-    pub const TOTAL_NEURON_COUNT: u32 = Self::VISION_NEURON_COUNT + Self::SCALAR_NEURON_COUNT;
+    pub const SCALAR_COUNT: u32 = Self::SCALARS.len() as u32;
+    pub const CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
 
-    pub fn ordered() -> impl Iterator<Item = Self> {
-        VisionSector::ALL
-            .iter()
-            .copied()
-            .flat_map(|sector| {
-                VisionChannel::ALL
-                    .iter()
-                    .copied()
-                    .map(move |channel| Self::Vision { sector, channel })
-            })
-            .chain(Self::SCALARS.iter().copied())
+    pub const fn count(receptors: usize) -> u32 {
+        Self::SCALAR_COUNT + receptors as u32 * Self::CHANNEL_COUNT
     }
 
-    pub fn current_index(self) -> Option<usize> {
-        Self::ordered().position(|candidate| candidate == self)
-    }
-
-    pub fn neuron_id(self) -> Option<NeuronId> {
-        self.current_index().map(|idx| NeuronId(idx as u32))
+    pub fn ordered(receptors: usize) -> impl Iterator<Item = Self> {
+        (0..Self::count(receptors)).map(Self::from_index)
     }
 
     pub fn from_neuron_id(id: NeuronId) -> Option<Self> {
-        Self::ordered().nth(id.0 as usize)
+        (id.0 < Self::count(MAX_VISUAL_RECEPTORS)).then(|| Self::from_index(id.0))
+    }
+
+    fn from_index(index: u32) -> Self {
+        match index.checked_sub(Self::SCALAR_COUNT) {
+            None => Self::SCALARS[index as usize],
+            Some(input) => Self::Vision {
+                receptor: input / Self::CHANNEL_COUNT,
+                channel: VisionChannel::ALL[(input % Self::CHANNEL_COUNT) as usize],
+            },
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SensoryReceptor, VisionChannel, VisionSector};
+    use super::{NeuronId, SensoryReceptor, VisionChannel};
 
     #[test]
-    fn sensory_receptors_include_forward_rgb_plus_scalar_sensors() {
-        let receptors = SensoryReceptor::ordered().collect::<Vec<_>>();
-        assert_eq!(receptors.len(), 43);
-        let mut expected = Vec::new();
-        for sector in [
-            VisionSector::Forward,
-            VisionSector::Right,
-            VisionSector::UpRight,
-            VisionSector::Up,
-            VisionSector::UpLeft,
-            VisionSector::Left,
-            VisionSector::DownLeft,
-            VisionSector::Down,
-            VisionSector::DownRight,
-        ] {
-            for channel in [
-                VisionChannel::Red,
-                VisionChannel::Green,
-                VisionChannel::Blue,
-                VisionChannel::Shape,
-            ] {
-                expected.push(SensoryReceptor::Vision { sector, channel });
-            }
-        }
-        expected.extend([
+    fn sensory_receptors_include_scalars_plus_rgb_per_visual_receptor() {
+        let receptors = SensoryReceptor::ordered(2).collect::<Vec<_>>();
+        let mut expected = vec![
             SensoryReceptor::ContactAhead,
             SensoryReceptor::Energy,
             SensoryReceptor::Health,
@@ -285,8 +236,23 @@ mod tests {
             SensoryReceptor::LastThrust,
             SensoryReceptor::LastMouth,
             SensoryReceptor::ReproductionReady,
-        ]);
+        ];
+        for receptor in 0..2 {
+            for channel in [
+                VisionChannel::Red,
+                VisionChannel::Green,
+                VisionChannel::Blue,
+            ] {
+                expected.push(SensoryReceptor::Vision { receptor, channel });
+            }
+        }
         assert_eq!(receptors, expected);
+        for (id, receptor) in receptors.into_iter().enumerate() {
+            assert_eq!(
+                SensoryReceptor::from_neuron_id(NeuronId(id as u32)),
+                Some(receptor)
+            );
+        }
     }
 }
 
@@ -312,6 +278,7 @@ impl NeuronId {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TopologyGenes {
+    pub visual_receptors: Vec<VisualReceptor>,
     pub vision_distance: u32,
     pub recurrent_inputs: bool,
 }
@@ -361,6 +328,7 @@ impl OrganismGenome {
     pub fn test_fixture() -> Self {
         Self {
             topology: TopologyGenes {
+                visual_receptors: vec![VisualReceptor::default()],
                 vision_distance: 2,
                 recurrent_inputs: false,
             },
@@ -567,7 +535,7 @@ pub struct FoodState {
     pub energy: f32,
     #[serde(default)]
     pub kind: FoodKind,
-    pub visual: VisualProperties,
+    pub color: RgbColor,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -625,35 +593,8 @@ pub struct TickDelta {
     pub metrics: MetricsSnapshot,
 }
 
-pub const ORGANISM_SHAPE: f32 = 0.2;
-pub const PLANT_SHAPE: f32 = 0.4;
-pub const CORPSE_SHAPE: f32 = 0.6;
-pub fn organism_visual(color: RgbColor) -> VisualProperties {
-    VisualProperties {
-        r: color.r,
-        g: color.g,
-        b: color.b,
-        opacity: ORGANISM_VISUAL_OPACITY,
-        shape: ORGANISM_SHAPE,
-    }
-    .clamped()
-}
-
-pub fn food_visual(kind: FoodKind) -> VisualProperties {
-    match kind {
-        FoodKind::Plant => VisualProperties {
-            r: 0.0,
-            g: 1.0,
-            b: 0.0,
-            opacity: FOOD_VISUAL_OPACITY,
-            shape: PLANT_SHAPE,
-        },
-        FoodKind::Corpse => VisualProperties {
-            r: 0.95,
-            g: 0.45,
-            b: 0.10,
-            opacity: FOOD_VISUAL_OPACITY,
-            shape: CORPSE_SHAPE,
-        },
-    }
-}
+pub const PLANT_COLOR: RgbColor = RgbColor {
+    r: 0.0,
+    g: 1.0,
+    b: 0.0,
+};

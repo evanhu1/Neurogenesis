@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 
 pub const ORGANISM_RADIUS: f32 = 0.32;
 pub const FOOD_RADIUS: f32 = 0.23;
-pub use config::FOVEA_HALF_ANGLE_DEG;
 pub const INTERACTION_REACH: f32 = 1.45;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -36,56 +35,18 @@ impl Orientation {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, strum::VariantArray)]
-#[repr(u8)]
-pub enum VisionSector {
-    Forward,
-    Right,
-    UpRight,
-    Up,
-    UpLeft,
-    Left,
-    DownLeft,
-    Down,
-    DownRight,
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VisualReceptor {
+    pub axis: Vec3,
+    pub focus: f32,
 }
 
-impl VisionSector {
-    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
-    pub const COUNT: usize = Self::ALL.len();
-
-    #[inline]
-    pub fn for_direction(local: Vec3, outer_cos_sq: f32) -> Option<Self> {
-        let inner = FOVEA_HALF_ANGLE_DEG.to_radians().cos().powi(2);
-        let d2 = local.length_squared();
-        let forward2 = local.x * local.x;
-        if local.x <= 0.0 || forward2 < d2 * outer_cos_sq {
-            return None;
+impl Default for VisualReceptor {
+    fn default() -> Self {
+        Self {
+            axis: Vec3::X,
+            focus: 0.0,
         }
-        if forward2 >= d2 * inner {
-            return Some(Self::Forward);
-        }
-        const K: f32 = std::f32::consts::SQRT_2 - 1.0;
-        let (up, right) = (local.y, local.z);
-        Some(if up.abs() <= right.abs() * K {
-            if right > 0.0 {
-                Self::Right
-            } else {
-                Self::Left
-            }
-        } else if right.abs() <= up.abs() * K {
-            if up > 0.0 {
-                Self::Up
-            } else {
-                Self::Down
-            }
-        } else {
-            match (right > 0.0, up > 0.0) {
-                (true, true) => Self::UpRight,
-                (true, false) => Self::DownRight,
-                (false, true) => Self::UpLeft,
-                (false, false) => Self::DownLeft,
-            }
-        })
     }
 }

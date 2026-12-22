@@ -21,7 +21,6 @@ use types::{
 
 pub use crate::topology::{
     valid_brain_layout, ACTION_COUNT, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE,
-    SENSORY_COUNT,
 };
 pub use evaluation::{evaluate_brain, set_motor_activations};
 pub use expression::{express_genome, make_action_neuron, make_sensory_neuron};

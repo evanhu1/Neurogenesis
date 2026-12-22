@@ -41,7 +41,7 @@ struct Decision {
     travel: Vec3,
     synapse_ops: u64,
     #[cfg(feature = "instrumentation")]
-    food_visible: [bool; types::VisionSector::COUNT],
+    food_in_range: bool,
     #[cfg(feature = "instrumentation")]
     prey_in_reach: bool,
 }

@@ -12,14 +12,6 @@ export type RgbColor = {
   b: number;
 };
 
-export type VisualProperties = {
-  r: number;
-  g: number;
-  b: number;
-  opacity: number;
-  shape: number;
-};
-
 export type ActionType = 'Thrust' | 'Yaw' | 'Pitch' | 'Mouth' | 'Reproduce';
 export type MouthAction = 'Eat' | 'Attack';
 export type MotorCommand = {
@@ -31,15 +23,17 @@ export type MotorCommand = {
 };
 
 export type FoodKind = 'Plant' | 'Corpse';
-export type VisionChannel = 'Red' | 'Green' | 'Blue' | 'Shape';
+export type VisionChannel = 'Red' | 'Green' | 'Blue';
 
 export type NeuronType = 'Sensory' | 'Inter' | 'Action';
 
-export type VisionSector =
-  | 'Forward' | 'Right' | 'UpRight' | 'Up' | 'UpLeft'
-  | 'Left' | 'DownLeft' | 'Down' | 'DownRight';
+export type VisualReceptor = {
+  axis: Position;
+  focus: number;
+};
 
 export type TopologyGenes = {
+  visual_receptors: VisualReceptor[];
   vision_distance: number;
   recurrent_inputs: boolean;
 };
@@ -78,6 +72,9 @@ export type EvolutionConfig = {
   mutation_rate_remove_synapse: number;
   mutation_rate_add_neuron_split_edge: number;
   mutation_rate_remove_neuron: number;
+  mutation_rate_receptor: number;
+  mutation_rate_add_receptor: number;
+  mutation_rate_remove_receptor: number;
 };
 
 export type LearningConfig = {
@@ -89,7 +86,6 @@ export type LearningConfig = {
 
 export type WorldConfig = {
   world_width: number;
-  vision_fov_deg: number;
   interaction_fov_deg: number;
   num_organisms: number;
   food_energy: number;
@@ -149,7 +145,7 @@ export type NeuronState = {
 };
 
 export type SensoryReceptor =
-  | { receptor_type: 'Vision'; sector: VisionSector; channel: VisionChannel }
+  | { receptor_type: 'Vision'; receptor: number; channel: VisionChannel }
   | { receptor_type: 'ContactAhead' }
   | { receptor_type: 'Energy' }
   | { receptor_type: 'Health' }
@@ -235,7 +231,7 @@ export type WorldOrganismState = {
   plant_consumptions_count: number;
   prey_consumptions_count: number;
   reproductions_count: number;
-  visual: VisualProperties;
+  color: RgbColor;
   vision_distance: number;
 };
 
@@ -244,7 +240,7 @@ export type FoodState = {
   position: Position;
   energy: number;
   kind: FoodKind;
-  visual: VisualProperties;
+  color: RgbColor;
 };
 
 export type ApiMetricsSnapshot = {
@@ -270,8 +266,6 @@ export type ApiWorldSnapshot = {
   config: WorldConfig;
   organism_radius: number;
   food_radius: number;
-  vision_half_angle_deg: number;
-  fovea_half_angle_deg: number;
   interaction_half_angle_deg: number;
   interaction_reach: number;
   organisms: WorldOrganismState[];
@@ -551,8 +545,8 @@ export const DEFAULT_SERIES: readonly SeriesColumn[] = [
 
 export const FIND_FIELDS = [
   'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation', 'species',
-  'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'vision',
-  'body_mass', 'reproduction_ready', 'recurrent_inputs', 'hebb_eta', 'hue',
+  'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'receptors',
+  'vision', 'body_mass', 'reproduction_ready', 'recurrent_inputs', 'hebb_eta', 'hue',
 ] as const;
 export type FindField = (typeof FIND_FIELDS)[number];
 

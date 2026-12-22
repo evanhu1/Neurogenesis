@@ -6,7 +6,7 @@ import { lineageColor } from '../../ui/colors';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
-import { VisionMap } from './VisionMap';
+import { Sight } from './Sight';
 
 function Meter({ label, value, max, color, note }: {
   label: string; value: number; max: number; color: string; note?: ReactNode;
@@ -118,9 +118,7 @@ function Details({ organism, snapshot }: {
       ]} />
       <Motors organism={organism} />
       <BrainView organism={organism} />
-      <VisionMap brain={brain}
-        halfAngle={snapshot.vision_half_angle_deg} fovea={snapshot.fovea_half_angle_deg}
-        interactionHalfAngle={snapshot.interaction_half_angle_deg} reach={snapshot.interaction_reach}
+      <Sight key={organism.id} brain={brain} receptors={genome.topology.visual_receptors}
         range={genome.topology.vision_distance} sensed={organism.age_turns > 0} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
@@ -133,6 +131,7 @@ function Details({ organism, snapshot }: {
             ['Active connections', int(brain.synapse_count)],
             ['Recurrent connections', genome.topology.recurrent_inputs ? 'Allowed' : 'Off'],
             ['Body mass', int(mass)],
+            ['Visual receptors', int(genome.topology.visual_receptors.length)],
             ['Vision range', num(genome.topology.vision_distance)],
             ['Maximum age', int(genome.lifecycle.max_organism_age)],
             ['Learning rate', num(genome.plasticity.hebb_eta_gain)],

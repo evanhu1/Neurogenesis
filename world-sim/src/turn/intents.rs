@@ -34,7 +34,7 @@ impl Simulation {
                 .map_init(Scratch::default, |scratch, organism| {
                     let birth_site = reproduction::birth_site(organism, space, cost);
                     #[cfg_attr(not(feature = "instrumentation"), allow(unused_variables))]
-                    let food_visible = encode_sensory_inputs(
+                    let food_in_range = encode_sensory_inputs(
                         organism,
                         space,
                         &mut scratch.vision,
@@ -85,7 +85,7 @@ impl Simulation {
                         travel: facing.forward() * command.thrust,
                         synapse_ops,
                         #[cfg(feature = "instrumentation")]
-                        food_visible,
+                        food_in_range,
                         #[cfg(feature = "instrumentation")]
                         prey_in_reach: matches!(
                             space.target_ahead(organism),
@@ -153,7 +153,7 @@ fn instrument_action_record(
         reproduction_available,
         prey_in_reach: decision.prey_in_reach,
         meal: None,
-        food_visible: decision.food_visible,
+        food_in_range: decision.food_in_range,
         age_turns: organism.age_turns,
         utilization: update_instrumentation_utilization(organism),
         consumptions_count: organism.consumptions_count,

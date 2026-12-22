@@ -57,10 +57,12 @@ $CLI scorecard --in "$DIR/run.bin"
   fields, for example `--set food_energy=70 --set runtime_plasticity_enabled=false`.
   Use the `seed.` prefix for fields in the seed genome file. Unknown keys
   fail. The hidden food policy belongs to the config crate.
-- `--set vision_fov_deg=170 --set interaction_fov_deg=60` sets the full widths
-  of the radial visual field and the shared Eat and Attack cone. Vision must
-  exceed the central 60° and can extend to 180°. The interaction cone must be
-  positive and fit within vision. The default interaction width is 90°.
+- `--set interaction_fov_deg=60` sets the full width of the shared Eat and
+  Attack cone. It must be positive and at most 180°. The default is 90°.
+- `--set mutation_rate_receptor=0.1` sets the chance per birth of shifting the
+  axis and focus of one visual receptor. `mutation_rate_add_receptor` and
+  `mutation_rate_remove_receptor` duplicate or delete one. Set all three to 0
+  to keep the founder's single all-around receptor.
 - `--set seed.recurrent_inputs=true` enables previous-action inputs and hidden
   recurrence in generated founders. The default is off. The shared setting
   `--set mutation_rate_recurrent_inputs=0` locks the inherited switch in each
@@ -107,7 +109,7 @@ birth's stream. Behavior changes can still change what gets eaten.
 Start a fresh world for this version. Previous 3D worlds and founder
 snapshots with inherited mutation probabilities require the earlier build.
 Founder files must contain five motor biases, one bias and log time
-constant per hidden neuron, and sorted unique links with valid endpoints.
+constant per hidden neuron, a list of visual receptors with unit axes, and sorted unique links with valid endpoints.
 
 Mutating commands write to `--in` unless `--out PATH` specifies a fork. To
 make a manual checkpoint copy both `name.bin` and `name.metrics` to the new
@@ -162,13 +164,14 @@ $CLI hist z --in "$DIR/run.bin"
 ```
 
 Supported fields are `id x y z energy health max_health age generation species
-consumptions plant prey reproductions neurons synapses vision body_mass
+consumptions plant prey reproductions neurons synapses receptors vision body_mass
 reproduction_ready recurrent_inputs hebb_eta hue`. `species` is the founder's
 ID. An individual's `reproductions` counts offspring born. Its lifetime `prey`
 count includes scavenged meals. Both binary fields accept 0 or 1.
 
 `genome --gene num_neurons` counts hidden neurons and `genome --gene num_synapses`
-counts inherited links, including dormant ones. The six other names are
+counts inherited links, including dormant ones. The other names are
+`num_receptors`, `receptor_focus` (the mean over one genome),
 `vision_distance`, `recurrent_inputs`, `body_mass`, `max_organism_age`,
 `hebb_eta_gain` and `eligibility_retention`. `--drift` uses the actual
 initial population at the start of recording. The `synapses` field in `find`

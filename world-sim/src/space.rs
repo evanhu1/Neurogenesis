@@ -1,6 +1,6 @@
 use types::{
-    organism_visual, FoodId, FoodState, OrganismId, OrganismState, Vec3, VisualProperties,
-    FOOD_RADIUS, INTERACTION_REACH, ORGANISM_RADIUS,
+    FoodId, FoodState, OrganismId, OrganismState, RgbColor, Vec3, FOOD_RADIUS, INTERACTION_REACH,
+    ORGANISM_RADIUS,
 };
 
 pub(crate) const MAX_BODY_RADIUS: f32 = ORGANISM_RADIUS.max(FOOD_RADIUS);
@@ -16,7 +16,7 @@ pub(crate) struct Body {
     pub kind: Kind,
     pub position: Vec3,
     pub radius: f32,
-    pub visual: VisualProperties,
+    pub color: RgbColor,
 }
 
 impl Body {
@@ -25,7 +25,7 @@ impl Body {
             kind: Kind::Organism(o.id),
             position: o.position,
             radius: ORGANISM_RADIUS,
-            visual: organism_visual(o.genome.lifecycle.body_color),
+            color: o.genome.lifecycle.body_color,
         }
     }
 
@@ -34,7 +34,7 @@ impl Body {
             kind: Kind::Food(f.id),
             position: f.position,
             radius: FOOD_RADIUS,
-            visual: f.visual,
+            color: f.color,
         }
     }
 }
@@ -97,8 +97,6 @@ pub(crate) fn swept_distance_squared(offset: Vec3, travel: Vec3, width: f32) -> 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Space {
     pub width: f32,
-    pub vision_cos_sq: f32,
-    pub peripheral_axis: (f32, f32),
     interaction_cos_sq: f32,
     side: i32,
     scale: f32,
@@ -109,13 +107,9 @@ pub(crate) struct Space {
 impl Space {
     pub fn new(config: &types::WorldConfig) -> Self {
         let width = config.world_width;
-        let outer = config.vision_half_angle_deg();
-        let middle = (types::FOVEA_HALF_ANGLE_DEG + outer) * 0.5;
         let side = (width / 3).clamp(1, 96) as i32;
         Self {
             width: width as f32,
-            vision_cos_sq: outer.to_radians().cos().powi(2),
-            peripheral_axis: middle.to_radians().sin_cos(),
             interaction_cos_sq: config
                 .interaction_half_angle_deg()
                 .to_radians()

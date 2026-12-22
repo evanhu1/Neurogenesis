@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { OrganismId, Position, WorldOrganismState, WorldSnapshot } from '../types';
+import type { OrganismId, Position, RgbColor, WorldOrganismState, WorldSnapshot } from '../types';
 import { lineageColor } from '../ui/colors';
 import { findOrganism } from '../world';
 import {
   Batch, disposeObject, remains, sprout, organismBody, organismEyes,
-  visionCap,
+  visionSphere,
 } from './worldCanvas';
 
 export const DEFAULT_VISIBILITY = Object.freeze({
@@ -62,7 +62,7 @@ export class WorldRenderer {
     new THREE.LineBasicMaterial({ color: 0xaea9ae, transparent: true, opacity: 0.35, fog: false }),
   );
   private readonly ring = selectionRing();
-  private cap: THREE.Group | null = null;
+  private readonly sight = visionSphere();
   private readonly observer: ResizeObserver;
   private readonly pointer = new THREE.Vector2();
   private readonly raycaster = new THREE.Raycaster();
@@ -106,9 +106,9 @@ export class WorldRenderer {
     key.position.set(-3, 5, 3);
     const rim = new THREE.DirectionalLight(0xffffff, 0.7);
     rim.position.set(2, 1, -4);
-    this.ring.visible = this.bounds.visible = false;
+    this.ring.visible = this.bounds.visible = this.sight.visible = false;
     this.ring.renderOrder = 4;
-    this.scene.add(skylight, key, rim, this.bounds, this.ring);
+    this.scene.add(skylight, key, rim, this.bounds, this.ring, this.sight);
     this.camera.position.copy(CAMERA_AXIS).multiplyScalar(16);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -148,13 +148,6 @@ export class WorldRenderer {
     this.lastTick = this.interpolationMs = 0;
     this.pickCount = 0;
     this.setHover(null);
-    if (!previous || previous.vision_half_angle_deg !== world.vision_half_angle_deg ||
-        previous.fovea_half_angle_deg !== world.fovea_half_angle_deg) {
-      if (this.cap) disposeObject(this.cap);
-      this.cap = visionCap(world.vision_half_angle_deg, world.fovea_half_angle_deg);
-      this.cap.visible = false;
-      this.scene.add(this.cap);
-    }
     const width = world.config.world_width;
     this.bounds.scale.setScalar(width);
     this.bounds.position.setScalar(width / 2);
@@ -279,6 +272,12 @@ export class WorldRenderer {
     this.gl.render(this.scene, this.camera);
   };
 
+  private tintBody({ r, g, b }: RgbColor) {
+    const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const mute = (channel: number) => grey + (channel - grey) * BODY_SATURATION;
+    return this.color.setRGB(mute(r), mute(g), mute(b));
+  }
+
   private draw(world: WorldSnapshot, t: number, focus: WorldOrganismState | null) {
     const width = world.config.world_width, distance = this.controls.getDistance();
     this.bounds.visible = this.overview;
@@ -299,18 +298,18 @@ export class WorldRenderer {
     this.sprouts.begin(world.foods.length);
     this.carrion.begin(world.foods.length);
     if (this.visibility.plants) {
-      const r = world.food_radius;
-      this.size.setScalar(r);
+      const radius = world.food_radius;
+      this.size.setScalar(radius);
       for (const food of world.foods) {
         locate(this.position, food.position, this.origin, width);
-        if (!visible(r)) continue;
+        if (!visible(radius)) continue;
         this.direction.setFromAxisAngle(this.axis, food.position[0] * 5.3);
         this.direction.multiply(this.quat.setFromAxisAngle(CAMERA_AXIS, food.position[2] * 2.7));
         this.matrix.compose(this.position, this.direction, this.size);
         if (food.kind === 'Plant') {
-          const { r, g, b } = food.visual;
+          const { r, g, b } = food.color;
           this.sprouts.add(this.matrix, this.color.setRGB(0.22 + 0.5 * r, 0.42 * g, 0.24 + 0.5 * b));
-        } else this.carrion.add(this.matrix);
+        } else this.carrion.add(this.matrix, this.tintBody(food.color).lerp(DAYLIGHT, 0.055));
       }
     }
     this.sprouts.end();
@@ -319,7 +318,7 @@ export class WorldRenderer {
     this.organismBodies.begin(world.organisms.length);
     this.eyes.begin(world.organisms.length);
     this.ring.visible = false;
-    if (this.cap) this.cap.visible = false;
+    this.sight.visible = false;
     this.pickCount = 0;
     this.drawnOrganisms = world.organisms;
     if (this.pickPoints.length < 4 * world.organisms.length) {
@@ -336,13 +335,8 @@ export class WorldRenderer {
         this.position.toArray(this.pickPoints, this.pickCount);
         this.pickPoints[this.pickCount + 3] = index;
         this.pickCount += 4;
-        const { r, g, b } = o.visual;
         if (this.lineageSlots) this.color.set(lineageColor(this.lineageSlots[o.species_id]));
-        else {
-          const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          const mute = (channel: number) => grey + (channel - grey) * BODY_SATURATION;
-          this.color.setRGB(mute(r), mute(g), mute(b));
-        }
+        else this.tintBody(o.color);
         this.color.lerp(DAYLIGHT, 0.055);
         if (o.damage_taken_last_turn > 0) this.color.lerp(DAMAGE, 0.65);
         if (o.id === this.hoverId || focused) this.color.lerp(DAYLIGHT, 0.24);
@@ -354,11 +348,11 @@ export class WorldRenderer {
           this.ring.position.copy(this.position);
           this.ring.quaternion.copy(this.camera.quaternion);
           this.ring.scale.setScalar(radius * 1.38);
-          if (this.cap && this.visibility.vision && o.vision_distance > 0) {
-            this.cap.visible = true;
-            this.cap.position.copy(this.position);
-            this.cap.quaternion.copy(this.direction);
-            this.cap.scale.setScalar(o.vision_distance);
+          if (this.visibility.vision && o.vision_distance > 0) {
+            this.sight.visible = true;
+            this.sight.position.copy(this.position);
+            this.sight.quaternion.copy(this.direction);
+            this.sight.scale.setScalar(o.vision_distance);
           }
         }
       }
@@ -436,7 +430,7 @@ export class WorldRenderer {
     for (const batch of [this.organismBodies, this.eyes, this.sprouts, this.carrion]) {
       batch.dispose();
     }
-    if (this.cap) disposeObject(this.cap);
+    disposeObject(this.sight);
     disposeObject(this.bounds);
     disposeObject(this.ring);
     this.gl.dispose();

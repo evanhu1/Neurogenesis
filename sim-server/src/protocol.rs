@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use types::{
-    organism_visual, FoodState, MetricsSnapshot, OrganismFacing, OrganismId, OrganismMove,
-    OrganismState, Orientation, RemovedEntityPosition, ReproductionEvent, SpeciesId, TickDelta,
-    VisualProperties,
+    FoodState, MetricsSnapshot, OrganismFacing, OrganismId, OrganismMove, OrganismState,
+    Orientation, RemovedEntityPosition, ReproductionEvent, RgbColor, SpeciesId, TickDelta,
 };
 use world_sim::Simulation;
 
@@ -31,7 +30,7 @@ pub struct WorldOrganismState {
     pub plant_consumptions_count: u64,
     pub prey_consumptions_count: u64,
     pub reproductions_count: u64,
-    pub visual: VisualProperties,
+    pub color: RgbColor,
 }
 
 impl From<&OrganismState> for WorldOrganismState {
@@ -52,7 +51,7 @@ impl From<&OrganismState> for WorldOrganismState {
             plant_consumptions_count: organism.plant_consumptions_count,
             prey_consumptions_count: organism.prey_consumptions_count,
             reproductions_count: organism.reproductions_count,
-            visual: organism_visual(organism.genome.lifecycle.body_color),
+            color: organism.genome.lifecycle.body_color,
         }
     }
 }
@@ -64,8 +63,6 @@ pub struct WorldSnapshotView {
     pub config: types::WorldConfig,
     pub organism_radius: f32,
     pub food_radius: f32,
-    pub vision_half_angle_deg: f32,
-    pub fovea_half_angle_deg: f32,
     pub interaction_half_angle_deg: f32,
     pub interaction_reach: f32,
     pub organisms: Vec<WorldOrganismState>,
@@ -81,8 +78,6 @@ impl From<&Simulation> for WorldSnapshotView {
             config: sim.config().clone(),
             organism_radius: types::ORGANISM_RADIUS,
             food_radius: types::FOOD_RADIUS,
-            vision_half_angle_deg: sim.config().vision_half_angle_deg(),
-            fovea_half_angle_deg: types::FOVEA_HALF_ANGLE_DEG,
             interaction_half_angle_deg: sim.config().interaction_half_angle_deg(),
             interaction_reach: types::INTERACTION_REACH,
             organisms: sim
