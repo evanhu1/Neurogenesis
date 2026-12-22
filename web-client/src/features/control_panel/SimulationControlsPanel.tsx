@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { worldClient } from '../sim/api/worldClient';
+import { useRead } from '../sim/hooks/useRead';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { ControlButton } from './ControlButton';
 
@@ -44,19 +45,12 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
   const [skipCountInput, setSkipCountInput] = useState('1000');
   const [seedInput, setSeedInput] = useState('');
   const [seedFromFounders, setSeedFromFounders] = useState(false);
-  const [saved, setSaved] = useState<string[]>([]);
-  const [listError, setListError] = useState(false);
   const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    let current = true;
-    worldClient.listWorlds().then(names => {
-      if (!current) return;
-      setSaved(names);
-      setListError(false);
-    }).catch(() => { if (current) setListError(true); });
-    return () => { current = false; };
-  }, [world.worldName, refresh]);
+  const { data, error: listError } = useRead(refresh, worldClient.listWorlds, {
+    revision: world.worldName,
+    retain: true,
+  });
+  const saved = data ?? [];
 
   const filesBusy = activity !== 'idle';
   const stepDisabled = filesBusy || !snapshot;

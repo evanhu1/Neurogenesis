@@ -1,29 +1,29 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { colorForSpeciesId } from '../../speciesColor';
 import type {
   OutcomeRates, WorldSnapshot, OrganismId,
   StatsSummary,
 } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
-import { Bar, fmt, fmtInt, SectionLabel, Sparkline, useWorldRead } from './primitives';
+import { useRead, type ReadState } from '../sim/hooks/useRead';
+import { Bar, fmt, fmtInt, SectionLabel, Sparkline } from './primitives';
 
 export type TabProps = {
   worldName: string | null;
   revision: number;
-  active: boolean;
 };
 
 function TabFrame({
   state,
   children,
 }: {
-  state: { loading: boolean; error: string | null; hasData: boolean };
-  children: React.ReactNode;
+  state: ReadState<unknown>;
+  children?: React.ReactNode;
 }) {
   if (state.error) {
     return <p className="p-4 text-[11px] text-[#a4492e]">{state.error}</p>;
   }
-  if (!state.hasData) {
+  if (state.data == null) {
     return (
       <p className="p-4 text-[11px] text-ink/60">{state.loading ? 'Loading…' : 'No data yet.'}</p>
     );
@@ -31,11 +31,11 @@ function TabFrame({
   return <div className="space-y-4 p-3.5">{children}</div>;
 }
 
-export function ScorecardTab({ worldName, revision, active }: TabProps) {
-  const read = useWorldRead(active, worldName, revision, () => worldClient.getScorecard(worldName!));
+export function ScorecardTab({ worldName, revision }: TabProps) {
+  const read = useRead(worldName, worldClient.getScorecard, { revision });
   const card = read.data;
   if (!card) {
-    return <TabFrame state={{ loading: read.loading, error: read.error, hasData: false }}>{null}</TabFrame>;
+    return <TabFrame state={read} />;
   }
   const { counts, window_start_tick: start, window_end_tick: end, granular } = card;
   const intervals = granular.intervals;
@@ -179,16 +179,16 @@ function Habitat({ snapshot, onFocusOrganism }: {
   );
 }
 
-export function EcologyTab({ worldName, revision, active, snapshot, onFocusOrganism }: TabProps & {
+export function EcologyTab({ worldName, revision, snapshot, onFocusOrganism }: TabProps & {
   snapshot: WorldSnapshot | null;
   onFocusOrganism: (id: OrganismId) => void;
 }) {
-  const read = useWorldRead(active, worldName, revision, () => worldClient.getEco(worldName!));
+  const read = useRead(worldName, worldClient.getEco, { revision });
   const e = read.data;
   return (
     <>
     {snapshot && <Habitat snapshot={snapshot} onFocusOrganism={onFocusOrganism} />}
-    <TabFrame state={{ loading: read.loading, error: read.error, hasData: !!e }}>
+    <TabFrame state={read}>
       {e && (
         <>
           <SectionLabel>Saved history · turn {fmtInt(e.turn)}</SectionLabel>
@@ -256,11 +256,11 @@ function statLine(s: StatsSummary | null): string {
   return `min ${fmt(s.min, 1)} · p50 ${fmt(s.p50, 1)} · mean ${fmt(s.mean, 2)} · max ${fmt(s.max, 1)}`;
 }
 
-export function LineageTab({ worldName, revision, active }: TabProps) {
-  const read = useWorldRead(active, worldName, revision, () => worldClient.getLineage(worldName!));
+export function LineageTab({ worldName, revision }: TabProps) {
+  const read = useRead(worldName, worldClient.getLineage, { revision });
   const l = read.data;
   return (
-    <TabFrame state={{ loading: read.loading, error: read.error, hasData: !!l }}>
+    <TabFrame state={read}>
       {l && (
         <>
           <div className="space-y-1.5">
@@ -296,8 +296,8 @@ export function LineageTab({ worldName, revision, active }: TabProps) {
   );
 }
 
-export function GenomeTab({ worldName, revision, active }: TabProps) {
-  const read = useWorldRead(active, worldName, revision, () => worldClient.getGenome(worldName!));
+export function GenomeTab({ worldName, revision }: TabProps) {
+  const read = useRead(worldName, worldClient.getGenome, { revision });
   const g = read.data;
   const grouped = useMemo(() => {
     const byGroup = new Map<string, { name: string; stats: StatsSummary | null }[]>();
@@ -313,7 +313,7 @@ export function GenomeTab({ worldName, revision, active }: TabProps) {
   const cold = mutations.filter(([, m]) => m.state === 'cold');
 
   return (
-    <TabFrame state={{ loading: read.loading, error: read.error, hasData: !!g }}>
+    <TabFrame state={read}>
       {g && (
         <>
           {g.genes.recurrent_inputs?.stats && (
@@ -396,11 +396,10 @@ const SERIES_COLUMNS = [
 
 const DEFAULT_SERIES = ['population', 'food', 'plant_consumption_rate', 'prey_consumption_rate', 'carrion_consumption_rate'];
 
-export function SeriesTab({ worldName, revision, active }: TabProps) {
+export function SeriesTab({ worldName, revision }: TabProps) {
   const [cols, setCols] = useState<string[]>(DEFAULT_SERIES);
-  const read = useWorldRead(active, worldName, revision + "/" + cols.join(), () =>
-    worldClient.getTimeseries(worldName!, cols),
-  );
+  const load = useCallback((name: string) => worldClient.getTimeseries(name, cols), [cols]);
+  const read = useRead(worldName, load, { revision });
   const data = read.data;
 
   const toggle = (col: string) => {
@@ -411,7 +410,7 @@ export function SeriesTab({ worldName, revision, active }: TabProps) {
   };
 
   return (
-    <TabFrame state={{ loading: read.loading, error: read.error, hasData: !!data }}>
+    <TabFrame state={read}>
       <div className="flex flex-wrap gap-1">
         {SERIES_COLUMNS.map((col) => {
           const on = cols.includes(col);
@@ -451,25 +450,27 @@ export function SeriesTab({ worldName, revision, active }: TabProps) {
   );
 }
 
+type Search = { name: string; expression: string; limit: number };
+
+function findOrganisms({ name, expression, limit }: Search) {
+  return worldClient.find(name, expression, limit, ['id', 'x', 'y', 'z', 'energy', 'age', 'generation']);
+}
+
 export function FindTab({
   worldName,
   onFocusOrganism,
-}: TabProps & { onFocusOrganism: (id: OrganismId) => void }) {
+}: { worldName: string | null; onFocusOrganism: (id: OrganismId) => void }) {
   const [expr, setExpr] = useState('reproduction_ready == 1');
   const [limit, setLimit] = useState(20);
-  const [result, setResult] = useState<{ matched: number; shown: number; rows: Record<string, number | boolean>[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState<Search | null>(null);
+  const { data: result, loading, error } = useRead(query, findOrganisms, {
+    retain: true,
+    fallback: 'find failed',
+  });
 
   const run = () => {
-    if (!worldName || !expr.trim()) return;
-    setLoading(true);
-    setError(null);
-    void worldClient
-      .find(worldName, expr.trim(), limit, ['id', 'x', 'y', 'z', 'energy', 'age', 'generation'])
-      .then((r) => setResult(r))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'find failed'))
-      .finally(() => setLoading(false));
+    const expression = expr.trim();
+    if (worldName && expression) setQuery({ name: worldName, expression, limit });
   };
 
   const columns = result && result.rows.length > 0 ? Object.keys(result.rows[0]) : [];

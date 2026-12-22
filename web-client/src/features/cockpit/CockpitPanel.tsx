@@ -28,7 +28,7 @@ export function CockpitPanel({ world }: { world: WorldController }) {
     prevFocusRef.current = world.focusedOrganismId;
   }, [world.focusedOrganismId]);
 
-  const tabProps = { worldName: world.worldName, revision: readRevision, active: true };
+  const tabProps = { worldName: world.worldName, revision: readRevision };
 
   return (
     <aside className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-panel/90 shadow-panel backdrop-blur">
@@ -83,7 +83,7 @@ export function CockpitPanel({ world }: { world: WorldController }) {
         {tab === 'lineage' && <LineageTab {...tabProps} />}
         {tab === 'genome' && <GenomeTab {...tabProps} />}
         {tab === 'series' && <SeriesTab {...tabProps} />}
-        {tab === 'find' && <FindTab key={world.worldName} {...tabProps} onFocusOrganism={world.focusOrganism} />}
+        {tab === 'find' && <FindTab key={world.worldName} worldName={world.worldName} onFocusOrganism={world.focusOrganism} />}
       </div>
     </aside>
   );

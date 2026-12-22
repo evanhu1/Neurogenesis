@@ -310,3 +310,12 @@ a busy machine cannot establish a performance improvement.
   for IDs zero and two, 20 session states, 21 display notifications, command
   concurrency, storage, replay, markup, live HTTP and WebSocket results,
   architecture lints, type checking and the Vite build.
+
+- **Saved reads.** Replaced three implementations with one scoped read
+  hook across the five automatic reports, manual search and saved list.
+  Removed render-time ref writes, non-null assertions and unused switches.
+  In a delayed-response replay, a two-row stale answer used to overwrite
+  a later 20-row result. The latest answer now wins. All 13 ordinary
+  requests and panel outputs, including an invalid predicate and refreshes,
+  matched. Repeated the session, storage, markup, HTTP, WebSocket, wire,
+  architecture, type and build checks.

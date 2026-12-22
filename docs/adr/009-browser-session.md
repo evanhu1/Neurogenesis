@@ -35,6 +35,12 @@ complete snapshot and current focus. React samples the overview at most
 every 200 ms while running, with a final sample on close. Stored reports
 refresh on a successful file operation or a confirmed stream save.
 
+Each mounted report owns one saved read. Changing its key, selected columns
+or revision retires the previous request. The saved-world list and manual
+searches keep their last result while loading. Search takes a snapshot of
+the submitted predicate and limit, and resets on a world switch. This needs
+neither a shared cache nor retries for failed commands.
+
 ## Consequences
 
 There is no process-wide store or UI library dependency in the session.

@@ -1,5 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-
 export function fmt(value: number | null | undefined, digits = 3): string {
   return value == null || !Number.isFinite(value) ? 'n/a' : value.toFixed(digits);
 }
@@ -76,40 +74,4 @@ export function Bar({ frac, className = 'bg-accent/50' }: { frac: number; classN
       <div className={`h-full rounded-full ${className}`} style={{ width: `${clamped * 100}%` }} />
     </div>
   );
-}
-
-type ReadState<T> = { data: T | null; loading: boolean; error: string | null };
-
-export function useWorldRead<T>(
-  active: boolean,
-  worldName: string | null,
-  revision: number | string,
-  fetcher: () => Promise<T>,
-): ReadState<T> & { reload: () => void } {
-  const [state, setState] = useState<ReadState<T>>({ data: null, loading: false, error: null });
-  const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
-  const reqIdRef = useRef(0);
-
-  const load = useCallback(() => {
-    if (!worldName) return;
-    const reqId = ++reqIdRef.current;
-    setState({ data: null, loading: true, error: null });
-    void fetcherRef.current()
-      .then((data) => {
-        if (reqIdRef.current === reqId) setState({ data, loading: false, error: null });
-      })
-      .catch((err: unknown) => {
-        if (reqIdRef.current === reqId) {
-          setState({ data: null, loading: false, error: err instanceof Error ? err.message : 'read failed' });
-        }
-      });
-  }, [worldName]);
-
-  useEffect(() => {
-    if (active && worldName) load();
-    return () => { reqIdRef.current++; };
-  }, [active, worldName, revision, load]);
-
-  return { ...state, reload: load };
 }
