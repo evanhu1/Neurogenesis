@@ -3,10 +3,7 @@ use crate::BrainScratch;
 
 #[cfg(feature = "profiling")]
 use crate::profiling::{self, BrainStage};
-use crate::topology::{
-    action_array_index, constrain_weight, inter_index, refresh_action_synapse_starts_and_count,
-    ACTION_COUNT,
-};
+use crate::topology::{constrain_weight, refresh_action_synapse_starts_and_count, ACTION_COUNT};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
 use types::{BrainState, OrganismGenome, OrganismState, SynapseEdge};
@@ -250,7 +247,7 @@ fn compute_pending_edge_coactivations(
     let inter_len = inter_activations.len();
     debug_assert_eq!(inter_means.len(), inter_len);
     for edge in inter_edges {
-        let Some(idx) = inter_index(edge.post_neuron_id, inter_len) else {
+        let Some(idx) = edge.post_neuron_id.inter_index(inter_len) else {
             continue;
         };
         let post_activation = inter_activations[idx];
@@ -260,7 +257,7 @@ fn compute_pending_edge_coactivations(
 
     let action_pre_dev = action_pre_signal - inter_pre_mean;
     for edge in action_edges {
-        let Some(idx) = action_array_index(edge.post_neuron_id) else {
+        let Some(idx) = edge.post_neuron_id.action_index() else {
             continue;
         };
         edge.pending_coactivation = action_pre_dev * (action_activations[idx] - action_means[idx]);

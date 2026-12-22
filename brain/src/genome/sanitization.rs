@@ -143,11 +143,11 @@ pub(super) fn is_valid_synapse_pair(pre: NeuronId, post: NeuronId, num_neurons: 
 }
 
 fn is_valid_pre_id(id: NeuronId, num_neurons: u32) -> bool {
-    is_sensory_id(id) || is_inter_id(id, num_neurons)
+    id.0 < SENSORY_COUNT || id.inter_index(num_neurons as usize).is_some()
 }
 
 fn is_valid_post_id(id: NeuronId, num_neurons: u32) -> bool {
-    is_inter_id(id, num_neurons) || is_action_id(id)
+    id.inter_index(num_neurons as usize).is_some() || id.action_index().is_some()
 }
 
 pub(super) fn sort_synapse_genes(edges: &mut [SynapseGene]) {

@@ -3,8 +3,7 @@ use super::*;
 pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) -> BrainEvaluation {
     let mut result = BrainEvaluation::default();
     debug_assert_eq!(organism.genome.brain.action_biases.len(), ACTION_COUNT);
-    let mut action_bias_values = [0.0_f32; ACTION_COUNT];
-    action_bias_values.copy_from_slice(&organism.genome.brain.action_biases[..ACTION_COUNT]);
+    let action_bias_values = &organism.genome.brain.action_biases[..ACTION_COUNT];
     let brain = &mut organism.brain;
 
     #[cfg(feature = "profiling")]
@@ -68,7 +67,7 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
     }
     result.action_logits = action_inputs;
     for (idx, action) in brain.action.iter_mut().enumerate() {
-        debug_assert_eq!(action_index(action.action_type), idx);
+        debug_assert_eq!(action.action_type.neuron_index(), Some(idx));
         action.logit = action_inputs[idx];
     }
     #[cfg(feature = "profiling")]
@@ -89,7 +88,7 @@ pub fn action_weights(
         0.0
     };
     if !reproduction_available {
-        logits[action_index(ActionType::Reproduce)] = f32::NEG_INFINITY;
+        logits[ActionType::Reproduce.neuron_index().unwrap()] = f32::NEG_INFINITY;
     }
     let temperature = action_temperature.max(MIN_ACTION_TEMPERATURE);
     let max_logit = logits.iter().copied().fold(idle_bias, f32::max);
@@ -135,7 +134,7 @@ fn accumulate_inter_inputs(
     }
     let mut synapse_ops = 0;
     for edge in edges {
-        let Some(idx) = inter_index(edge.post_neuron_id, inter_inputs.len()) else {
+        let Some(idx) = edge.post_neuron_id.inter_index(inter_inputs.len()) else {
             continue;
         };
         inter_inputs[idx] += source_activation * edge.weight;
@@ -154,11 +153,10 @@ fn accumulate_action_inputs(
     }
     let mut synapse_ops = 0;
     for edge in edges {
-        let idx = edge.post_neuron_id.0.wrapping_sub(ACTION_ID_BASE) as usize;
-        let Some(input_slot) = action_inputs.get_mut(idx) else {
+        let Some(idx) = edge.post_neuron_id.action_index() else {
             continue;
         };
-        *input_slot += source_activation * edge.weight;
+        action_inputs[idx] += source_activation * edge.weight;
         synapse_ops += 1;
     }
     synapse_ops

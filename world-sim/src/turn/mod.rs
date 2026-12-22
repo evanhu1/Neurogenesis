@@ -11,8 +11,8 @@ use crate::Simulation;
 #[cfg(feature = "profiling")]
 use crate::{profiling, profiling::TurnPhase};
 use brain::{
-    action_index, apply_runtime_weight_updates, compute_pending_coactivations, evaluate_brain,
-    BrainEvaluation, BrainScratch,
+    apply_runtime_weight_updates, compute_pending_coactivations, evaluate_brain, BrainEvaluation,
+    BrainScratch,
 };
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};

@@ -163,3 +163,14 @@ a busy machine cannot establish a performance improvement.
   pending coactivation still using the next age. Four invalid configurations,
   four replays through turn 400, 213 reads, CLI files, HTTP and streaming,
   both feature builds, existing tests and lint passed.
+
+- **Neural layout** Derive the action order and channel list from their
+  enum variants. A constant check keeps idle first and outside the output
+  array. The scalar list determines its own size. Genome editing, wiring,
+  validation, learning and evaluation now use the same checked ID conversions.
+  Keep the base aliases used by the existing human tests. Removed a duplicate
+  action-bias copy and repeated edge partition logic. All 24 tests, lint,
+  minimal feature build, 213 queries, CLI files, four 400-turn replays and
+  the parallel sweep passed. Across six alternating pairs of 3,200 ticks on
+  the same recorded world the two medians were 2,705 and 2,751 ticks/s.
+  The ranges overlap. This is a regression check only.

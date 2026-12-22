@@ -51,12 +51,18 @@ pub(crate) fn mutate_remove_neuron<R: Rng + ?Sized>(genome: &mut OrganismGenome,
         }
 
         if edge.pre_neuron_id.0 > removed_neuron_id.0
-            && is_inter_id(edge.pre_neuron_id, previous_num_neurons)
+            && edge
+                .pre_neuron_id
+                .inter_index(previous_num_neurons as usize)
+                .is_some()
         {
             edge.pre_neuron_id.0 = edge.pre_neuron_id.0.saturating_sub(1);
         }
         if edge.post_neuron_id.0 > removed_neuron_id.0
-            && is_inter_id(edge.post_neuron_id, previous_num_neurons)
+            && edge
+                .post_neuron_id
+                .inter_index(previous_num_neurons as usize)
+                .is_some()
         {
             edge.post_neuron_id.0 = edge.post_neuron_id.0.saturating_sub(1);
         }
@@ -190,10 +196,7 @@ pub(super) fn inter_log_time_constant_for_neuron(
     neuron_id: NeuronId,
     genome: &OrganismGenome,
 ) -> Option<f32> {
-    if !is_inter_id(neuron_id, genome.topology.num_neurons) {
-        return None;
-    }
-    let inter_idx = inter_index(neuron_id, genome.topology.num_neurons as usize)?;
+    let inter_idx = neuron_id.inter_index(genome.topology.num_neurons as usize)?;
     genome
         .brain
         .inter_log_time_constants

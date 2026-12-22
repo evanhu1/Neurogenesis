@@ -25,6 +25,7 @@ id_newtype!(FoodId, u64);
 
 pub const INTER_NEURON_ID_BASE: u32 = 1000;
 pub const ACTION_NEURON_ID_BASE: u32 = 2000;
+pub const MAX_INTER_NEURONS: u32 = ACTION_NEURON_ID_BASE - INTER_NEURON_ID_BASE;
 pub const ORGANISM_VISUAL_OPACITY: f32 = 0.8;
 pub const FOOD_VISUAL_OPACITY: f32 = 0.8;
 
@@ -49,19 +50,13 @@ pub enum ActionType {
     Reproduce,
 }
 impl ActionType {
-    pub const ALL: &'static [ActionType] = &[
-        ActionType::TurnLeft,
-        ActionType::TurnRight,
-        ActionType::PitchUp,
-        ActionType::PitchDown,
-        ActionType::Forward,
-        ActionType::Eat,
-        ActionType::Attack,
-        ActionType::Reproduce,
-    ];
+    pub const ALL: &'static [Self] = match Self::VARIANTS {
+        [Self::Idle, actions @ ..] => actions,
+        _ => panic!("idle must be the first action"),
+    };
 
-    pub const fn index(self) -> usize {
-        self as usize
+    pub const fn neuron_index(self) -> Option<usize> {
+        (self as usize).checked_sub(1)
     }
 
     pub const fn can_fail(self) -> bool {
@@ -72,13 +67,11 @@ impl ActionType {
     }
 
     pub fn neuron_id(self) -> Option<NeuronId> {
-        let idx = Self::ALL.iter().position(|candidate| *candidate == self)?;
-        Some(NeuronId(ACTION_NEURON_ID_BASE + idx as u32))
+        self.neuron_index().map(action_neuron_id)
     }
 
     pub fn from_neuron_id(id: NeuronId) -> Option<Self> {
-        let idx = id.0.checked_sub(ACTION_NEURON_ID_BASE)? as usize;
-        Self::ALL.get(idx).copied()
+        id.action_index().map(|index| Self::ALL[index])
     }
 }
 
@@ -182,7 +175,7 @@ pub struct ReproductionEvent {
     pub child_id: OrganismId,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
 pub enum VisionChannel {
     Red,
     Green,
@@ -191,12 +184,7 @@ pub enum VisionChannel {
 }
 
 impl VisionChannel {
-    pub const ALL: [VisionChannel; 4] = [
-        VisionChannel::Red,
-        VisionChannel::Green,
-        VisionChannel::Blue,
-        VisionChannel::Shape,
-    ];
+    pub const ALL: &'static [Self] = Self::VARIANTS;
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -217,7 +205,16 @@ pub enum SensoryReceptor {
 
 impl SensoryReceptor {
     pub const VISION_CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
-    pub const SCALAR_NEURON_COUNT: u32 = 7;
+    const SCALARS: &'static [Self] = &[
+        Self::ContactAhead,
+        Self::Energy,
+        Self::Health,
+        Self::EnergyDelta,
+        Self::LastActionForward,
+        Self::LastActionEat,
+        Self::ReproductionReady,
+    ];
+    pub const SCALAR_NEURON_COUNT: u32 = Self::SCALARS.len() as u32;
     pub const VISION_NEURON_COUNT: u32 = (VisionSector::COUNT as u32) * Self::VISION_CHANNEL_COUNT;
     pub const TOTAL_NEURON_COUNT: u32 = Self::VISION_NEURON_COUNT + Self::SCALAR_NEURON_COUNT;
 
@@ -227,18 +224,11 @@ impl SensoryReceptor {
             .copied()
             .flat_map(|sector| {
                 VisionChannel::ALL
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .map(move |channel| Self::Vision { sector, channel })
             })
-            .chain([
-                Self::ContactAhead,
-                Self::Energy,
-                Self::Health,
-                Self::EnergyDelta,
-                Self::LastActionForward,
-                Self::LastActionEat,
-                Self::ReproductionReady,
-            ])
+            .chain(Self::SCALARS.iter().copied())
     }
 
     pub fn current_index(self) -> Option<usize> {
@@ -300,9 +290,20 @@ pub fn inter_neuron_id(index: u32) -> NeuronId {
     NeuronId(INTER_NEURON_ID_BASE + index)
 }
 
-pub fn inter_neuron_index(id: NeuronId, num_neurons: u32) -> Option<u32> {
-    let idx = id.0.checked_sub(INTER_NEURON_ID_BASE)?;
-    (idx < num_neurons).then_some(idx)
+pub fn action_neuron_id(index: usize) -> NeuronId {
+    NeuronId(ACTION_NEURON_ID_BASE + index as u32)
+}
+
+impl NeuronId {
+    pub fn inter_index(self, count: usize) -> Option<usize> {
+        let index = self.0.checked_sub(INTER_NEURON_ID_BASE)? as usize;
+        (index < count).then_some(index)
+    }
+
+    pub fn action_index(self) -> Option<usize> {
+        let index = self.0.checked_sub(ACTION_NEURON_ID_BASE)? as usize;
+        (index < ActionType::ALL.len()).then_some(index)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

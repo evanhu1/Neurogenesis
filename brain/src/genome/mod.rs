@@ -1,13 +1,9 @@
-use crate::topology::{
-    action_neuron_id, constrain_weight, inter_index, inter_neuron_id, is_action_id, is_inter_id,
-    is_sensory_id, ACTION_COUNT, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE, SENSORY_COUNT,
-};
-
-const MAX_INTER_NEURONS: u32 = ACTION_ID_BASE - INTER_ID_BASE;
+use crate::topology::{constrain_weight, ACTION_COUNT, ACTION_COUNT_U32, SENSORY_COUNT};
 use rand::Rng;
 use rand_distr::{Distribution, StandardNormal};
 use std::cmp::Ordering;
 use std::f32::consts::LN_10;
+use types::{action_neuron_id, inter_neuron_id, MAX_INTER_NEURONS};
 use types::{
     BrainTopology, LifecycleGenes, MutationRateGenes, NeuronId, OrganismGenome, PlasticityGenes,
     SeedGenomeConfig, SynapseGene, TopologyGenes, MAX_VISION_DISTANCE, MIN_VISION_DISTANCE,

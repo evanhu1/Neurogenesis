@@ -12,20 +12,18 @@ pub use types::profiling;
 use crate::genome::inter_alpha_from_log_time_constant;
 #[cfg(feature = "profiling")]
 use crate::profiling::BrainStage;
-use crate::topology::{
-    action_neuron_id, constrain_weight, inter_index, inter_neuron_id,
-    refresh_action_synapse_starts_and_count,
-};
+use crate::topology::{constrain_weight, refresh_action_synapse_starts_and_count};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
 use types::{
-    ActionNeuronState, ActionType, BrainState, InterNeuronState, NeuronId, NeuronState, NeuronType,
-    OrganismGenome, OrganismState, SensoryNeuronState, SensoryReceptor, SynapseEdge, SynapseGene,
+    action_neuron_id, inter_neuron_id, ActionNeuronState, ActionType, BrainState, InterNeuronState,
+    NeuronId, NeuronState, NeuronType, OrganismGenome, OrganismState, SensoryNeuronState,
+    SensoryReceptor, SynapseEdge, SynapseGene,
 };
 
 pub use crate::topology::{
-    action_index, valid_brain_layout, ACTION_COUNT, ACTION_COUNT_U32, ACTION_ID_BASE,
-    INTER_ID_BASE, SENSORY_COUNT,
+    valid_brain_layout, ACTION_COUNT, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE,
+    SENSORY_COUNT,
 };
 pub use evaluation::{action_weights, evaluate_brain, sample_action_from_logits};
 pub use expression::{express_genome, make_action_neuron, make_sensory_neuron};

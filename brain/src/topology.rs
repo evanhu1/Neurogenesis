@@ -4,43 +4,8 @@ use types::{ActionType, BrainState, NeuronId, SensoryReceptor, SynapseEdge};
 pub const SENSORY_COUNT: u32 = SensoryReceptor::TOTAL_NEURON_COUNT;
 pub const ACTION_COUNT: usize = ActionType::ALL.len();
 pub const ACTION_COUNT_U32: u32 = ACTION_COUNT as u32;
-pub const INTER_ID_BASE: u32 = types::INTER_NEURON_ID_BASE;
-pub const ACTION_ID_BASE: u32 = types::ACTION_NEURON_ID_BASE;
-
-pub(crate) use types::inter_neuron_id;
-
-pub fn action_index(action: ActionType) -> usize {
-    ActionType::ALL
-        .iter()
-        .position(|candidate| *candidate == action)
-        .expect("idle has no action neuron")
-}
-
-pub(crate) fn action_neuron_id(index: usize) -> NeuronId {
-    NeuronId(ACTION_ID_BASE + index as u32)
-}
-
-pub(crate) fn is_sensory_id(id: NeuronId) -> bool {
-    id.0 < SENSORY_COUNT
-}
-
-pub(crate) fn is_inter_id(id: NeuronId, num_neurons: u32) -> bool {
-    (INTER_ID_BASE..INTER_ID_BASE + num_neurons).contains(&id.0)
-}
-
-pub(crate) fn is_action_id(id: NeuronId) -> bool {
-    (ACTION_ID_BASE..ACTION_ID_BASE + ACTION_COUNT_U32).contains(&id.0)
-}
-
-pub(crate) fn inter_index(id: NeuronId, num_neurons: usize) -> Option<usize> {
-    let idx = id.0.checked_sub(INTER_ID_BASE)? as usize;
-    (idx < num_neurons).then_some(idx)
-}
-
-pub(crate) fn action_array_index(id: NeuronId) -> Option<usize> {
-    let idx = id.0.checked_sub(ACTION_ID_BASE)? as usize;
-    (idx < ACTION_COUNT).then_some(idx)
-}
+use types::{action_neuron_id, inter_neuron_id};
+pub use types::{ACTION_NEURON_ID_BASE as ACTION_ID_BASE, INTER_NEURON_ID_BASE as INTER_ID_BASE};
 
 pub(crate) fn constrain_weight(weight: f32) -> f32 {
     if weight == 0.0 {
@@ -53,38 +18,29 @@ pub(crate) fn constrain_weight(weight: f32) -> f32 {
 }
 
 pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {
-    let mut total_synapses = 0usize;
-    for sensory_neuron in brain.sensory.iter_mut() {
-        debug_assert_sorted_by_post_neuron_id(&sensory_neuron.synapses);
-        sensory_neuron.action_synapse_start = sensory_neuron
-            .synapses
-            .partition_point(|edge| edge.post_neuron_id.0 < ACTION_ID_BASE);
-        total_synapses += sensory_neuron.synapses.len();
+    let mut total = 0;
+    let mut split = |edges: &[SynapseEdge]| {
+        debug_assert!(
+            edges
+                .windows(2)
+                .all(|pair| pair[0].post_neuron_id <= pair[1].post_neuron_id),
+            "outgoing synapses must stay sorted by post_neuron_id"
+        );
+        total += edges.len();
+        edges.partition_point(|edge| edge.post_neuron_id.0 < ACTION_ID_BASE)
+    };
+    for neuron in &mut brain.sensory {
+        neuron.action_synapse_start = split(&neuron.synapses);
     }
-
-    for inter_neuron in brain.inter.iter_mut() {
-        debug_assert_sorted_by_post_neuron_id(&inter_neuron.synapses);
-        inter_neuron.action_synapse_start = inter_neuron
-            .synapses
-            .partition_point(|edge| edge.post_neuron_id.0 < ACTION_ID_BASE);
-        total_synapses += inter_neuron.synapses.len();
+    for neuron in &mut brain.inter {
+        neuron.action_synapse_start = split(&neuron.synapses);
     }
-
-    brain.synapse_count = total_synapses as u32;
-}
-
-pub(crate) fn debug_assert_sorted_by_post_neuron_id(edges: &[SynapseEdge]) {
-    debug_assert!(
-        edges
-            .windows(2)
-            .all(|pair| pair[0].post_neuron_id <= pair[1].post_neuron_id),
-        "outgoing synapses must stay sorted by post_neuron_id"
-    );
+    brain.synapse_count = total as u32;
 }
 
 pub fn valid_brain_layout(brain: &BrainState) -> bool {
     let count = brain.inter.len();
-    if count > (ACTION_ID_BASE - INTER_ID_BASE) as usize
+    if count > types::MAX_INTER_NEURONS as usize
         || brain.sensory.len() > SENSORY_COUNT as usize
         || brain.action.len() != ACTION_COUNT
         || brain.sensory_mean_activation.len() != brain.sensory.len()
@@ -110,9 +66,9 @@ pub fn valid_brain_layout(brain: &BrainState) -> bool {
                     && edge.eligibility.is_finite()
                     && edge.pending_coactivation.is_finite()
                     && if i < split {
-                        is_inter_id(edge.post_neuron_id, count as u32)
+                        edge.post_neuron_id.inter_index(count).is_some()
                     } else {
-                        is_action_id(edge.post_neuron_id)
+                        edge.post_neuron_id.action_index().is_some()
                     }
             })
     };

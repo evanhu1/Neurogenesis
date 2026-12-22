@@ -91,13 +91,13 @@ impl Simulation {
                 deterministic_action_sample(self.seed, self.turn, organism.id),
             );
             organism.last_action_taken = action;
-            let logit = if action == ActionType::Idle {
+            let logit = if let Some(index) = action.neuron_index() {
+                organism.energy -= cost;
+                decision.brain.action_logits[index]
+            } else {
                 organism.health = (organism.health + organism_health_regeneration(organism))
                     .min(organism.max_health);
                 0.0
-            } else {
-                organism.energy -= cost;
-                decision.brain.action_logits[action_index(action)]
             };
             intents.push(intent_from_selected_action(
                 idx,

@@ -5,8 +5,9 @@ pub fn express_genome(genome: &OrganismGenome) -> BrainState {
     debug_assert_eq!(genome.brain.inter_biases.len(), num_inter);
     debug_assert_eq!(genome.brain.inter_log_time_constants.len(), num_inter);
 
-    let sensory = sensory_receptors_in_order()
-        .map(|(sensory_id, receptor)| make_sensory_neuron(sensory_id, receptor))
+    let sensory = SensoryReceptor::ordered()
+        .enumerate()
+        .map(|(idx, receptor)| make_sensory_neuron(idx as u32, receptor))
         .collect::<Vec<_>>();
 
     let mut inter = Vec::with_capacity(num_inter);
@@ -67,24 +68,14 @@ pub fn make_action_neuron(id: u32, action_type: ActionType) -> ActionNeuronState
     }
 }
 
-fn sensory_receptors_in_order() -> impl Iterator<Item = (u32, SensoryReceptor)> {
-    SensoryReceptor::ordered()
-        .enumerate()
-        .map(|(idx, receptor)| (idx as u32, receptor))
-}
-
 fn wire_birth_synapses_from_genome(
     genome: &OrganismGenome,
     sensory: &mut [SensoryNeuronState],
     inter: &mut [InterNeuronState],
 ) {
-    let max_inter_id = INTER_ID_BASE + inter.len() as u32;
-    let max_action_id = ACTION_ID_BASE + ACTION_COUNT_U32;
-
     for edge in &genome.brain.edges {
-        let post_is_inter = (INTER_ID_BASE..max_inter_id).contains(&edge.post_neuron_id.0);
-        let post_is_action = (ACTION_ID_BASE..max_action_id).contains(&edge.post_neuron_id.0);
-        if !(post_is_inter || post_is_action) {
+        let post_is_inter = edge.post_neuron_id.inter_index(inter.len()).is_some();
+        if !post_is_inter && edge.post_neuron_id.action_index().is_none() {
             continue;
         }
 
@@ -104,25 +95,11 @@ fn wire_birth_synapses_from_genome(
             continue;
         }
 
-        if !(INTER_ID_BASE..max_inter_id).contains(&edge.pre_neuron_id.0) {
-            continue;
-        }
         if post_is_inter && !genome.topology.recurrent_inputs {
             continue;
         }
-        let pre_idx = (edge.pre_neuron_id.0 - INTER_ID_BASE) as usize;
-        let Some(pre) = inter.get_mut(pre_idx) else {
-            continue;
-        };
-        pre.synapses.push(runtime_edge_from_gene(edge));
-    }
-
-    if cfg!(debug_assertions) {
-        for sensory_neuron in sensory.iter() {
-            crate::topology::debug_assert_sorted_by_post_neuron_id(&sensory_neuron.synapses);
-        }
-        for inter_neuron in inter.iter() {
-            crate::topology::debug_assert_sorted_by_post_neuron_id(&inter_neuron.synapses);
+        if let Some(idx) = edge.pre_neuron_id.inter_index(inter.len()) {
+            inter[idx].synapses.push(runtime_edge_from_gene(edge));
         }
     }
 }
