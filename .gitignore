@@ -1,4 +1,5 @@
 /target/
+/target-native/
 web-client/node_modules/
 web-client/dist/
 .DS_Store

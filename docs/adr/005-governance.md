@@ -69,7 +69,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | Batch | Evidence at baseline | Choice and verification | State |
 | --- | --- | --- | --- |
 | Source policy | Line, block, inline, Rust doc and config comments. Clap derives two help strings from docs. | Parse syntax, preserve help as data, lint staged and untracked sources. Compare help, build and tests. | Open |
-| Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | Open |
+| Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | In progress |
 | Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Open |
 | Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Open |
 | Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Open |
@@ -92,6 +92,12 @@ Cargo rejects crate cycles. Browser edges include type imports.
   a six-run sweep of food energy 70 and 80 on seeds 7, 17 and 27 to turn
   240. Local evidence lives in
   `artifacts/research/runs/diagnostics/architecture-main/`.
+
+- **Build outputs** All 1,254 entries under `target-native/` were generated
+  Cargo artifacts from `dc1640e`, including an older arm64 CLI. No project
+  source referenced this directory. Stop tracking the cache and ignore it
+  alongside `target/`. The local files stay on disk. Verified the file hashes,
+  Cargo metadata and a clean source build independent of that directory.
 
 ### Pending confirmation
 
