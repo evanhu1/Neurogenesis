@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+bincode.workspace = true
 ciborium.workspace = true
 sha2.workspace = true
 tempfile.workspace = true

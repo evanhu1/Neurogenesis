@@ -12,7 +12,7 @@ impl App {
             .first()
             .ok_or_else(|| anyhow!("watch needs a target turn"))?
             .parse()?;
-        let mut every = self.report_every;
+        let mut every = self.watch_every;
         let mut i = 1;
         while i < rest.len() {
             match rest[i] {
@@ -30,30 +30,26 @@ impl App {
         if every == 0 {
             return Err(anyhow!("--every must be >= 1"));
         }
-        let current = self
-            .sim
-            .as_ref()
-            .map(|s| s.turn())
-            .ok_or_else(|| anyhow!("no simulation loaded; run `load` first"))?;
+        let current = self.world.simulation().turn();
         if target <= current {
             return Err(anyhow!(
                 "watch target {target} must be > current turn {current}"
             ));
         }
 
-        while self.sim.as_ref().map(|s| s.turn()).unwrap_or(target) < target {
-            let now = self.sim.as_ref().map(|s| s.turn()).unwrap_or(target);
+        while self.world.simulation().turn() < target {
+            let now = self.world.simulation().turn();
             let step = every.min(target - now);
-            self.advance(step)?;
+            self.world.advance(step);
             self.emit_watch_row(fmt, out)?;
         }
         Ok(())
     }
 
     fn emit_watch_row(&self, fmt: Format, out: &mut impl Write) -> Result<()> {
-        let ctx = self.read_ctx()?;
+        let ctx = self.world.read(self.format);
         let scorecard = ctx.live_scorecard();
-        let sim = ctx.sim;
+        let sim = self.world.simulation();
         let turn = sim.turn();
         let pop = sim.organisms().len() as u64;
         let descendants = sim.organisms().iter().filter(|o| o.generation > 0).count() as u64;

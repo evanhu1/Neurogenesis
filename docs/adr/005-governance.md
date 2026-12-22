@@ -70,8 +70,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | --- | --- | --- | --- |
 | Source policy | Line, block, inline, Rust doc and config comments. Clap derives two help strings from docs. | Parse syntax, preserve help as data, lint staged and untracked sources. Compare help, build and tests. | [Done](006-source-policy.md) |
 | Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | In progress |
-| Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | In progress |
-| Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Open |
+| Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Done |
+| Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Done |
 | Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Open |
 | Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | Open |
 | Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Open |
@@ -113,6 +113,20 @@ Cargo rejects crate cycles. Browser edges include type imports.
   actual baseline remain distinct. Removed TOML from `views`. Compared 14
   release CLI files, all six sweep runs, HTTP responses, repeated overrides,
   unknown keys and an unmodified seed configuration. Tests and lint passed.
+
+- **World lifetime** `views::World` privately couples the simulation to its
+  recorder. Constructors either produce a usable world or return an error.
+  Read mode tolerates absent history. Update mode starts partial recording
+  only when a path was requested. A save checks the recording destination.
+  The CLI and TUI keep presentation settings only. Their watch cadence still
+  works for a new, unrecorded session. The server and CLI use the same
+  overrides, scaling, founder decoder and 10,000-turn default. One interval
+  snapshot now supplies both the pooled and granular scorecard.
+- **Review** Compared 14 CLI outputs, TUI saves, disabled and custom history,
+  recovery and rejected mismatches, and HTTP responses against the original
+  binaries. A live stream from turn 9 through 12 produced the same deltas,
+  focused details, pause receipt and disk bytes. The concurrent step returned
+  409. After save, an independent step reached 13. Tests and lint passed.
 
 ### Pending confirmation
 

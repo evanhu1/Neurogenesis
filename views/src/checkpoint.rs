@@ -1,4 +1,4 @@
-use crate::{sibling_metrics_path, Recorder};
+use crate::Recorder;
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -49,7 +49,7 @@ fn validate_history(sim: &Simulation, recorder: &Recorder) -> Result<()> {
     Ok(())
 }
 
-pub fn load_checkpoint(
+pub(super) fn load_checkpoint(
     world: &str,
     metrics: Option<&str>,
 ) -> Result<(Simulation, Option<Recorder>)> {
@@ -94,6 +94,27 @@ pub fn load_checkpoint(
         sim.turn());
     validate_history(&sim, &saved.recorder)?;
     Ok((sim, Some(saved.recorder)))
+}
+
+pub fn resolve_metrics_path(
+    world_path: &str,
+    explicit: Option<&str>,
+    no_metrics: bool,
+) -> Option<String> {
+    if no_metrics {
+        return None;
+    }
+    if let Some(p) = explicit {
+        return Some(p.to_string());
+    }
+    Some(sibling_metrics_path(world_path))
+}
+
+pub fn sibling_metrics_path(world_path: &str) -> String {
+    PathBuf::from(world_path)
+        .with_extension("metrics")
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn output_path(path: &Path) -> Result<PathBuf> {
@@ -144,7 +165,7 @@ fn stage(path: &Path) -> Result<NamedTempFile> {
         .with_context(|| format!("staging '{}'", path.display()))
 }
 
-pub fn save_checkpoint(
+pub(super) fn save_checkpoint(
     sim: &Simulation,
     world_path: &str,
     recording: Option<(&Recorder, &str)>,

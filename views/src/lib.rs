@@ -2,73 +2,40 @@ mod checkpoint;
 pub mod dashboards;
 pub mod inspect_ext;
 pub mod output;
+mod world;
 
-pub use checkpoint::{destination_metrics, load_checkpoint, save_checkpoint};
+pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_path};
 pub use dashboards::{eco, genome, lineage, timeseries};
 pub use inspect_ext::{brain, decide, find};
+pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
+use world::{EcoSample, Recorder};
 
 use anyhow::{anyhow, Result};
-use config::WorldConfigSource;
-use metrics::{
-    compute_scorecard, ingest_tick, register_existing, register_founders, IntervalMetrics,
-    IntervalSeries, Ledger, Scorecard,
-};
+use metrics::{compute_scorecard, IntervalMetrics, Scorecard};
 use output::{opt, Format, Stats};
 use serde_json::json;
 use std::io::Write;
-use std::path::PathBuf;
-use types::EntityId;
 use world_sim::Simulation;
 
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct Recorder {
-    pub ledger: Ledger,
-    pub intervals: IntervalSeries,
-    gene_means_at_start: std::collections::BTreeMap<String, f64>,
-    pub samples: Vec<EcoSample>,
-    pub started_turn: u64,
-    pub recorded_through_turn: u64,
-}
-
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-pub struct EcoSample {
-    pub population: u32,
-    pub descendants: u32,
-    pub food: u32,
-    pub births: u32,
-    pub deaths: u32,
-    pub starvations: u32,
-    pub age_deaths: u32,
-    pub predations: u32,
-    pub consumptions: u32,
-    pub reproductions: u32,
-}
-
 pub struct ReadCtx<'a> {
-    pub sim: &'a Simulation,
-    pub recorder: Option<&'a Recorder>,
-    pub report_every: u64,
-    pub format: Format,
-    pub scaled: bool,
+    sim: &'a Simulation,
+    recorder: Option<&'a Recorder>,
+    format: Format,
+}
+
+impl Recorder {
+    fn scorecard(&self, intervals: &[IntervalMetrics]) -> (Scorecard, usize, bool) {
+        let mut scores = compute_scorecard(intervals);
+        scores.window_start_tick = scores.window_start_tick.max(self.started_turn);
+        scores.window_end_tick = scores.window_end_tick.max(self.started_turn);
+        (scores, intervals.len(), self.started_turn > 0)
+    }
 }
 
 impl ReadCtx<'_> {
     pub fn live_scorecard(&self) -> Option<(Scorecard, usize, bool)> {
         let rec = self.recorder?;
-        let intervals = rec.intervals.snapshot();
-        let mut scores = compute_scorecard(&intervals);
-        scores.window_start_tick = scores.window_start_tick.max(rec.started_turn);
-        scores.window_end_tick = scores.window_end_tick.max(rec.started_turn);
-        Some((
-            scores,
-            intervals.len(),
-            rec.started_turn > 0 || rec.recorded_through_turn != self.sim.turn(),
-        ))
-    }
-
-    pub fn live_intervals(&self) -> Option<Vec<IntervalMetrics>> {
-        let rec = self.recorder?;
-        Some(rec.intervals.snapshot())
+        Some(rec.scorecard(&rec.intervals.snapshot()))
     }
 }
 
@@ -85,119 +52,6 @@ pub fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a st
     (fmt, rest)
 }
 
-pub fn resolve_metrics_path(
-    world_path: &str,
-    explicit: Option<&str>,
-    no_metrics: bool,
-) -> Option<String> {
-    if no_metrics {
-        return None;
-    }
-    if let Some(p) = explicit {
-        return Some(p.to_string());
-    }
-    Some(sibling_metrics_path(world_path))
-}
-
-pub fn sibling_metrics_path(world_path: &str) -> String {
-    PathBuf::from(world_path)
-        .with_extension("metrics")
-        .to_string_lossy()
-        .into_owned()
-}
-
-pub struct NewWorldParams {
-    pub config_path: String,
-    pub seed: u64,
-    pub report_every: u64,
-    pub threads: Option<u32>,
-    pub scale: Option<(u32, u32)>,
-    pub sets: Vec<(String, String)>,
-    pub founder_genome_pool: Vec<types::OrganismGenome>,
-}
-
-pub struct BuiltWorld {
-    pub sim: Simulation,
-    pub report_every: u64,
-    pub scaled: bool,
-}
-
-pub fn build_world(params: NewWorldParams) -> Result<BuiltWorld> {
-    let mut config = WorldConfigSource::read(&params.config_path)?.resolve(&params.sets)?;
-    if let Some(t) = params.threads {
-        config.intent_parallel_threads = t;
-    }
-    if let Some((w, p)) = params.scale {
-        config.world_width = w;
-        config.num_organisms = p;
-    }
-    let mut sim =
-        Simulation::new_with_founder_genome_pool(config, params.seed, params.founder_genome_pool)?;
-    sim.set_experiment_scaled(params.scale.is_some());
-    Ok(BuiltWorld {
-        sim,
-        report_every: params.report_every,
-        scaled: params.scale.is_some(),
-    })
-}
-
-pub fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
-    let mut ledger = Ledger::new();
-    let started_turn = sim.turn();
-    if started_turn == 0 {
-        register_founders(&mut ledger, sim.organisms());
-    } else {
-        register_existing(&mut ledger, sim.organisms());
-    }
-    Recorder {
-        ledger,
-        intervals: IntervalSeries::new(report_every),
-        gene_means_at_start: dashboards::gene_means(sim.organisms()),
-        samples: Vec::new(),
-        started_turn,
-        recorded_through_turn: started_turn,
-    }
-}
-
-pub fn advance(sim: &mut Simulation, mut recorder: Option<&mut Recorder>, n: u64) {
-    for _ in 0..n {
-        tick_recording(sim, recorder.as_deref_mut());
-    }
-}
-
-pub fn tick_recording(sim: &mut Simulation, recorder: Option<&mut Recorder>) -> types::TickDelta {
-    let delta = sim.tick();
-    if let Some(rec) = recorder {
-        let turn = sim.turn();
-        rec.recorded_through_turn = turn;
-        ingest_tick(
-            &mut rec.ledger,
-            &mut rec.intervals,
-            &delta,
-            sim.action_records(),
-        );
-        let descendants = rec.ledger.descendant_population();
-        let org_deaths = delta
-            .removed_positions
-            .iter()
-            .filter(|r| matches!(r.entity_id, EntityId::Organism(_)))
-            .count() as u32;
-        rec.samples.push(EcoSample {
-            population: delta.metrics.organisms,
-            descendants,
-            food: sim.foods().len() as u32,
-            births: delta.spawned.len() as u32,
-            deaths: org_deaths,
-            starvations: delta.metrics.starvations_last_turn as u32,
-            age_deaths: delta.metrics.age_deaths_last_turn as u32,
-            predations: delta.metrics.predations_last_turn as u32,
-            consumptions: delta.metrics.consumptions_last_turn as u32,
-            reproductions: delta.metrics.reproductions_last_turn as u32,
-        });
-    }
-    delta
-}
-
 pub fn turn(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, _) = take_format(ctx.format, args);
     let t = ctx.sim.turn();
@@ -210,22 +64,24 @@ pub fn turn(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
 
 pub fn scorecard(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, _) = take_format(ctx.format, args);
-    let Some((p, n_intervals, partial)) = ctx.live_scorecard() else {
+    let Some(rec) = ctx.recorder else {
         anyhow::bail!("recording is off; advance a world with a metric sidecar before `scorecard`");
     };
-    let intervals = ctx.live_intervals().unwrap_or_default();
+    let intervals = rec.intervals.snapshot();
+    let (p, n_intervals, partial) = rec.scorecard(&intervals);
+    let report_every = rec.intervals.report_every();
     if fmt.is_json() {
         let mut v = scorecard_value(&p, n_intervals, partial);
-        v["scaled"] = json!(ctx.scaled);
+        v["scaled"] = json!(ctx.sim.experiment_scaled());
         v["granular"] = json!({
-            "report_every": ctx.report_every,
+            "report_every": report_every,
             "window_start_tick": p.window_start_tick,
             "window_end_tick": p.window_end_tick,
             "intervals": intervals,
         });
         return writeln!(out, "{v}").map_err(Into::into);
     }
-    let tag = match (partial, ctx.scaled) {
+    let tag = match (partial, ctx.sim.experiment_scaled()) {
         (true, true) => "  [PARTIAL window; scaled: non-canonical]",
         (true, false) => "  [PARTIAL window]",
         (false, true) => "  [scaled: non-canonical]",
@@ -234,7 +90,7 @@ pub fn scorecard(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<(
     writeln!(
         out,
         "scorecard over ({}, {}]  ({n_intervals} interval(s), report_every={}){tag}",
-        p.window_start_tick, p.window_end_tick, ctx.report_every
+        p.window_start_tick, p.window_end_tick, report_every
     )?;
     let outcomes = p.outcomes;
     let c = outcomes.counts;
@@ -289,7 +145,7 @@ pub fn scorecard(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<(
 pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, _) = take_format(ctx.format, args);
     let scorecard = ctx.live_scorecard();
-    let scaled = ctx.scaled;
+    let scaled = ctx.sim.experiment_scaled();
     let sim = ctx.sim;
     let orgs = sim.organisms();
     let pop = orgs.len();

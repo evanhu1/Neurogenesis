@@ -18,10 +18,8 @@ use tower_http::cors::CorsLayer;
 use tracing::{error, info, warn};
 use types::OrganismGenome;
 use uuid::Uuid;
-use views::{ReadCtx, Recorder};
-use world_sim::{SimError, Simulation};
-
-const DEFAULT_REPORT_EVERY: u64 = 10_000;
+use views::{NewWorldParams, OpenMode, ReadCtx, World, DEFAULT_REPORT_EVERY};
+use world_sim::Simulation;
 
 #[derive(Clone)]
 struct AppState {
@@ -82,50 +80,22 @@ fn world_bin_path(root: &FsPath, name: &str) -> PathBuf {
     root.join(format!("{name}.bin"))
 }
 
-struct Loaded {
-    sim: Simulation,
-    recorder: Option<Recorder>,
-    report_every: u64,
-}
-
-fn load_bundle(root: &FsPath, name: &str) -> Result<Loaded, AppError> {
+fn load_bundle(root: &FsPath, name: &str, mode: OpenMode) -> Result<World, AppError> {
     valid_world_name(name)?;
     let path = world_bin_path(root, name);
     if !path.exists() {
         return Err(AppError::NotFound(format!("world '{name}' not found")));
     }
-    let world = path.to_string_lossy();
-    let metrics = views::sibling_metrics_path(&world);
-    let (sim, recorder) = views::load_checkpoint(&world, Some(&metrics))
-        .map_err(|e| AppError::BadRequest(format!("loading world '{name}': {e:#}")))?;
-    let report_every = recorder
-        .as_ref()
-        .map_or(DEFAULT_REPORT_EVERY, |rec| rec.intervals.report_every());
-    Ok(Loaded {
-        sim,
-        recorder,
-        report_every,
-    })
+    let path = path.to_string_lossy();
+    World::open(&path, Some(&views::sibling_metrics_path(&path)), mode)
+        .map_err(|e| AppError::BadRequest(format!("loading world '{name}': {e:#}")))
 }
 
-fn load_for_update(root: &FsPath, name: &str) -> Result<Loaded, AppError> {
-    let mut loaded = load_bundle(root, name)?;
-    if loaded.recorder.is_none() {
-        loaded.recorder = Some(views::start_recording(&loaded.sim, loaded.report_every));
-    }
-    Ok(loaded)
-}
-
-fn save_bundle(
-    root: &FsPath,
-    name: &str,
-    sim: &Simulation,
-    recorder: Option<&Recorder>,
-) -> Result<(), AppError> {
+fn save_bundle(root: &FsPath, name: &str, world: &World) -> Result<(), AppError> {
     let path = world_bin_path(root, name);
-    let world = path.to_string_lossy();
-    let metrics = views::sibling_metrics_path(&world);
-    views::save_checkpoint(sim, &world, recorder.map(|rec| (rec, metrics.as_str())))
+    let path = path.to_string_lossy();
+    world
+        .save(&path, Some(&views::sibling_metrics_path(&path)))
         .map_err(|e| AppError::Internal(format!("saving world '{name}': {e:#}")))
 }
 
@@ -134,16 +104,10 @@ fn json_bytes_response(bytes: Vec<u8>) -> Response {
 }
 
 fn run_read(
-    loaded: &Loaded,
+    loaded: &World,
     f: impl FnOnce(&ReadCtx, &mut Vec<u8>) -> anyhow::Result<()>,
 ) -> Result<Vec<u8>, AppError> {
-    let ctx = ReadCtx {
-        sim: &loaded.sim,
-        recorder: loaded.recorder.as_ref(),
-        report_every: loaded.report_every,
-        format: views::output::Format::Json,
-        scaled: loaded.sim.experiment_scaled(),
-    };
+    let ctx = loaded.read(views::output::Format::Json);
     let mut buf = Vec::new();
     f(&ctx, &mut buf).map_err(|e| AppError::BadRequest(e.to_string()))?;
     Ok(buf)
@@ -152,10 +116,10 @@ fn run_read(
 async fn blocking_read(
     root: Arc<PathBuf>,
     name: String,
-    f: impl FnOnce(&Loaded) -> Result<Vec<u8>, AppError> + Send + 'static,
+    f: impl FnOnce(&World) -> Result<Vec<u8>, AppError> + Send + 'static,
 ) -> Result<Response, AppError> {
     let bytes = tokio::task::spawn_blocking(move || {
-        let loaded = load_bundle(&root, &name)?;
+        let loaded = load_bundle(&root, &name, OpenMode::Read)?;
         f(&loaded)
     })
     .await
@@ -197,12 +161,6 @@ impl IntoResponse for AppError {
             message,
         };
         (status, Json(error)).into_response()
-    }
-}
-
-impl From<SimError> for AppError {
-    fn from(value: SimError) -> Self {
-        AppError::BadRequest(value.to_string())
     }
 }
 
@@ -321,18 +279,8 @@ fn new_state(cli: &Cli) -> Result<AppState, AppError> {
     })?;
 
     let founder_genome_pool = if let Some(snapshot_path) = &cli.seed_genome_snapshot {
-        let bytes = std::fs::read(snapshot_path).map_err(|err| {
-            AppError::Internal(format!(
-                "failed to read seed genome snapshot {}: {err}",
-                snapshot_path.display()
-            ))
-        })?;
-        let genome = bincode::deserialize(&bytes).map_err(|err| {
-            AppError::Internal(format!(
-                "failed to decode seed genome snapshot {}: {err}",
-                snapshot_path.display()
-            ))
-        })?;
+        let genome = views::load_founder_genome(snapshot_path)
+            .map_err(|err| AppError::Internal(err.to_string()))?;
         info!("seeding worlds from snapshot {}", snapshot_path.display());
         vec![genome]
     } else {
@@ -451,16 +399,6 @@ fn build_new_world(
         })
         .collect::<Result<_, _>>()?;
 
-    let mut config = config::WorldConfigSource::read(&config_path)
-        .and_then(|source| source.resolve(&sets))
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-    if let Some(threads) = req.threads {
-        config.intent_parallel_threads = threads;
-    }
-    if let Some([width, pop]) = req.scale {
-        config.world_width = width;
-        config.num_organisms = pop;
-    }
     let report_every = req.report_every.unwrap_or(DEFAULT_REPORT_EVERY);
     if !req.founder_genomes.is_empty() && !pool.is_empty() {
         return Err(AppError::BadRequest(
@@ -477,14 +415,18 @@ fn build_new_world(
     } else {
         pool.to_vec()
     };
-    if report_every == 0 {
-        return Err(AppError::BadRequest("report_every must be positive".into()));
-    }
-    let mut sim = Simulation::new_with_founder_genome_pool(config, seed, founders)?;
-    sim.set_experiment_scaled(req.scale.is_some());
-    let recorder = views::start_recording(&sim, report_every);
-    save_bundle(root, &name, &sim, Some(&recorder))?;
-    let snapshot = WorldSnapshotView::from(&sim);
+    let world = World::create(NewWorldParams {
+        config_path: &config_path,
+        seed,
+        report_every: Some(report_every),
+        threads: req.threads,
+        scale: req.scale.map(|[width, population]| (width, population)),
+        sets: &sets,
+        founder_genome_pool: founders,
+    })
+    .map_err(|err| AppError::BadRequest(err.to_string()))?;
+    save_bundle(root, &name, &world)?;
+    let snapshot = WorldSnapshotView::from(world.simulation());
     Ok(WorldResponse { name, snapshot })
 }
 
@@ -494,8 +436,8 @@ async fn get_snapshot(
 ) -> Result<Json<WorldSnapshotView>, AppError> {
     let root = state.world_root.clone();
     let view = tokio::task::spawn_blocking(move || -> Result<WorldSnapshotView, AppError> {
-        let sim = load_bundle(&root, &name)?.sim;
-        Ok(WorldSnapshotView::from(&sim))
+        let world = load_bundle(&root, &name, OpenMode::Read)?;
+        Ok(WorldSnapshotView::from(world.simulation()))
     })
     .await
     .map_err(|e| AppError::Internal(format!("snapshot worker join error: {e}")))??;
@@ -518,8 +460,8 @@ async fn get_organism(
 ) -> Result<Json<OrganismDetail>, AppError> {
     let root = state.world_root.clone();
     let detail = tokio::task::spawn_blocking(move || -> Result<OrganismDetail, AppError> {
-        let sim = load_bundle(&root, &name)?.sim;
-        organism_detail(&sim, types::OrganismId(id))
+        let world = load_bundle(&root, &name, OpenMode::Read)?;
+        organism_detail(world.simulation(), types::OrganismId(id))
             .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
     })
     .await
@@ -536,16 +478,12 @@ async fn step_world(
     let writer = state.writer(&name)?;
     let response = tokio::task::spawn_blocking(move || -> Result<WorldResponse, AppError> {
         let _writer = writer;
-        let mut loaded = load_for_update(&root, &name)?;
-        views::advance(
-            &mut loaded.sim,
-            loaded.recorder.as_mut(),
-            req.count.max(1) as u64,
-        );
-        save_bundle(&root, &name, &loaded.sim, loaded.recorder.as_ref())?;
+        let mut loaded = load_bundle(&root, &name, OpenMode::Update)?;
+        loaded.advance(u64::from(req.count.max(1)));
+        save_bundle(&root, &name, &loaded)?;
         Ok(WorldResponse {
             name,
-            snapshot: WorldSnapshotView::from(&loaded.sim),
+            snapshot: WorldSnapshotView::from(loaded.simulation()),
         })
     })
     .await
@@ -562,19 +500,15 @@ async fn run_to_world(
     let writer = state.writer(&name)?;
     let response = tokio::task::spawn_blocking(move || -> Result<WorldResponse, AppError> {
         let _writer = writer;
-        let mut loaded = load_for_update(&root, &name)?;
-        let current = loaded.sim.turn();
+        let mut loaded = load_bundle(&root, &name, OpenMode::Update)?;
+        let current = loaded.simulation().turn();
         if req.turn > current {
-            views::advance(
-                &mut loaded.sim,
-                loaded.recorder.as_mut(),
-                req.turn - current,
-            );
-            save_bundle(&root, &name, &loaded.sim, loaded.recorder.as_ref())?;
+            loaded.advance(req.turn - current);
+            save_bundle(&root, &name, &loaded)?;
         }
         Ok(WorldResponse {
             name,
-            snapshot: WorldSnapshotView::from(&loaded.sim),
+            snapshot: WorldSnapshotView::from(loaded.simulation()),
         })
     })
     .await
@@ -777,7 +711,7 @@ async fn stream_world(
 ) -> Result<Response, AppError> {
     let writer = state.writer(&name)?;
     let root = state.world_root.clone();
-    let loaded = tokio::task::spawn_blocking(move || load_for_update(&root, &name))
+    let loaded = tokio::task::spawn_blocking(move || load_bundle(&root, &name, OpenMode::Update))
         .await
         .map_err(|e| AppError::Internal(format!("stream load worker join error: {e}")))??;
     Ok(ws.on_upgrade(move |socket| {
@@ -797,17 +731,12 @@ async fn stream_loop(
     socket: WebSocket,
     root: Arc<PathBuf>,
     writer: Writer,
-    loaded: Loaded,
+    mut world: World,
     tps: u32,
 ) {
     use tokio::time::Instant;
-    let Loaded {
-        mut sim,
-        mut recorder,
-        ..
-    } = loaded;
     let (mut sender, mut receiver) = socket.split();
-    let initial = StreamFrame::StateSnapshot(WorldSnapshotView::from(&sim));
+    let initial = StreamFrame::StateSnapshot(WorldSnapshotView::from(world.simulation()));
     if send_frame(&mut sender, &initial).await.is_err() {
         return;
     }
@@ -839,15 +768,15 @@ async fn stream_loop(
             }
             _ = tokio::time::sleep_until(next_tick) => {
                 next_tick = Instant::now() + step_delay;
-                let delta = views::tick_recording(&mut sim, recorder.as_mut());
-                let frame = StreamFrame::TickDelta(TickDeltaView::new(delta, &sim));
+                let delta = world.tick();
+                let frame = StreamFrame::TickDelta(TickDeltaView::new(delta, world.simulation()));
                 if send_frame(&mut sender, &frame).await.is_err() {
                     break;
                 }
             }
         }
         if let Some(id) = focus.filter(|_| Instant::now() >= next_detail) {
-            if let Some(detail) = organism_detail(&sim, id) {
+            if let Some(detail) = organism_detail(world.simulation(), id) {
                 if send_frame(&mut sender, &StreamFrame::OrganismDetail(detail))
                     .await
                     .is_err()
@@ -861,9 +790,9 @@ async fn stream_loop(
         }
     }
 
-    let turn = sim.turn();
+    let turn = world.simulation().turn();
     let result = tokio::task::spawn_blocking(move || {
-        let result = save_bundle(&root, &writer.name, &sim, recorder.as_ref());
+        let result = save_bundle(&root, &writer.name, &world);
         drop(writer);
         result
     })

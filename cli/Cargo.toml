@@ -7,7 +7,6 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 serde_json.workspace = true
-bincode.workspace = true
 ratatui = "0.30"
 config = { path = "../config" }
 world-sim = { path = "../world-sim", features = ["instrumentation"] }

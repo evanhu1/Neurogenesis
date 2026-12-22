@@ -8,13 +8,10 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use views::output::Format;
 use views::{
-    advance, build_world, destination_metrics, load_checkpoint, resolve_metrics_path,
-    save_checkpoint, start_recording, take_format, NewWorldParams, ReadCtx, Recorder,
+    destination_metrics, resolve_metrics_path, take_format, NewWorldParams, OpenMode, World,
+    DEFAULT_REPORT_EVERY,
 };
-use world_sim::Simulation;
 
-pub(crate) const DEFAULT_CONFIG: &str = config::CANONICAL_WORLD_CONFIG_PATH;
-pub(crate) const REPORT_EVERY: u64 = 10_000;
 const DEFAULT_OUT_DIR: &str = "artifacts/research/runs";
 
 pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
@@ -28,7 +25,7 @@ pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
 }
 
 fn is_mutating(cmd: &str) -> bool {
-    matches!(cmd, "new" | "step" | "run-to" | "watch")
+    matches!(cmd, "step" | "run-to" | "watch")
 }
 
 fn is_read_only(cmd: &str) -> bool {
@@ -165,102 +162,55 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
         return tui::run_tui_cli(&cmd_args, in_path.as_deref(), metrics_flag, no_metrics);
     }
 
-    let mut app = App {
-        sim: None,
-        recorder: None,
-        report_every: REPORT_EVERY,
-        format: Format::Json,
-        scaled: false,
-    };
     let mut out = io::stdout().lock();
-    let mutating = is_mutating(cmd);
-
-    let destination = if cmd == "new" {
+    if cmd == "new" {
         let dest = out_path.ok_or_else(|| anyhow!("`new` needs --out <world.bin>"))?;
-        build_world_cli(&mut app, &cmd_args, &mut out)?;
-        if !no_metrics {
-            app.start_recording()?;
-        }
+        let app = build_world_cli(&cmd_args, Format::Json, no_metrics, &mut out)?;
         let metrics = resolve_metrics_path(&dest, metrics_flag.as_deref(), no_metrics);
-        Some((dest, metrics))
-    } else {
-        let source = in_path.ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
-        let metrics = resolve_metrics_path(&source, metrics_flag.as_deref(), no_metrics);
-        let (sim, recorder) = load_checkpoint(&source, metrics.as_deref())?;
-        app.scaled = sim.experiment_scaled();
-        app.sim = Some(sim);
-        if let Some(rec) = recorder {
-            app.report_every = rec.intervals.report_every();
-            app.recorder = Some(rec);
-        } else if mutating && !no_metrics {
-            app.start_recording()?;
-        }
-        let destination = if mutating {
-            let dest = out_path.unwrap_or_else(|| source.clone());
-            let metrics = destination_metrics(&source, metrics.as_deref(), &dest)?;
-            Some((dest, metrics))
-        } else {
-            None
-        };
-        app.run_oneshot(cmd, &cmd_args, &mut out)?;
-        destination
-    };
+        out.flush()?;
+        return app.world.save(&dest, metrics.as_deref());
+    }
 
+    let source = in_path.ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
+    let metrics = resolve_metrics_path(&source, metrics_flag.as_deref(), no_metrics);
+    let mode = if is_mutating(cmd) {
+        OpenMode::Update
+    } else {
+        OpenMode::Read
+    };
+    let mut app = App::open(&source, metrics.as_deref(), mode, Format::Json)?;
+    let destination = if mode == OpenMode::Update {
+        let dest = out_path.as_deref().unwrap_or(&source);
+        Some((
+            dest,
+            destination_metrics(&source, metrics.as_deref(), dest)?,
+        ))
+    } else {
+        None
+    };
+    app.run_oneshot(cmd, &cmd_args, &mut out)?;
     out.flush()?;
     if let Some((dest, metrics)) = destination {
-        save_checkpoint(
-            app.sim.as_ref().expect("world loaded"),
-            &dest,
-            app.recorder.as_ref().zip(metrics.as_deref()),
-        )?;
+        app.world.save(dest, metrics.as_deref())?;
     }
     Ok(())
 }
 
-pub(crate) struct App {
-    pub(crate) sim: Option<Simulation>,
-    pub(crate) recorder: Option<Recorder>,
-    pub(crate) report_every: u64,
-    pub(crate) format: Format,
-    pub(crate) scaled: bool,
+struct App {
+    world: World,
+    format: Format,
+    watch_every: u64,
 }
 
 impl App {
-    fn sim(&mut self) -> Result<&mut Simulation> {
-        self.sim
-            .as_mut()
-            .ok_or_else(|| anyhow!("no world loaded (use --in <world.bin>)"))
-    }
-
-    pub(crate) fn read_ctx(&self) -> Result<ReadCtx<'_>> {
-        Ok(ReadCtx {
-            sim: self
-                .sim
-                .as_ref()
-                .ok_or_else(|| anyhow!("no world loaded (use --in <world.bin>)"))?,
-            recorder: self.recorder.as_ref(),
-            report_every: self.report_every,
-            format: self.format,
-            scaled: self.scaled,
+    fn open(path: &str, metrics: Option<&str>, mode: OpenMode, format: Format) -> Result<Self> {
+        let world = World::open(path, metrics, mode)?;
+        let watch_every = world.report_every().unwrap_or(DEFAULT_REPORT_EVERY);
+        Ok(Self {
+            world,
+            format,
+            watch_every,
         })
-    }
-
-    pub(crate) fn start_recording(&mut self) -> Result<()> {
-        let sim = self
-            .sim
-            .as_ref()
-            .ok_or_else(|| anyhow!("no world loaded to record"))?;
-        self.recorder = Some(start_recording(sim, self.report_every));
-        Ok(())
-    }
-
-    pub(crate) fn advance(&mut self, n: u64) -> Result<()> {
-        let sim = self
-            .sim
-            .as_mut()
-            .ok_or_else(|| anyhow!("no world loaded (use --in <world.bin>)"))?;
-        advance(sim, self.recorder.as_mut(), n);
-        Ok(())
     }
 
     pub(crate) fn run_oneshot(
@@ -288,7 +238,7 @@ impl App {
         args: &[&str],
         out: &mut impl Write,
     ) -> Result<()> {
-        let ctx = self.read_ctx()?;
+        let ctx = self.world.read(self.format);
         match cmd {
             "turn" => views::turn(&ctx, args, out),
             "scorecard" | "pillars" => views::scorecard(&ctx, args, out),
@@ -353,10 +303,10 @@ impl App {
         if n == 0 {
             bail!("bench needs N >= 1");
         }
-        let recording = self.recorder.is_some();
-        let threads = self.sim()?.config().intent_parallel_threads;
+        let recording = self.world.report_every().is_some();
+        let threads = self.world.simulation().config().intent_parallel_threads;
         let start = std::time::Instant::now();
-        self.advance(n)?;
+        self.world.advance(n);
         let elapsed = start.elapsed().as_secs_f64();
         let tps = if elapsed > 0.0 {
             n as f64 / elapsed
@@ -364,7 +314,7 @@ impl App {
             0.0
         };
         let ns_per_tick = if n > 0 { elapsed * 1e9 / n as f64 } else { 0.0 };
-        let turn = self.sim()?.turn();
+        let turn = self.world.simulation().turn();
         if fmt.is_json() {
             return writeln!(
                 out,
@@ -397,7 +347,7 @@ impl App {
     fn step(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
         let (fmt, rest) = take_format(self.format, args);
         let n: u64 = rest.first().map(|s| s.parse()).transpose()?.unwrap_or(1);
-        self.advance(n)?;
+        self.world.advance(n);
         self.emit_turn(fmt, out)
     }
 
@@ -407,35 +357,35 @@ impl App {
             .first()
             .ok_or_else(|| anyhow!("run-to needs a target turn"))?
             .parse()?;
-        let current = self.sim()?.turn();
+        let current = self.world.simulation().turn();
         if target < current {
             bail!("run-to target {target} is behind current turn {current}");
         }
         if target > current {
-            self.advance(target - current)?;
+            self.world.advance(target - current);
         }
         self.emit_turn(fmt, out)
     }
 
-    pub(crate) fn emit_turn(&mut self, fmt: Format, out: &mut impl Write) -> Result<()> {
-        let t = self.sim()?.turn();
-        if fmt.is_json() {
-            writeln!(out, "{}", json!({ "turn": t })).map_err(Into::into)
-        } else {
-            writeln!(out, "turn = {t}").map_err(Into::into)
-        }
+    fn emit_turn(&self, fmt: Format, out: &mut impl Write) -> Result<()> {
+        views::turn(&self.world.read(fmt), &[], out)
     }
 }
 
-pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let mut config_path = DEFAULT_CONFIG.to_string();
+fn build_world_cli(
+    args: &[&str],
+    format: Format,
+    no_metrics: bool,
+    out: &mut impl Write,
+) -> Result<App> {
+    let mut config_path = config::CANONICAL_WORLD_CONFIG_PATH.to_string();
     let mut seed: u64 = 0;
-    let mut report_every: u64 = REPORT_EVERY;
+    let mut report_every = DEFAULT_REPORT_EVERY;
     let mut threads: Option<u32> = None;
     let mut scale: Option<(u32, u32)> = None;
     let mut seed_genome_snapshot: Option<String> = None;
     let mut sets: Vec<(String, String)> = Vec::new();
-    let (fmt, args) = take_format(app.format, args);
+    let (fmt, args) = take_format(format, args);
     let mut i = 0;
     while i < args.len() {
         match args[i] {
@@ -511,26 +461,21 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
         }
     }
 
-    let founder_genome_pool = if let Some(path) = seed_genome_snapshot.as_deref() {
-        let file = std::fs::File::open(path)
-            .map_err(|e| anyhow!("cannot open seed genome snapshot `{path}`: {e}"))?;
-        let genome = bincode::deserialize_from(file)
-            .map_err(|e| anyhow!("cannot decode seed genome snapshot `{path}`: {e}"))?;
-        vec![genome]
-    } else {
-        Vec::new()
+    let founder_genome_pool = match seed_genome_snapshot {
+        Some(path) => vec![views::load_founder_genome(path)?],
+        None => Vec::new(),
     };
-    let built = build_world(NewWorldParams {
-        config_path: config_path.clone(),
+    let world = World::create(NewWorldParams {
+        config_path: &config_path,
         seed,
-        report_every,
+        report_every: (!no_metrics).then_some(report_every),
         threads,
         scale,
-        sets: sets.clone(),
+        sets: &sets,
         founder_genome_pool,
     })?;
-    let sim = built.sim;
-    let scaled = built.scaled;
+    let sim = world.simulation();
+    let scaled = sim.experiment_scaled();
     if fmt.is_json() {
         writeln!(
             out,
@@ -565,9 +510,9 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
             sim.organisms().len(),
         )?;
     }
-    app.sim = Some(sim);
-    app.recorder = None;
-    app.report_every = report_every;
-    app.scaled = scaled;
-    Ok(())
+    Ok(App {
+        world,
+        format,
+        watch_every: report_every,
+    })
 }

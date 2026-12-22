@@ -1,4 +1,4 @@
-use crate::{build_world_cli, App, REPORT_EVERY};
+use crate::{build_world_cli, App};
 use anyhow::{anyhow, bail, Result};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -9,7 +9,7 @@ use ratatui::{DefaultTerminal, Frame};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 use views::output::Format;
-use views::{destination_metrics, load_checkpoint, resolve_metrics_path, save_checkpoint};
+use views::{destination_metrics, resolve_metrics_path, OpenMode};
 
 const ADVANCE_CHUNK: u64 = 200;
 const SCROLLBACK_CAP: usize = 5000;
@@ -66,14 +66,6 @@ impl Session {
         metrics: Option<String>,
         no_metrics: bool,
     ) -> Result<(Self, Option<String>)> {
-        let mut app = App {
-            sim: None,
-            recorder: None,
-            report_every: REPORT_EVERY,
-            format: Format::Text,
-            scaled: false,
-        };
-
         let in_path: Option<String> = in_path.map(str::to_string);
         let mut is_new = false;
         let mut exec: Option<String> = None;
@@ -112,34 +104,19 @@ impl Session {
             bail!("tui: pass exactly one of `--in <world.bin>` or `--new [build args]`");
         }
 
-        let save_path;
-        let metrics_path;
-        if let Some(path) = in_path {
-            metrics_path = resolve_metrics_path(&path, metrics.as_deref(), no_metrics);
-            let (sim, recorder) = load_checkpoint(&path, metrics_path.as_deref())?;
-            app.scaled = sim.experiment_scaled();
-            app.sim = Some(sim);
-            if let Some(rec) = recorder {
-                app.report_every = rec.intervals.report_every();
-                app.recorder = Some(rec);
-            } else if !no_metrics {
-                app.start_recording()?;
-            }
-            save_path = Some(path);
+        let (app, metrics_path) = if let Some(path) = &in_path {
+            let metrics = resolve_metrics_path(path, metrics.as_deref(), no_metrics);
+            let app = App::open(path, metrics.as_deref(), OpenMode::Update, Format::Text)?;
+            (app, metrics)
         } else {
-            let mut sink: Vec<u8> = Vec::new();
-            build_world_cli(&mut app, &passthrough, &mut sink)?;
-            app.format = Format::Text;
-            if !no_metrics {
-                app.start_recording()?;
-            }
-            metrics_path = metrics;
-            save_path = None;
-        }
+            let app =
+                build_world_cli(&passthrough, Format::Text, no_metrics, &mut std::io::sink())?;
+            (app, metrics)
+        };
 
         let mut session = Session {
             app,
-            save_path,
+            save_path: in_path,
             metrics_path,
             scrollback: Vec::new(),
             input: String::new(),
@@ -186,9 +163,7 @@ impl Session {
     }
 
     fn refresh_status(&mut self) {
-        let Some(sim) = self.app.sim.as_ref() else {
-            return;
-        };
+        let sim = self.app.world.simulation();
         self.status = StatusLine {
             turn: sim.turn(),
             world_width: sim.config().world_width,
@@ -291,7 +266,7 @@ impl Session {
     }
 
     fn advance_target(&self, cmd: &str, args: &[&str]) -> Result<u64> {
-        let turn = self.app.sim.as_ref().map(|s| s.turn()).unwrap_or(0);
+        let turn = self.app.world.simulation().turn();
         match cmd {
             "step" => {
                 let n: u64 = args.first().map(|a| a.parse()).transpose()?.unwrap_or(1);
@@ -319,41 +294,30 @@ impl Session {
                 return;
             }
         };
-        if let Err(e) = self.save_to(&path) {
-            self.push_error(&format!("save failed: {e}"));
-            return;
+        match self.save_to(&path) {
+            Ok(metrics) => {
+                self.dirty = false;
+                if self.save_path.is_none() {
+                    self.metrics_path = metrics;
+                    self.save_path = Some(path.clone());
+                }
+                self.push_info(&format!("wrote {path}"));
+            }
+            Err(e) => self.push_error(&format!("save failed: {e}")),
         }
-        self.dirty = false;
-        if self.save_path.is_none() {
-            self.metrics_path = resolve_metrics_path(
-                &path,
-                self.metrics_path.as_deref(),
-                self.app.recorder.is_none(),
-            );
-            self.save_path = Some(path.clone());
-        }
-        self.push_info(&format!("wrote {path}"));
     }
 
-    fn save_to(&self, path: &str) -> Result<()> {
-        let sim = self
-            .app
-            .sim
-            .as_ref()
-            .ok_or_else(|| anyhow!("no world loaded"))?;
+    fn save_to(&self, path: &str) -> Result<Option<String>> {
         let metrics = match &self.save_path {
             Some(source) => destination_metrics(source, self.metrics_path.as_deref(), path)?,
             None => resolve_metrics_path(
                 path,
                 self.metrics_path.as_deref(),
-                self.app.recorder.is_none(),
+                self.app.world.report_every().is_none(),
             ),
         };
-        save_checkpoint(
-            sim,
-            path,
-            self.app.recorder.as_ref().zip(metrics.as_deref()),
-        )
+        self.app.world.save(path, metrics.as_deref())?;
+        Ok(metrics)
     }
 
     fn push_help(&mut self) {
@@ -377,7 +341,7 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             }
             match self.submit(stmt) {
                 Submit::Advance(n) => {
-                    self.app.advance(n)?;
+                    self.app.world.advance(n);
                     self.dirty = true;
                     self.refresh_status();
                     self.push_info(&format!("advanced → {}", self.status.turn));
@@ -454,10 +418,7 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         let mut cancelled = false;
         while done < total {
             let n = ADVANCE_CHUNK.min(total - done);
-            if let Err(e) = self.app.advance(n) {
-                self.push_error(&format!("advance failed: {e}"));
-                break;
-            }
+            self.app.world.advance(n);
             done += n;
             self.refresh_status();
             terminal.draw(|frame| self.render(frame, Some((done, total))))?;

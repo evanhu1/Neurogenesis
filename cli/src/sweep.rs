@@ -47,8 +47,8 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     let mut grid: Vec<(String, Vec<String>)> = Vec::new();
     let mut seeds: Vec<u64> = Vec::new();
     let mut to: Option<u64> = None;
-    let mut config_path = crate::DEFAULT_CONFIG.to_string();
-    let mut report_every: u64 = crate::REPORT_EVERY;
+    let mut config_path = config::CANONICAL_WORLD_CONFIG_PATH.to_string();
+    let mut report_every: u64 = views::DEFAULT_REPORT_EVERY;
     let mut baseline: Option<Vec<(String, String)>> = None;
     let mut threads: u32 = 1;
     let mut jobs_cap: Option<usize> = None;
