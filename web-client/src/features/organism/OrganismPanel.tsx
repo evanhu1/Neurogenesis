@@ -119,7 +119,7 @@ function Details({ organism, snapshot }: {
       <Motors organism={organism} />
       <BrainView organism={organism} />
       <Sight key={organism.id} brain={brain} receptors={genome.topology.visual_receptors}
-        range={genome.topology.vision_distance} sensed={organism.age_turns > 0} />
+        range={snapshot.config.vision_distance} sensed={organism.age_turns > 0} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
           Genome <span className="text-mist transition-transform group-open:rotate-180"><Chevron /></span>
@@ -132,7 +132,6 @@ function Details({ organism, snapshot }: {
             ['Recurrent connections', genome.topology.recurrent_inputs ? 'Allowed' : 'Off'],
             ['Body mass', int(mass)],
             ['Visual receptors', int(genome.topology.visual_receptors.length)],
-            ['Vision range', num(genome.topology.vision_distance)],
             ['Maximum age', int(genome.lifecycle.max_organism_age)],
             ['Learning rate', num(genome.plasticity.hebb_eta_gain)],
             ['Memory trace', num(genome.plasticity.eligibility_retention)],

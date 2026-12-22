@@ -106,8 +106,9 @@ along all three axes. The simulation has no gravity or fluid dynamics.
 - **Receptor evolution.** Births can shift a receptor, duplicate one with its
   connections, or delete one. A duplicate shares its parent's connection
   weights equally, so behavior changes little at first. Every sensory input
-  adds to metabolism. A genome can hold up to 32 receptors, or none. Sight
-  range starts at five units and can evolve between one and ten.
+  adds to metabolism. A genome can hold up to 32 receptors, or none.
+- **Sight range** is the same for every organism. `vision_distance` sets it,
+  from one to ten units. The default is five.
 - **Reach.** Eat and Attack share a 90° cone and a reach of 1.45 units.
   `interaction_fov_deg` sets the full angle of that cone.
 - The **brain** senses energy and health, plus red, green and blue light for
@@ -152,8 +153,8 @@ pruned during life remain heritable.
   changes one existing link. Other operations have independent draws.
   With recurrence off, inserting a hidden neuron requires a direct connection
   from an enabled sensor to a motor. An ineligible draw leaves the link
-  intact. Body mass, lifespan, visible color, visual receptors and sight
-  range still evolve.
+  intact. Body mass, lifespan, visible color and visual receptors
+  still evolve.
 - **During life**, the learning gain and eligibility trace retention come from
   the genome. The world's `[learning]` settings double the gain before age 50,
   limit each weight change to 0.05 per turn, and allow pruning every ten turns

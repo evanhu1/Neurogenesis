@@ -17,6 +17,7 @@ impl Simulation {
         let mut decisions = std::mem::take(&mut self.turn_scratch.decisions);
         let space = &self.space;
         let cost = self.config.motor_energy_cost;
+        let vision_range = self.config.vision_distance as f32;
         let random = self.config.force_random_actions;
         let learning = self
             .config
@@ -31,7 +32,8 @@ impl Simulation {
             .with_min_len(INTENT_PARALLEL_MIN_LEN)
             .map_init(Scratch::default, |scratch, organism| {
                 #[cfg_attr(not(feature = "instrumentation"), allow(unused_variables))]
-                let food_in_range = encode_sensory_inputs(organism, space, &mut scratch.vision);
+                let food_in_range =
+                    encode_sensory_inputs(organism, space, vision_range, &mut scratch.vision);
                 let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
                 let synapse_ops = if random {
                     let inputs = std::array::from_fn(|i| {

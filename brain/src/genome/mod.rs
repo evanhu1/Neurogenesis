@@ -85,14 +85,6 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_recurrent_inputs) {
         genome.topology.recurrent_inputs = !genome.topology.recurrent_inputs;
     }
-    if rng.random::<f32>() < body_rate {
-        genome.topology.vision_distance = step_u32(
-            genome.topology.vision_distance,
-            types::MIN_VISION_DISTANCE,
-            types::MAX_VISION_DISTANCE,
-            rng,
-        );
-    }
     if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_hebb_eta_gain) {
         genome.plasticity.hebb_eta_gain = perturb_clamped(
             genome.plasticity.hebb_eta_gain,

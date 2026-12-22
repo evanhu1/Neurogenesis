@@ -13,7 +13,6 @@ const traitLabels: Record<string, string> = {
   num_synapses: 'Connections',
   num_receptors: 'Visual receptors',
   receptor_focus: 'Receptor focus',
-  vision_distance: 'Vision range',
   body_mass: 'Body mass',
   max_organism_age: 'Maximum age',
   hebb_eta_gain: 'Learning rate',

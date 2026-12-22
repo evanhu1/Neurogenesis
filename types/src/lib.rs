@@ -3,7 +3,7 @@ pub mod profiling;
 mod space;
 pub use config::{
     EvolutionConfig, LearningConfig, SeedGenomeConfig, WorldConfig, MAX_BODY_MASS,
-    MAX_MUTATED_LIFESPAN, MAX_VISION_DISTANCE, MIN_BODY_MASS, MIN_VISION_DISTANCE,
+    MAX_MUTATED_LIFESPAN, MIN_BODY_MASS,
 };
 use serde::{Deserialize, Serialize};
 pub use space::*;
@@ -254,7 +254,6 @@ impl NeuronId {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TopologyGenes {
     pub visual_receptors: Vec<VisualReceptor>,
-    pub vision_distance: u32,
     pub recurrent_inputs: bool,
 }
 
@@ -304,7 +303,6 @@ impl OrganismGenome {
         Self {
             topology: TopologyGenes {
                 visual_receptors: vec![VisualReceptor::default()],
-                vision_distance: 2,
                 recurrent_inputs: false,
             },
             lifecycle: LifecycleGenes {

@@ -17,11 +17,12 @@ pub(crate) struct VisionScratch {
 pub(crate) fn encode_sensory_inputs(
     o: &mut OrganismState,
     space: &Space,
+    range: f32,
     scratch: &mut VisionScratch,
 ) -> bool {
     #[cfg(feature = "profiling")]
     let started = std::time::Instant::now();
-    let food_in_range = scan(o, space, scratch);
+    let food_in_range = scan(o, space, range, scratch);
     #[cfg(feature = "profiling")]
     crate::profiling::record_brain_stage(
         crate::profiling::BrainStage::ScanAhead,
@@ -63,7 +64,7 @@ fn health_signal(o: &OrganismState) -> f32 {
 }
 
 vectorized! {
-    fn scan(o: &OrganismState, space: &Space, scratch: &mut VisionScratch) -> bool {
+    fn scan(o: &OrganismState, space: &Space, range: f32, scratch: &mut VisionScratch) -> bool {
         let views = &mut scratch.views;
         views.clear();
         views.extend(o.genome.topology.visual_receptors.iter().map(|r| View {
@@ -74,7 +75,6 @@ vectorized! {
         if views.is_empty() {
             return false;
         }
-        let range = o.genome.topology.vision_distance as f32;
         let nearby = &mut scratch.nearby;
         space.gather(o.position, range, Kind::Organism(o.id), nearby);
         let count = nearby.count;
@@ -177,7 +177,6 @@ mod tests {
     #[test]
     fn focus_turns_an_ambient_receptor_into_a_directional_one() {
         let mut o = test_organism();
-        o.genome.topology.vision_distance = 4;
         o.genome.topology.visual_receptors = [0.0, 1.0]
             .map(|focus| types::VisualReceptor {
                 axis: Vec3::X,
@@ -196,7 +195,7 @@ mod tests {
                 color: types::PLANT_COLOR,
             });
             let mut scratch = VisionScratch::default();
-            assert!(scan(&o, &space, &mut scratch));
+            assert!(scan(&o, &space, 4.0, &mut scratch));
             [scratch.views[0].light, scratch.views[1].light]
         };
         let [ambient_ahead, focused_ahead] = read(Vec3::X * 2.0);

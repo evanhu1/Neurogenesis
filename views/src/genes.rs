@@ -22,9 +22,6 @@ const GENES: &[(&str, &str, Extractor)] = &[
         let total: f64 = receptors.iter().map(|r| f64::from(r.focus)).sum();
         total.max(0.0) / receptors.len().max(1) as f64
     }),
-    ("vision_distance", "topology", |o| {
-        o.genome.topology.vision_distance as f64
-    }),
     ("recurrent_inputs", "topology", |o| {
         f64::from(o.genome.topology.recurrent_inputs)
     }),
