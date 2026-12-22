@@ -10,7 +10,7 @@ import type {
 import { openStream, RequestError, worldClient, type WorldStream } from './api/worldClient';
 import { founderStatus, loadFounders, storeFounders } from './founders';
 import { worldLabel } from '../../ui/format';
-import { addSample, lineageColorsOf, type SpeciesPopulationPoint } from './history';
+import { addSample, assignLineageSlots, type LineageSlots, type SpeciesPopulationPoint } from './history';
 import { loadPersistedWorldName, persistWorldName } from './storage';
 
 const SPEED_LEVELS = [2, 8, 30, 60, 120] as const;
@@ -36,7 +36,7 @@ type State = {
   snapshot: WorldSnapshot | null;
   focus: { id: OrganismId; detail: OrganismDetail | null } | null;
   speciesPopulationHistory: SpeciesPopulationPoint[];
-  lineageColors: Readonly<Record<string, string>>;
+  lineageSlots: LineageSlots;
   speedLevelIndex: number;
   founderPool: FounderEntry[];
   savedTurn: number | null;
@@ -62,7 +62,7 @@ export function createWorldSession() {
     snapshot: null,
     focus: null,
     speciesPopulationHistory: [],
-    lineageColors: {},
+    lineageSlots: {},
     speedLevelIndex: 1,
     founderPool: loadFounders(),
     savedTurn: null,
@@ -139,7 +139,7 @@ export function createWorldSession() {
       snapshot: latest,
       focus: lost ? null : state.focus,
       speciesPopulationHistory: addSample(state.speciesPopulationHistory, latest),
-      lineageColors: { ...state.lineageColors, ...lineageColorsOf(latest.organisms) },
+      lineageSlots: assignLineageSlots(state.lineageSlots, latest.metrics.species_counts),
     });
   }
 
@@ -158,10 +158,7 @@ export function createWorldSession() {
       snapshot,
       focus: switching ? null : state.focus,
       speciesPopulationHistory: addSample(switching ? [] : state.speciesPopulationHistory, snapshot),
-      lineageColors: {
-        ...(switching ? {} : state.lineageColors),
-        ...lineageColorsOf(snapshot.organisms),
-      },
+      lineageSlots: assignLineageSlots(switching ? {} : state.lineageSlots, snapshot.metrics.species_counts),
       ...saved(snapshot.turn),
     });
   }
