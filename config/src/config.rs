@@ -22,6 +22,8 @@ pub struct FoodEcologyPolicy {
 
 pub const MIN_BODY_MASS: u32 = 100;
 pub const MAX_BODY_MASS: u32 = 1100;
+pub const MIN_VISION_DISTANCE: u32 = 1;
+pub const MAX_VISION_DISTANCE: u32 = 10;
 pub const FOVEA_HALF_ANGLE_DEG: f32 = 30.0;
 
 pub fn terrain_generation_policy() -> TerrainGenerationPolicy {
@@ -129,6 +131,18 @@ pub struct WorldConfig {
 }
 
 impl WorldConfig {
+    pub fn vision_half_angle_deg(&self) -> f32 {
+        self.vision_fov_deg * 0.5
+    }
+
+    pub fn interaction_half_angle_deg(&self) -> f32 {
+        self.interaction_fov_deg * 0.5
+    }
+
+    pub fn volume(&self) -> u32 {
+        self.world_width.pow(3)
+    }
+
     pub fn perf_fixture() -> Self {
         default_world_config()
     }
@@ -432,8 +446,8 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
             "seed_genome_config.body_mass must be in [{MIN_BODY_MASS}, {MAX_BODY_MASS}]"
         ));
     }
-    if !(1..=10).contains(&seed.vision_distance) {
-        return Err("seed_genome_config.vision_distance must be in [1, 10]".to_owned());
+    if !(MIN_VISION_DISTANCE..=MAX_VISION_DISTANCE).contains(&seed.vision_distance) {
+        return Err(format!("seed_genome_config.vision_distance must be in [{MIN_VISION_DISTANCE}, {MAX_VISION_DISTANCE}]"));
     }
     Ok(())
 }

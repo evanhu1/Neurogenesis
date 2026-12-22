@@ -72,7 +72,7 @@ impl Simulation {
         genome.topology.vision_distance = genome
             .topology
             .vision_distance
-            .clamp(MIN_MUTATED_VISION_DISTANCE, MAX_MUTATED_VISION_DISTANCE);
+            .clamp(MIN_VISION_DISTANCE, MAX_VISION_DISTANCE);
         genome.lifecycle.body_color = genome.lifecycle.body_color.clamped();
         let id = self.alloc_organism_id();
         let species_id = params.species_id.unwrap_or(SpeciesId(id.0));

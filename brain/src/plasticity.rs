@@ -9,7 +9,7 @@ use crate::topology::{
 };
 #[cfg(feature = "profiling")]
 use std::time::Instant;
-use types::{BrainState, OrganismState, SynapseEdge};
+use types::{BrainState, OrganismGenome, OrganismState, SynapseEdge};
 
 const PLASTIC_WEIGHT_DECAY: f32 = 0.001;
 const SYNAPSE_PRUNE_INTERVAL_TICKS: u64 = 10;
@@ -29,8 +29,7 @@ fn action_activation(logit: f32) -> f32 {
 }
 
 pub fn compute_pending_coactivations(organism: &mut OrganismState, scratch: &mut BrainScratch) {
-    let effective_eta = organism.genome.plasticity.hebb_eta_gain.max(0.0)
-        * learning_rate_scale_at_age(&organism.genome, organism.age_turns + 1);
+    let effective_eta = learning_rate_at_age(&organism.genome, organism.age_turns + 1);
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
@@ -199,22 +198,18 @@ pub fn apply_runtime_weight_updates(organism: &mut OrganismState) {
     }
 }
 
-pub(crate) fn learning_rate_scale(organism: &OrganismState) -> f32 {
-    learning_rate_scale_at_age(&organism.genome, organism.age_turns)
-}
-
-fn learning_rate_scale_at_age(genome: &types::OrganismGenome, age_turns: u64) -> f32 {
-    let is_mature = age_turns >= u64::from(genome.lifecycle.age_of_maturity);
-    if is_mature {
+pub fn learning_rate_at_age(genome: &OrganismGenome, age_turns: u64) -> f32 {
+    let scale = if age_turns >= u64::from(genome.lifecycle.age_of_maturity) {
         1.0
     } else {
         genome.plasticity.juvenile_eta_scale.max(0.0)
-    }
+    };
+    genome.plasticity.hebb_eta_gain.max(0.0) * scale
 }
 
 impl PlasticityStepParams {
     fn from_organism(organism: &OrganismState) -> Self {
-        let eta = organism.genome.plasticity.hebb_eta_gain.max(0.0) * learning_rate_scale(organism);
+        let eta = learning_rate_at_age(&organism.genome, organism.age_turns);
 
         Self {
             eta,

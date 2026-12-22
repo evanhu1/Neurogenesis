@@ -1,7 +1,10 @@
 #[cfg(feature = "profiling")]
 pub mod profiling;
 mod space;
-pub use config::{SeedGenomeConfig, WorldConfig, MAX_BODY_MASS, MIN_BODY_MASS};
+pub use config::{
+    SeedGenomeConfig, WorldConfig, MAX_BODY_MASS, MAX_VISION_DISTANCE, MIN_BODY_MASS,
+    MIN_VISION_DISTANCE,
+};
 use serde::{Deserialize, Serialize};
 pub use space::*;
 use strum::VariantArray;

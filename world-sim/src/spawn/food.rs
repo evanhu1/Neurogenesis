@@ -16,7 +16,7 @@ impl Simulation {
         let mut jitter = ChaCha8Rng::seed_from_u64(seed ^ policy.fertility_jitter_seed_mix);
         let fertility = Noise::new(seed, width, policy.fertility_noise_scale as f32);
         let exponent = self.config.food_fertility_jitter_strength - 1.0;
-        for _ in 0..self.config.world_width.pow(3) {
+        for _ in 0..self.config.volume() {
             let position = sample_position(&mut sites, width);
             let sample = jitter.random::<f32>();
             let value = fertility.at(position) * (0.5 + sample) * sample.powf(exponent);

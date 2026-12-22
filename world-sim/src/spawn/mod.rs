@@ -1,13 +1,11 @@
 use crate::space::Body;
 use crate::Simulation;
 use brain::express_genome;
-use brain::genome::{
-    generate_seed_genome, mutate_genome, MAX_MUTATED_VISION_DISTANCE, MIN_MUTATED_VISION_DISTANCE,
-};
+use brain::genome::{generate_seed_genome, mutate_genome};
 use rand::Rng;
 use types::{
     ActionType, FoodId, FoodKind, FoodState, OrganismGenome, OrganismId, OrganismState,
-    Orientation, Quat, SpeciesId, Vec3, ORGANISM_RADIUS,
+    Orientation, Quat, SpeciesId, Vec3, MAX_VISION_DISTANCE, MIN_VISION_DISTANCE, ORGANISM_RADIUS,
 };
 
 mod food;

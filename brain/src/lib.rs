@@ -3,7 +3,9 @@ mod expression;
 pub mod genome;
 mod plasticity;
 mod topology;
-pub use plasticity::{apply_runtime_weight_updates, compute_pending_coactivations};
+pub use plasticity::{
+    apply_runtime_weight_updates, compute_pending_coactivations, learning_rate_at_age,
+};
 #[cfg(feature = "profiling")]
 pub use types::profiling;
 

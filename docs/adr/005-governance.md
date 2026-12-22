@@ -80,7 +80,7 @@ replaced implementation.
 | Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | Done |
 | CLI state | The terminal caches turn, width, population and a dirty flag independently. Flags are parsed repeatedly. | Derive display state from the active world and share option handling. Check command diagnostics and scripted saves. | Open |
 | Checkpoint | Repeated serialization paths handle digesting and ordinary saves. | Share the codec path while retaining one-pass hashing, partial histories and atomic file replacement. | Open |
-| Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Open |
+| Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | In progress |
 | Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Open |
 | Data contracts | The web client has extensive wire aliases and handwritten field mirrors. | Keep a normalized boundary and check field drift against the Rust schema. | Open |
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Open |

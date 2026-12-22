@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use std::f32::consts::LN_10;
 use types::{
     BrainTopology, LifecycleGenes, MutationRateGenes, NeuronId, OrganismGenome, PlasticityGenes,
-    SeedGenomeConfig, SynapseGene, TopologyGenes,
+    SeedGenomeConfig, SynapseGene, TopologyGenes, MAX_VISION_DISTANCE, MIN_VISION_DISTANCE,
 };
 
 mod mutation_rates;
@@ -34,8 +34,6 @@ pub(crate) use topology::{
     mutate_add_neuron_split_edge, mutate_add_synapse, mutate_remove_neuron, mutate_remove_synapse,
 };
 
-pub const MIN_MUTATED_VISION_DISTANCE: u32 = 1;
-pub const MAX_MUTATED_VISION_DISTANCE: u32 = 10;
 const MIN_MUTATED_AGE_OF_MATURITY: u32 = 0;
 const MAX_MUTATED_AGE_OF_MATURITY: u32 = 10_000;
 const MIN_MUTATED_MAX_ORGANISM_AGE: u32 = 1;
@@ -121,8 +119,8 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     if rng.random::<f32>() < inherited_rates.vision_distance {
         genome.topology.vision_distance = step_u32(
             genome.topology.vision_distance,
-            MIN_MUTATED_VISION_DISTANCE,
-            MAX_MUTATED_VISION_DISTANCE,
+            MIN_VISION_DISTANCE,
+            MAX_VISION_DISTANCE,
             rng,
         );
     }

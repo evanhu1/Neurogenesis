@@ -154,3 +154,12 @@ a busy machine cannot establish a performance improvement.
   reuse their plotting buffer. Formatting, all 213 queries, eight reporting
   cutoffs, tests, lint and four 400-turn comparison worlds matched. The
   wide-angle case includes the expected missing organism after a death.
+
+- **Vision and learning** The same vision distance bounds now apply to
+  seed validation, mutation, inherited genome checks and spawn clamping.
+  Configuration owns full-to-half aperture conversion and integer world
+  volume. The terrain generator keeps its original single-precision volume.
+  Brain learning and diagnostics share the rate at an explicit age, with
+  pending coactivation still using the next age. Four invalid configurations,
+  four replays through turn 400, 213 reads, CLI files, HTTP and streaming,
+  both feature builds, existing tests and lint passed.

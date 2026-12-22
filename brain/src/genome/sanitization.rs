@@ -76,8 +76,7 @@ pub fn valid_genome(genome: &OrganismGenome) -> bool {
     let brain = &genome.brain;
     valid_traits(genome)
         && count <= MAX_INTER_NEURONS
-        && (MIN_MUTATED_VISION_DISTANCE..=MAX_MUTATED_VISION_DISTANCE)
-            .contains(&genome.topology.vision_distance)
+        && (MIN_VISION_DISTANCE..=MAX_VISION_DISTANCE).contains(&genome.topology.vision_distance)
         && brain.inter_biases.len() == count as usize
         && brain.inter_log_time_constants.len() == count as usize
         && brain.action_biases.len() == ACTION_COUNT

@@ -95,9 +95,9 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
             "position": o.position,
             "forward": o.facing.forward(),
             "vision_sectors": types::VisionSector::ALL,
-            "vision_half_angle_deg": sim.config().vision_fov_deg * 0.5,
+            "vision_half_angle_deg": sim.config().vision_half_angle_deg(),
             "fovea_half_angle_deg": types::FOVEA_HALF_ANGLE_DEG,
-            "interaction_half_angle_deg": sim.config().interaction_fov_deg * 0.5,
+            "interaction_half_angle_deg": sim.config().interaction_half_angle_deg(),
             "interaction_reach": types::INTERACTION_REACH,
             "food_visible": rec.food_visible,
             "note": note,
@@ -204,16 +204,6 @@ fn channel_label(c: VisionChannel) -> &'static str {
     }
 }
 
-fn effective_eta(o: &OrganismState) -> f32 {
-    let g = &o.genome;
-    let scale = if o.age_turns >= u64::from(g.lifecycle.age_of_maturity) {
-        1.0
-    } else {
-        g.plasticity.juvenile_eta_scale.max(0.0)
-    };
-    g.plasticity.hebb_eta_gain.max(0.0) * scale
-}
-
 fn all_edges(o: &OrganismState) -> Vec<&SynapseEdge> {
     o.brain
         .sensory
@@ -241,7 +231,7 @@ fn brain_summary(
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(mn, mx), v| {
             (mn.min(v), mx.max(v))
         });
-    let eta = effective_eta(o);
+    let eta = brain::learning_rate_at_age(&o.genome, o.age_turns);
     let g = &o.genome.plasticity;
 
     if fmt.is_json() {

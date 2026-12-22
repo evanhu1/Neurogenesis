@@ -126,14 +126,15 @@ pub(crate) struct Space {
 impl Space {
     pub fn new(config: &types::WorldConfig) -> Self {
         let width = config.world_width;
-        let outer = config.vision_fov_deg * 0.5;
+        let outer = config.vision_half_angle_deg();
         let middle = (types::FOVEA_HALF_ANGLE_DEG + outer) * 0.5;
         let side = (width / 3).clamp(1, 96) as i32;
         Self {
             width: width as f32,
             vision_cos_sq: outer.to_radians().cos().powi(2),
             peripheral_axis: middle.to_radians().sin_cos(),
-            interaction_cos_sq: (config.interaction_fov_deg * 0.5)
+            interaction_cos_sq: config
+                .interaction_half_angle_deg()
                 .to_radians()
                 .cos()
                 .powi(2),

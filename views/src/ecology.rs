@@ -253,7 +253,7 @@ pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
             "health": health,
             "age_turns": age,
             "generation": gen,
-            "world": { "dimensions": 3, "width": sim.config().world_width, "volume": f64::from(sim.config().world_width).powi(3), "terrain_bodies": sim.terrain().len() },
+            "world": { "dimensions": 3, "width": sim.config().world_width, "volume": f64::from(sim.config().volume()), "terrain_bodies": sim.terrain().len() },
             "food": { "regrowing": sim.regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
             "last_turn": {
                 "consumptions": m.consumptions_last_turn,
@@ -326,7 +326,7 @@ pub fn food(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         total_energy: energy,
     } = food_summary(sim);
     let total = plants + corpses;
-    let volume = f64::from(sim.config().world_width).powi(3);
+    let volume = f64::from(sim.config().volume());
     let density = total as f64 / volume;
     if fmt.is_json() {
         return writeln!(

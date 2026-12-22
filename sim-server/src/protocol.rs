@@ -80,9 +80,9 @@ impl From<&Simulation> for WorldSnapshotView {
             config: sim.config().clone(),
             organism_radius: types::ORGANISM_RADIUS,
             food_radius: types::FOOD_RADIUS,
-            vision_half_angle_deg: sim.config().vision_fov_deg * 0.5,
+            vision_half_angle_deg: sim.config().vision_half_angle_deg(),
             fovea_half_angle_deg: types::FOVEA_HALF_ANGLE_DEG,
-            interaction_half_angle_deg: sim.config().interaction_fov_deg * 0.5,
+            interaction_half_angle_deg: sim.config().interaction_half_angle_deg(),
             interaction_reach: types::INTERACTION_REACH,
             organisms: sim
                 .organisms()
