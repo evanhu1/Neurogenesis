@@ -1,14 +1,28 @@
-import type { BrainState, NeuronId, SynapseEdge } from '../types';
+import type { BrainState, NeuronId, SensoryNeuronState, SynapseEdge } from '../types';
+import { words } from '../ui/format';
 
 export type BrainTransform = { x: number; y: number; scale: number };
 
 const NODE_RADIUS = 10;
+const FONT = '"Hanken Grotesk Variable", sans-serif';
+const HULL = '#0b2430', FOAM = '#e4f0ef', MIST = '#98b4bb', LAMP = '#f5e0a6';
+const EXCITE = '#4f9fdb', INHIBIT = '#d9743f';
+const CHANNELS = { Red: '#e8685f', Green: '#4fae6c', Blue: '#5b8cf0', Shape: FOAM };
+
+const receptorLabels: Partial<Record<SensoryNeuronState['receptor_type'], string>> = {
+  ContactAhead: 'Contact ahead',
+  EnergyDelta: 'Energy change',
+  ReproductionReady: 'Can reproduce',
+  LastActionForward: 'Just moved',
+  LastActionEat: 'Just ate',
+};
 
 type BrainNode = {
   id: NeuronId;
   synapses?: readonly SynapseEdge[];
   type: 'sensory' | 'inter' | 'action';
   label?: string;
+  color: string;
   value: number;
   bias?: number;
   x: number;
@@ -35,26 +49,24 @@ export function computeBrainLayout(
   const y = (index: number, count: number) => count === 1 ? height / 2 : height * index / (count - 1);
   brain.sensory.forEach((s, i) => {
     const label = s.receptor_type === 'Vision'
-      ? `${s.sector} · ${s.channel}`
-      : s.receptor_type === 'ReproductionReady'
-        ? 'Ready to split'
-        : s.receptor_type.replace('LastAction', 'Prev. ');
+      ? `${words(s.sector)}, ${s.channel.toLowerCase()}`
+      : receptorLabels[s.receptor_type] ?? s.receptor_type;
     positions.set(s.neuron.neuron_id, {
-      id: s.neuron.neuron_id, type: 'sensory', label, value: s.neuron.activation, synapses: s.synapses,
+      id: s.neuron.neuron_id, type: 'sensory', label, color: s.receptor_type === 'Vision' ? CHANNELS[s.channel] : MIST, value: s.neuron.activation, synapses: s.synapses,
       x: 0, y: y(i, brain.sensory.length), isActive: false,
     });
   });
   brain.inter.forEach((h, i) => {
     const col = Math.floor(i / 9);
     positions.set(h.neuron.neuron_id, {
-      id: h.neuron.neuron_id, type: 'inter', value: h.neuron.activation, bias: h.neuron.bias,
+      id: h.neuron.neuron_id, type: 'inter', color: MIST, value: h.neuron.activation, bias: h.neuron.bias,
       timeConstant: timeConstantFromAlpha(h.alpha), synapses: h.synapses,
       x: 127 + col * 144, y: y(i % 9, Math.min(9, brain.inter.length - col * 9)), isActive: false,
     });
   });
   brain.action.forEach((a, i) => {
     positions.set(a.neuron_id, {
-      id: a.neuron_id, type: 'action', label: a.action_type, value: a.logit, bias: actionBiases[i],
+      id: a.neuron_id, type: 'action', label: words(a.action_type), color: FOAM, value: a.logit, bias: actionBiases[i],
       x: end, y: y(i, brain.action.length), isActive: activeActionNeuronId === a.neuron_id,
     });
   });
@@ -103,18 +115,14 @@ export function renderBrain(
   ctx: CanvasRenderingContext2D,
   layout: BrainLayout | null,
   transform: BrainTransform,
+  showValues: boolean,
 ) {
   const { canvas } = ctx;
   const width = canvas.width;
   const height = canvas.height;
   ctx.clearRect(0, 0, width, height);
 
-  if (!layout) {
-    ctx.fillStyle = '#64748b';
-    ctx.font = '15px "Outfit Variable"';
-    ctx.fillText('No focused organism', 16, 30);
-    return;
-  }
+  if (!layout) return;
 
   const { positions } = layout;
   const { scale } = transform;
@@ -124,24 +132,24 @@ export function renderBrain(
   ctx.scale(scale, scale);
 
   const cssScale = scale * canvas.clientWidth / canvas.width;
-  const showWeightLabels = cssScale > 1.0;
-  const showMetrics = cssScale > 0.62;
+  const showWeightLabels = showValues && cssScale > 1.7;
+  const showMetrics = showValues && cssScale > 0.62;
 
   const drawWeightLabel = (x: number, y: number, { weight, eligibility }: SynapseEdge) => {
     const wLabel = weight.toFixed(2);
-    const eLabel = `e=${eligibility.toFixed(2)}`;
-    ctx.font = '10px "Outfit Variable"';
+    const eLabel = `trace ${eligibility.toFixed(2)}`;
+    ctx.font = `10px ${FONT}`;
     const weightWidth = ctx.measureText(wLabel).width;
     const eligibilityWidth = ctx.measureText(eLabel).width;
     const boxWidth = Math.max(weightWidth, eligibilityWidth) + 4;
-    ctx.fillStyle = 'rgba(253, 252, 248, 0.92)';
+    ctx.fillStyle = 'rgba(11, 36, 48, 0.9)';
     ctx.fillRect(x - boxWidth / 2, y - 7, boxWidth, 26);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = weight >= 0 ? '#075985' : '#b91c1c';
+    ctx.fillStyle = weight >= 0 ? '#8cc6f2' : '#ffab8a';
     ctx.fillText(wLabel, x, y);
-    ctx.fillStyle = '#57534e';
+    ctx.fillStyle = MIST;
     ctx.fillText(eLabel, x, y + 12);
     ctx.textAlign = 'start';
     ctx.textBaseline = 'alphabetic';
@@ -238,7 +246,7 @@ export function renderBrain(
     for (const synapse of pre.synapses) {
       const post = positions.get(synapse.post_neuron_id);
       if (!post) continue;
-      const strokeColor = synapse.weight >= 0 ? 'rgba(7, 89, 133, 0.55)' : 'rgba(185, 60, 40, 0.55)';
+      const strokeColor = synapse.weight >= 0 ? EXCITE : INHIBIT;
       const strokeWidth = Math.max(1.3, Math.min(5, Math.abs(synapse.weight) * 2.8));
       if (pre.id === post.id) {
         drawSelfSynapse(pre, strokeColor, strokeWidth);
@@ -259,36 +267,41 @@ export function renderBrain(
 
   for (const node of positions.values()) {
     ctx.beginPath();
-    ctx.fillStyle =
-      node.type === 'sensory'
-        ? '#f59e0b'
-        : node.type === 'inter'
-          ? '#2563eb'
-          : '#16a34a';
     ctx.arc(node.x, node.y, NODE_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = HULL;
     ctx.fill();
-    if (node.isActive) {
-      ctx.strokeStyle = '#b45309';
-      ctx.lineWidth = Math.max(2.0, 2.0 / Math.max(scale, 0.05));
-      ctx.stroke();
-    }
+    const color = node.isActive ? LAMP : node.color;
+    ctx.globalAlpha = node.type === 'action' ? Number(node.isActive) : Math.min(1, Math.abs(node.value));
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
     const isInput = node.type === 'sensory';
     const x = node.x + (isInput ? -17 : 17);
     ctx.textAlign = isInput ? 'right' : 'left';
     if (node.label) {
-      ctx.fillStyle = node.isActive ? '#087562' : '#16363c';
-      ctx.font = `${node.isActive ? '700' : '500'} 18px "Outfit Variable", sans-serif`;
+      ctx.fillStyle = node.isActive ? LAMP : FOAM;
+      ctx.font = `${node.isActive ? 700 : 400} 18px ${FONT}`;
       ctx.fillText(node.label, x, node.y + 5, isInput ? 165 : 124);
     }
     if (showMetrics) {
-      ctx.font = '14px "JetBrains Mono Variable", monospace';
-      ctx.fillStyle = '#526970';
+      ctx.font = `14px ${FONT}`;
+      ctx.fillStyle = MIST;
       const metricsY = node.y + (node.label ? 23 : 5);
-      const valueLabel = node.type === 'action' ? 'logit' : 'h';
-      ctx.fillText(`${valueLabel}=${node.value.toFixed(2)}`, x, metricsY);
-      if (node.bias != null) ctx.fillText(`b=${node.bias.toFixed(2)}`, x, metricsY + 16);
-      if (node.timeConstant != null) ctx.fillText(`τ=${formatTimeConstant(node.timeConstant)}`, x, metricsY + 32);
+      const print = (text: string, y: number) => {
+        ctx.strokeStyle = HULL;
+        ctx.lineWidth = 5;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(text, x, y);
+        ctx.fillText(text, x, y);
+      };
+      const valueLabel = node.type === 'action' ? 'score' : 'activation';
+      print(`${valueLabel} ${node.value.toFixed(2)}`, metricsY);
+      if (node.bias != null) print(`bias ${node.bias.toFixed(2)}`, metricsY + 16);
+      if (node.timeConstant != null) print(`τ ${formatTimeConstant(node.timeConstant)}`, metricsY + 32);
     }
   }
 
