@@ -319,3 +319,11 @@ a busy machine cannot establish a performance improvement.
   requests and panel outputs, including an invalid predicate and refreshes,
   matched. Repeated the session, storage, markup, HTTP, WebSocket, wire,
   architecture, type and build checks.
+
+- **Cockpit.** Each report now owns its query, controls and results.
+  One table pairs tab labels and rendering, with the selected type derived
+  from its keys. Removed the combined tabs file and redundant focus ref.
+  All 13 requests and panel captures were unchanged. Switching to IDs
+  zero and one opened Inspect, retaining the same focus left a manual
+  selection alone, and three series edits sent the expected columns.
+  Repeated the web checks including stale search, static markup and replay.

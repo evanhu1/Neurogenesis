@@ -1,3 +1,5 @@
+import type { ReadState } from '../sim/hooks/useRead';
+
 export function fmt(value: number | null | undefined, digits = 3): string {
   return value == null || !Number.isFinite(value) ? 'n/a' : value.toFixed(digits);
 }
@@ -72,6 +74,38 @@ export function Bar({ frac, className = 'bg-accent/50' }: { frac: number; classN
   return (
     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/40">
       <div className={`h-full rounded-full ${className}`} style={{ width: `${clamped * 100}%` }} />
+    </div>
+  );
+}
+
+export type TabProps = {
+  worldName: string | null;
+  revision: number;
+};
+
+export function TabFrame({
+  state,
+  children,
+}: {
+  state: ReadState<unknown>;
+  children?: React.ReactNode;
+}) {
+  if (state.error) {
+    return <p className="p-4 text-[11px] text-[#a4492e]">{state.error}</p>;
+  }
+  if (state.data == null) {
+    return (
+      <p className="p-4 text-[11px] text-ink/60">{state.loading ? 'Loading…' : 'No data yet.'}</p>
+    );
+  }
+  return <div className="space-y-4 p-3.5">{children}</div>;
+}
+
+export function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-ink/65">{label}</span>
+      <span className="font-mono text-ink/75">{value}</span>
     </div>
   );
 }
