@@ -2,21 +2,18 @@
 
 ## Project Structure
 
-Workspace crates:
+The workspace contains the following components.
 
-- `types/`: shared domain types used across all Rust crates.
-- `config/`: world + seed-genome config crate; owns the hidden
-  food-ecology policy and parses the canonical TOML configuration.
-- `brain/`: genome encoding, expression, current-tick DAG plus previous-tick
-  recurrent neural evaluation, and optional Hebbian plasticity.
-- `world-sim/`: deterministic simulation engine: world generation, sensory
-  encoding, canonical tick pipeline, energy accounting, and spawning.
-- `task-library/`: brain- and optimizer-independent symbolic environments.
-- `evolution/`: the generic task adapter and asexual task-ecology search.
-- `metrics/` and `views/`: shared metric facts/derivations and presentation.
-- `cli/`: sole headless research interface, including task-ecology orchestration.
-- `sim-server/`: Axum HTTP + WebSocket server.
-- `web-client/`: React + TailwindCSS + Vite canvas UI.
+- `types/` defines the shared domain types and continuous 3D geometry.
+- `config/` parses the canonical TOML files and owns the hidden food policy.
+- `brain/` handles genome mutation, expression, recurrent evaluation and
+  optional Hebbian plasticity.
+- `world-sim/` implements deterministic 3D world generation, sensory encoding,
+  the canonical tick pipeline, energy accounting and reproduction.
+- `metrics/` and `views/` share metric calculations, file I/O and presentation.
+- `cli/` is the sole headless research interface, including ecology sweeps.
+- `sim-server/` serves worlds over HTTP and WebSockets using Axum.
+- `web-client/` uses React, TailwindCSS, Vite and Three.js.
 
 `config/world.toml` and `config/seed_genome.toml` are the single canonical
 baseline. Do not create mirrored world TOMLs under any other crate.
@@ -42,19 +39,18 @@ records into ignored artifact directories.
   reads `--in <world.bin>`, runs one command, and (for mutating commands) writes
   `--out <world.bin>` (defaults to `--in` = advance in place). Typical flow:
   `new [--seed N] [--set k=v]… --out w.bin` → `run-to T --in w.bin` → read
-  `pillars` (raw windowed metrics: plant/prey consumption rates,
-  action_effectiveness, mi_sa, learning_slope — via the shared `metrics`
-  crate, no [0,1] interpretation), `state`, `eco`, `lineage`,
+  `scorecard` (pooled plant, direct prey and carrion meal rates, attacks
+  given the opportunity and offspring survival), `state`, `eco`, `lineage`,
   `genome`, `timeseries`, and per-organism `find`/`top`/`hist`/`inspect`/`brain`/
   `decide`; `bench [N]` for throughput; `query` for batch reads off one load;
   `sweep --grid k=v,v --seeds N,N --to T` for parallel grid×seed experiments
-  (writes a result file under `--out-dir`, default `artifacts/runs/`). `pillars`
-  includes a `granular` per-interval series behind the windowed scores.
-  The metric sidecar (`<world>.metrics`) is minted by `new` and follows the
-  world; `pillars`/`eco`-trajectory/`timeseries` need it. **Snapshot/fork a world
-  with `cp`; fan out parallel runs by backgrounding invocations.** Put worlds
-  under `artifacts/`, not `/tmp`. See `docs/cli.md` (usage),
-  `docs/cli-stateless-spec.md` + `SPEC.md` (design).
+  (writes a result file under `--out-dir`, default `artifacts/research/runs/`).
+  `scorecard` includes a `granular` per-interval series. The metric sidecar
+  (`<world>.metrics`) is bound to the exact world file by SHA-256.
+  `scorecard`, `eco` trajectory and `timeseries` need it. **Copy both files
+  together when forking with `cp`.** Fan out parallel runs by backgrounding
+  invocations. Put worlds under `artifacts/`. See `docs/cli.md` for usage and `README.md` for
+  the simulation design.
 - `cargo run -p sim-server`: start backend on `127.0.0.1:8080`. Pass
   `--seed-genome-snapshot <path.bin>` to load a single bincode-encoded
   `OrganismGenome`; every initial organism then spawns with that explicit

@@ -1,60 +1,45 @@
 import type { LiveMetricsData } from '../../types';
 
-type SessionOverviewPanelProps = {
+type Props = {
   liveMetrics: LiveMetricsData | null;
   isRunning: boolean;
 };
 
-function StatTile({ label, value }: { label: string; value: string }) {
+export function SessionOverviewPanel({ liveMetrics, isRunning }: Props) {
+  const stats = [
+    ['Turn', liveMetrics?.turn],
+    ['Organisms', liveMetrics?.metrics.organisms],
+    ['Lineages', liveMetrics && Object.keys(liveMetrics.metrics.species_counts).length],
+  ] as const;
   return (
-    <div className="rounded-lg border border-line bg-surface/50 px-2 py-1.5">
-      <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-ink/35">
-        {label}
-      </div>
-      <div className="mt-0.5 truncate font-mono text-[13px] text-ink/90">{value}</div>
-    </div>
-  );
-}
-
-export function SessionOverviewPanel({ liveMetrics, isRunning }: SessionOverviewPanelProps) {
-  const status = isRunning
-    ? { label: 'Live', dotClass: 'bg-emerald-500', textClass: 'text-emerald-700', pulse: true }
-    : { label: 'Paused', dotClass: 'bg-stone-400', textClass: 'text-ink/45', pulse: false };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between">
-        <h1 className="text-[13px] font-bold tracking-[0.24em] text-ink">
-          NEURO<span className="text-accent">GENESIS</span>
+    <header>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="flex items-center gap-2 text-[19px] font-semibold tracking-tight text-ink">
+          <svg aria-hidden viewBox="0 0 32 32" className="h-8 w-8 shrink-0">
+            <rect x="0" y="0" width="32" height="32" rx="10" fill="#096f60" />
+            <path d="M8 19 14 9 24 13 18 23 8 19 24 13M14 9l4 14" fill="none" stroke="#93e5ce" strokeWidth="1.3" />
+            <circle cx="8" cy="19" r="3" fill="#f7f5dc" />
+            <circle cx="14" cy="9" r="2.4" fill="#b8f0d9" />
+            <circle cx="24" cy="13" r="2.4" fill="#b8f0d9" />
+            <circle cx="18" cy="23" r="3" fill="#f7f5dc" />
+          </svg>
+          <span>Neuro<span className="text-accent">Genesis</span></span>
         </h1>
-        <span
-          className={`flex items-center gap-1.5 rounded-full border border-line bg-surface/50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${status.textClass}`}
-        >
-          <span className="relative flex h-1.5 w-1.5">
-            {status.pulse && (
-              <span
-                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${status.dotClass}`}
-              />
-            )}
-            <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
-          </span>
-          {status.label}
-        </span>
+        <div className="flex items-center gap-1.5 text-xs font-medium text-ink/70">
+          <span className={`h-1.5 w-1.5 rounded-full ${isRunning ? 'animate-pulse bg-emerald-500' : 'bg-ink/40'}`} />
+          {isRunning ? 'Live' : 'Paused'}
+        </div>
       </div>
-
-      <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-        <StatTile label="Turn" value={liveMetrics ? liveMetrics.turn.toLocaleString() : '—'} />
-        <StatTile
-          label="Organisms"
-          value={liveMetrics ? String(liveMetrics.metrics.organisms) : '—'}
-        />
-        <StatTile
-          label="Species"
-          value={
-            liveMetrics ? String(Object.keys(liveMetrics.metrics.species_counts).length) : '—'
-          }
-        />
-      </div>
-    </div>
+      <dl className="mt-4 grid grid-cols-3 gap-1 border-y border-line py-3">
+        {stats.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-[11px] font-medium text-ink/65">{label}</dt>
+            <dd title={value?.toLocaleString()} className="truncate font-mono text-[16px] font-semibold tracking-tight">
+              {value?.toLocaleString() ?? '—'}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </header>
   );
 }

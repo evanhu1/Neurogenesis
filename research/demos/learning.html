@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning from examples · NeuroGenesis</title>
+<style>
+:root{color-scheme:light;--paper:#f5f4ee;--ink:#25352d;--muted:#69736c;--line:#dce0d6;--green:#286449;--pale:#e6eee2;--red:#ab5244;--rose:#f8eae5}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,select,input{font:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.4}button:focus-visible,input:focus-visible{outline:3px solid #bc8635;outline-offset:4px}main{max-width:1060px;margin:0 auto;padding:30px 28px 24px}.eyebrow{font-size:11px;letter-spacing:2px;font-weight:650;text-transform:uppercase;color:var(--green);display:flex;align-items:center;gap:10px}.dot{height:8px;width:8px;border-radius:50%;background:var(--green)}h1{font-size:40px;line-height:1.12;letter-spacing:-1.6px;font-weight:550;margin:16px 0 10px}header p{margin:0;color:var(--muted);max-width:660px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:22px 0 16px;flex-wrap:wrap}.arms{display:flex;padding:4px;background:#eaece4;border-radius:10px;gap:3px}.arms button{border:0;background:none;color:var(--muted);padding:9px 14px;border-radius:7px;font-size:13px}.arms button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #25352d15}.actions{display:flex;gap:8px}.actions button{border:1px solid var(--line);border-radius:8px;background:transparent;padding:10px 16px;font-size:13px;color:var(--ink)}.actions .primary{background:var(--green);border-color:var(--green);color:white;min-width:134px}.panels{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{background:#fffefa;border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}.panel.active{border-color:#7e9e85;box-shadow:0 0 0 1px #7e9e8533}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.phase{font-size:11px;letter-spacing:1.6px;text-transform:uppercase;font-weight:650;color:var(--muted)}.badge{border-radius:20px;background:var(--pale);color:var(--green);padding:4px 9px;font-size:11px;white-space:nowrap}.badge.frozen{background:#eeeee7;color:var(--muted)}h2{font-size:21px;font-weight:550;letter-spacing:-.5px;margin:15px 0 3px}.description{font-size:13px;color:var(--muted);margin:0;min-height:40px}.count{display:flex;justify-content:space-between;align-items:baseline;margin:19px 0 7px;font-size:12px;color:var(--muted)}.count strong{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}.track{background:#e9ece4;height:4px;border-radius:5px;overflow:hidden}.track i{display:block;background:var(--green);height:100%;width:0}.example{margin:18px 0 14px;min-height:105px}.label{font-size:11px;color:var(--muted);margin-bottom:7px}.sequence{display:flex;align-items:center;gap:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;min-height:40px}.instruction{font-size:15px;color:var(--muted);padding-right:3px}.word{font-size:25px;letter-spacing:2px}.arrow{color:#a0aaa1;padding:0 4px}.tokens{display:inline-flex;gap:4px}.token{display:inline-flex;align-items:center;justify-content:center;width:31px;height:36px;border-radius:6px;font:21px ui-monospace,SFMono-Regular,Menlo,monospace;background:#f0f1eb;color:var(--ink)}.token.end{font-size:16px;width:33px}.token.good{background:var(--pale);color:var(--green)}.token.bad{background:var(--rose);color:var(--red)}.subline{display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--muted);font-size:12px;min-height:36px}.subline .tokens .token{width:24px;height:28px;font-size:16px}.subline .tokens .end{font-size:13px}.chart-title{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}.chart-title strong{color:var(--green);font-variant-numeric:tabular-nums}svg{display:block;width:100%;height:80px;margin-top:8px}.chart-labels{display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}.score{display:flex;align-items:baseline;gap:8px}.score strong{font-size:34px;line-height:1.1;letter-spacing:-1px;font-weight:550}.score span{font-size:12px;color:var(--muted)}.query-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin-top:12px}.query{border:1px solid #e1e4db;background:transparent;color:#7a857d;min-width:0;padding:5px 0;border-radius:5px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}.query.good{background:var(--pale);border-color:#d4e0cf;color:var(--green)}.query.bad{background:var(--rose);border-color:#efd8ce;color:var(--red)}.query.selected{outline:2px solid var(--ink);outline-offset:1px}.query-grid-label{font-size:10px;color:var(--muted);margin-top:8px}.transport{margin:19px 0 0;display:flex;align-items:center;gap:15px}.transport input{accent-color:var(--green);flex:1;min-width:40px;cursor:pointer}.transport button{background:none;border:0;border-bottom:1px solid #a4b5a6;padding:0;color:var(--green);font-size:12px;white-space:nowrap}.transport output{font-size:11px;color:var(--muted);min-width:88px;text-align:right;font-variant-numeric:tabular-nums}.insight{padding:16px 0 18px;font-size:13px;color:var(--green);min-height:60px}footer{border-top:1px solid var(--line);padding-top:15px;display:flex;justify-content:space-between;gap:20px;color:var(--muted);font-size:11px}footer p{margin:0;max-width:630px}details{min-width:115px}summary{cursor:pointer;text-align:right}details p{margin-top:8px;font-size:11px;max-width:320px}.empty{color:#8a938b;font-size:15px;padding:14px 0}.hidden{visibility:hidden}@media(max-width:700px){main{padding:26px 18px}h1{font-size:32px}.panels{grid-template-columns:1fr}.toolbar{gap:12px;margin-top:22px}.arms{width:100%}.arms button{flex:1;padding:9px 7px}.actions{width:100%}.actions .primary{flex:1}.panel{padding:20px}.description{min-height:0}footer{flex-direction:column;gap:12px}summary{text-align:left}.transport{gap:9px}.transport output{min-width:58px;font-size:10px}}
+</style>
+</head>
+<body>
+<main>
+  <header><div class="eyebrow"><span class="dot"></span>NeuroGenesis <span style="color:#a3ada2">/</span> Learning study 01 · recorded replay</div>
+    <h1>Learning from examples.</h1>
+    <p>A small neural controller watches demonstrations, then answers new words on its own. Change the examples to see what it learns.</p>
+  </header>
+  <div class="toolbar">
+    <div class="arms" role="group" aria-label="Demonstration condition">
+      <button data-arm="correct" aria-pressed="true">Copy examples</button>
+      <button data-arm="misleading" aria-pressed="false">Reverse examples</button>
+      <button data-arm="absent" aria-pressed="false">No examples</button>
+    </div>
+    <div class="actions"><button id="play" class="primary">▶ Play experiment</button><button id="step">Step</button><button id="reset" aria-label="Restart experiment">↺ Restart</button></div>
+  </div>
+  <div class="panels">
+    <section class="panel active" id="training-panel" aria-labelledby="training-title">
+      <div class="panel-head"><span class="phase">01 / Training</span><span class="badge" id="learning-badge">Weights adapt</span></div>
+      <h2 id="training-title">Watch and predict</h2><p class="description" id="train-description">256 distinct examples, shown twice. Each next token teaches the learner after its prediction.</p>
+      <div class="count"><strong id="training-count">0 / 512 examples</strong><span id="pass">Ready to learn</span></div><div class="track"><i id="training-progress"></i></div>
+      <div class="example"><div class="label">Demonstration from the environment</div><div id="demonstration" class="sequence empty">Press play to begin.</div><div class="subline" id="training-prediction">The learner starts with equal output weights.</div></div>
+      <div class="chart-title"><span>Answer-letter accuracy · last 32 examples</span><strong id="training-accuracy">—</strong></div>
+      <svg viewBox="0 0 400 90" role="img" aria-label="Training answer-letter prediction accuracy over observed demonstrations"><path d="M0 8H400 M0 45H400 M0 82H400" fill="none" stroke="#e9ece4"/><path id="curve" fill="none" stroke="#286449" stroke-width="2" stroke-linejoin="round"/><circle id="curve-tip" r="3" fill="#286449" visibility="hidden"/></svg><div class="chart-labels"><span>First example</span><span>512 examples</span></div>
+    </section>
+    <section class="panel" id="evaluation-panel" aria-labelledby="evaluation-title">
+      <div class="panel-head"><span class="phase">02 / Evaluation</span><span class="badge frozen">Weights frozen</span></div>
+      <h2 id="evaluation-title">Answer unseen words</h2><p class="description">32 withheld inputs. The learner supplies both letters and END, with no teaching or weight updates.</p>
+      <div class="count"><strong id="evaluation-count">0 / 32 queries</strong><span id="eval-status">After training</span></div><div class="track"><i id="evaluation-progress"></i></div>
+      <div class="example"><div class="label">Instruction → learner’s autonomous answer</div><div id="answer" class="sequence empty">New words appear here.</div><div class="subline" id="expected">The same queries are used in all three conditions.</div></div>
+      <div class="score"><strong id="score">—</strong><span id="score-label">complete answers correct</span></div>
+      <div id="queries" class="query-grid" role="group" aria-label="Inspect withheld queries"></div><div class="query-grid-label">✓ correct · × incorrect · click a word to inspect its result</div>
+    </section>
+  </div>
+  <div class="transport"><button id="skip">Skip to evaluation →</button><input id="timeline" type="range" min="0" max="544" value="0" aria-label="Replay position"><output id="position" for="timeline">Ready</output></div>
+  <div id="insight" class="insight" role="status">Same starting brain. Different demonstrations. What changes?</div>
+  <footer><p>Recorded CLI replay · first lifetime of the causal study, not the eight-lifetime average. 112 generic history neurons with a locally learned readout. This is a two-letter experiment, not an evolved or connectome-derived brain.</p><details><summary>About this replay</summary><p>Panel 93141, lifetime 0. Every prediction and outcome comes from a saved research trace. Playback skips eight training examples per frame; Step and the slider inspect individual examples. Training predictions receive the correct previous token; evaluation answers feed back the learner’s own tokens. The graph measures training prediction, not held-out accuracy. END is shown as ↵. No simulation or network connection runs in this page.</p></details></footer>
+</main>
+<script id="experiment-data" type="application/json">__EXPERIMENT_DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('experiment-data').textContent);
+const $=id=>document.getElementById(id);
+let condition='correct',position=0,playing=false,timer=null;
+const arm=()=>data.arms[condition];
+const total=()=>arm().training.length+arm().evaluation.length;
+const symbol=s=>s==='end'?'↵':s==='space'?'␣':s;
+function tokens(values,targets){return '<span class="tokens">'+values.map((v,i)=>`<span class="token ${v==='end'?'end':''} ${targets?(v===targets[i]?'good':'bad'):''}" title="${v==='end'?'END':v==='space'?'space':v}${targets?(v===targets[i]?' · correct':' · expected '+targets[i]):''}">${symbol(v)}</span>`).join('')+'</span>';}
+function sequence(item,values,targets){return `<span class="instruction">${item.name}</span><span class="word">${item.word}</span><span class="arrow">→</span>${tokens(values,targets)}`;}
+function pause(){playing=false;clearTimeout(timer);timer=null;}
+function render(){
+  const a=arm(),n=a.training.length,t=Math.min(position,n),q=Math.max(0,position-n),done=position===total();
+  $('play').textContent=playing?'Ⅱ Pause':done?'↺ Play again':'▶ Play experiment';
+  $('step').disabled=done;
+  $('timeline').max=total();$('timeline').value=position;$('timeline').setAttribute('aria-valuetext',q?`Evaluation query ${q} of 32`:`Training example ${t} of ${n}`);
+  $('position').textContent=q?`Query ${q} / 32`:t?`Example ${t} / ${n}`:'Ready';
+  $('training-panel').classList.toggle('active',n>0&&position<n);$('evaluation-panel').classList.toggle('active',position>=n);
+  $('training-count').textContent=`${t} / ${n} examples`;$('pass').textContent=n?(t?`Pass ${Math.min(2,Math.ceil(t/256))} of 2`:'Ready to learn'):'Training omitted';
+  $('learning-badge').textContent=n?(t===n?'Training complete':'Weights adapt'):'No updates';
+  $('train-description').textContent=n?'256 distinct examples, shown twice. Each next token teaches the learner after its prediction.':'No demonstrations are presented. The initial weights are used directly on the same withheld queries.';
+  $('training-progress').style.width=`${n?t/n*100:0}%`;
+  if(t){const e=a.training[t-1];$('demonstration').classList.remove('empty');$('demonstration').innerHTML=sequence(e,e.target);$('training-prediction').innerHTML='<span>Predicted before teaching</span>'+tokens(e.prediction,e.target);}
+  else{$('demonstration').classList.add('empty');$('demonstration').textContent=n?'Press play to begin.':'No examples shown.';$('training-prediction').textContent='The learner starts with equal output weights.';}
+  const points=[];let last=0;
+  for(let i=0;i<t;i++){const start=Math.max(0,i-31);let correct=0;for(let j=start;j<=i;j++)for(let k=0;k<2;k++)correct+=Number(a.training[j].prediction[k]===a.training[j].target[k]);last=correct/((i-start+1)*2);points.push(`${(i/511*400).toFixed(2)},${(82-last*74).toFixed(2)}`);}
+  $('curve').setAttribute('d',points.length?'M'+points.join(' L'):'');$('curve-tip').setAttribute('visibility',t?'visible':'hidden');
+  if(t){const [x,y]=points.at(-1).split(',');$('curve-tip').setAttribute('cx',x);$('curve-tip').setAttribute('cy',y);}
+  $('training-accuracy').textContent=t?`${Math.round(last*100)}%`:'—';
+  $('evaluation-count').textContent=`${q} / 32 queries`;$('evaluation-progress').style.width=`${q/32*100}%`;$('eval-status').textContent=done?'Evaluation complete':q?'No learning':n&&t<n?'After training':'Ready to evaluate';
+  const correct=a.evaluation.slice(0,q).filter(e=>e.success).length;
+  $('score').textContent=q?`${correct} / ${q}`:'—';
+  if(q){const e=a.evaluation[q-1];$('answer').classList.remove('empty');$('answer').innerHTML=sequence(e,e.prediction,e.target);$('expected').innerHTML='<span>Expected by evaluator</span>'+tokens(e.target)+`<span>${e.success?'✓ exact answer':'× not exact'}</span>`;}
+  else{$('answer').classList.add('empty');$('answer').textContent='New words appear here.';$('expected').textContent='The same queries are used in all three conditions.';}
+  $('queries').innerHTML=a.evaluation.map((e,i)=>`<button class="query ${i<q?(e.success?'good':'bad'):''} ${i===q-1?'selected':''}" data-query="${i}" aria-label="Inspect query ${i+1}: ${e.word}${i<q?(e.success?', correct':', incorrect'):''}" aria-pressed="${i===q-1}">${e.word}${i<q?(e.success?' ✓':' ×'):''}</button>`).join('');
+  $('skip').textContent=q?'Show all results →':'Skip to evaluation →';$('skip').disabled=done;
+  let insight='Same starting brain. Different demonstrations. What changes?';
+  if(t&&q===0)insight=condition==='misleading'?'The instruction still says “copy”, but the examples demonstrate reversal.':`Learning from naturally shown tokens. The ${t===n?'trained':'adapting'} readout has not been evaluated on these queries yet.`;
+  if(condition==='absent'&&!q)insight='With no demonstrations, there is nothing to adapt the initial readout.';
+  if(q)insight=condition==='misleading'?`${a.evaluation.slice(0,q).filter(e=>e.demonstratedSuccess).length} / ${q} answers follow reversal, the operation demonstrated. ${correct} / ${q} match the original copying target.`:condition==='absent'?`${correct} / ${q} complete answers without demonstrations. Compare with the same queries after training.`:`${correct} / ${q} complete answers on withheld words. Both letters and END must be correct.`;
+  $('insight').textContent=insight;
+}
+function tick(){if(!playing)return;const n=arm().training.length;position=position<n?Math.min(n,position+8):Math.min(total(),position+1);if(position===total())pause();render();if(playing)timer=setTimeout(tick,position<n?170:400);}
+$('play').addEventListener('click',()=>{if(playing){pause();render();return;}if(position===total())position=0;playing=true;render();timer=setTimeout(tick,180);});
+$('step').addEventListener('click',()=>{pause();position=Math.min(total(),position+1);render();});
+$('reset').addEventListener('click',()=>{pause();position=0;render();});
+$('timeline').addEventListener('input',e=>{pause();position=Number(e.target.value);render();});
+$('skip').addEventListener('click',()=>{pause();position=position>arm().training.length?total():arm().training.length+1;render();});
+$('queries').addEventListener('click',e=>{const button=e.target.closest('[data-query]');if(button){pause();position=arm().training.length+Number(button.dataset.query)+1;render();}});
+document.querySelectorAll('[data-arm]').forEach(button=>button.addEventListener('click',()=>{pause();condition=button.dataset.arm;position=0;document.querySelectorAll('[data-arm]').forEach(b=>b.setAttribute('aria-pressed',b===button));render();}));
+render();
+</script>
+</body>
+</html>

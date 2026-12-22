@@ -1,46 +1,81 @@
 use super::*;
+use crate::metabolism::organism_passive_metabolic_energy_cost;
 
 impl Simulation {
-    /// Charge the single universal lifetime cost after every survivor has
-    /// sensed, acted, resolved interactions, aged, and applied plasticity.
-    /// Organisms at one energy complete this tick and then die at exactly zero.
-    pub(super) fn drain_energy_at_end_of_tick(
+    pub(super) fn lifecycle_phase(
         &mut self,
-    ) -> (u64, Vec<RemovedEntityPosition>, LifecycleEnergyFlow) {
-        let world_width = self.config.world_width as usize;
+    ) -> (u64, u64, Vec<RemovedEntityPosition>, Vec<FoodState>) {
         let organism_count = self.organisms.len();
+        // Recycled scratch buffer (see `TurnScratch`); the commit phase only
+        // takes it later, and re-clears it there, so contents cannot leak.
+        // Resized lazily on the first death; no-death ticks dominate.
         let mut dead = std::mem::take(&mut self.turn_scratch.dead_organisms);
         dead.clear();
-        dead.resize(organism_count, false);
         let mut starvation_count = 0_u64;
+        let mut age_death_count = 0_u64;
         let mut removed_positions = Vec::new();
+        // (position, remaining energy) of old-age deaths; spawned as corpses
+        // after the loop (the loop holds a mutable borrow of self.organisms).
+        // Allocates only on ticks with age deaths.
+        let mut age_corpse_spawns: Vec<(Vec3, f32)> = Vec::new();
 
-        let mut drained = 0_u64;
         for (idx, organism) in self.organisms.iter_mut().enumerate() {
-            if organism.energy > 0 {
-                organism.energy -= 1;
-                drained = drained.saturating_add(1);
-            }
-            if organism.energy == 0 {
-                starvation_count = starvation_count.saturating_add(1);
+            let passive_metabolic_energy_cost =
+                organism_passive_metabolic_energy_cost(&self.config, organism);
+            organism.energy -= passive_metabolic_energy_cost;
+            let starved = organism.energy <= 0.0;
+            if starved
+                || organism.age_turns >= u64::from(organism.genome.lifecycle.max_organism_age)
+            {
+                let position = organism.position;
+                if starved {
+                    starvation_count += 1;
+                } else {
+                    age_death_count += 1;
+                    // Old-age deaths recycle the organism's remaining energy
+                    // as a corpse at its final position, mirroring the
+                    // commit-phase death path (mark_organism_dead ->
+                    // spawn_corpse). Starvation deaths (energy <= 0)
+                    // leave nothing worth recycling.
+                    age_corpse_spawns.push((position, organism.energy.max(0.0)));
+                }
+                if dead.is_empty() {
+                    dead.resize(organism_count, false);
+                }
                 dead[idx] = true;
-                let cell_idx = organism.r as usize * world_width + organism.q as usize;
-                self.occupancy[cell_idx] = None;
+                self.space.remove(position, Kind::Organism(organism.id));
                 removed_positions.push(RemovedEntityPosition {
                     entity_id: EntityId::Organism(organism.id),
-                    q: organism.q,
-                    r: organism.r,
+                    position,
                 });
             }
         }
 
-        let energy_flow = LifecycleEnergyFlow {
-            tick_drain_energy: drained as f64,
-        };
-        if starvation_count > 0 {
-            self.compact_organism_state(&dead);
+        if removed_positions.is_empty() {
+            self.turn_scratch.dead_organisms = dead;
+            return (0, 0, removed_positions, Vec::new());
         }
+
+        // Spawn old-age corpses at the vacated positions, in organism
+        // iteration order so food-ID allocation stays deterministic (no RNG
+        // is drawn for corpse visuals). These corpses enter the index
+        // before the intent phase, so they are sensible/edible this tick,
+        // exactly like commit-phase corpses.
+        let mut food_spawned = Vec::new();
+        for &(position, energy) in &age_corpse_spawns {
+            if let Some(corpse) = self.spawn_corpse(position, energy) {
+                food_spawned.push(corpse);
+            }
+        }
+
+        self.compact_organism_state(&dead);
         self.turn_scratch.dead_organisms = dead;
-        (starvation_count, removed_positions, energy_flow)
+
+        (
+            starvation_count,
+            age_death_count,
+            removed_positions,
+            food_spawned,
+        )
     }
 }

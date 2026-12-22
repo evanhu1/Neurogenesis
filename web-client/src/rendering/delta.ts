@@ -1,75 +1,54 @@
-//! In-memory world-state transitions for the rendering module. `applyTickDelta`
-//! folds a per-tick delta into the previous snapshot to produce the next
-//! animated frame; `findOrganism` is the linear lookup the renderer and focus
-//! logic share. Both moved here from the wire-normalization layer (`protocol.ts`)
-//! because they are presentation state, not wire decoding.
+import { normalizeMetrics } from '../protocol';
+import type { TickDelta, WorldOrganismState, WorldSnapshot } from '../types';
 
-import type {
-  ApiMetricsSnapshot,
-  MetricsSnapshot,
-  TickDelta,
-  WorldOrganismState,
-  WorldSnapshot,
-} from '../types';
-
-/// Re-derive the per-frame metrics that depend on the live organism set:
-/// `species_counts` (recounted from organisms) and the monotonic
-/// `total_species_created` high-water mark. Mirrors the derivation the wire
-/// normalizer applies to full snapshots so animated frames stay consistent.
-function recomputeMetrics(
-  metrics: ApiMetricsSnapshot,
-  organisms: WorldOrganismState[],
-  previousTotalSpeciesCreated: number,
-): MetricsSnapshot {
-  const species_counts: Record<string, number> = {};
-  for (const organism of organisms) {
-    const key = String(organism.species_id);
-    species_counts[key] = (species_counts[key] ?? 0) + 1;
-  }
-  return {
-    ...metrics,
-    species_counts,
-    total_species_created: Math.max(previousTotalSpeciesCreated, Object.keys(species_counts).length),
-  };
-}
-
+// The server maintains ascending organism ids. Its live vitals have exactly
+// the survivor order followed by the births. Never associate values by the
+// pre-death population index.
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
-  const movements = new Map<number, [number, number]>();
-  for (const move of delta.moves) {
-    movements.set(move.id, move.to);
-  }
-  const facings = new Map<number, WorldOrganismState['facing']>();
-  for (const update of delta.facing_updates) {
-    facings.set(update.id, update.facing);
-  }
-
+  if (delta.turn !== snapshot.turn + 1) throw new Error('Missing simulation tick');
+  const movements = new Map(delta.moves.map(({ id, to }) => [id, to]));
+  const facings = new Map(delta.facing_updates.map(({ id, facing }) => [id, facing]));
   const removedOrganisms = new Set<number>();
-  for (const entry of delta.removed_positions) {
-    removedOrganisms.add(entry.entity_id.id);
+  const removedFoods = new Set<number>();
+  for (const { entity_id } of delta.removed_positions) {
+    (entity_id.entity_type === 'Organism' ? removedOrganisms : removedFoods).add(entity_id.id);
   }
+  const organisms: WorldOrganismState[] = [];
+  for (const organism of snapshot.organisms) {
+    if (removedOrganisms.has(organism.id)) continue;
+    const vitals = delta.vitals[organisms.length];
+    if (vitals?.id !== organism.id) throw new Error('Mismatched live organism');
+    organisms.push({
+      ...organism,
+      ...vitals,
+      position: movements.get(organism.id) ?? organism.position,
+      facing: facings.get(organism.id) ?? organism.facing,
+      age_turns: organism.age_turns + 1,
+    });
+  }
+  for (const child of delta.spawned) organisms.push(child);
 
-  const organisms = snapshot.organisms
-    .filter((organism) => !removedOrganisms.has(organism.id))
-    .map((organism) => {
-      const next = movements.get(organism.id);
-      return {
-        ...organism,
-        q: next ? next[0] : organism.q,
-        r: next ? next[1] : organism.r,
-        facing: facings.get(organism.id) ?? organism.facing,
-        age_turns: organism.age_turns + 1,
-      };
-    })
-    .concat(delta.spawned);
-
+  // An old-age corpse can be consumed in its birth tick.
+  let foods = snapshot.foods;
+  if (removedFoods.size || delta.food_spawned.length) {
+    foods = foods.filter((food) => !removedFoods.has(food.id));
+    for (const food of delta.food_spawned) {
+      if (!removedFoods.has(food.id)) foods.push(food);
+    }
+  }
   return {
-    ...snapshot,
-    turn: delta.turn,
-    metrics: recomputeMetrics(delta.metrics, organisms, snapshot.metrics.total_species_created),
-    organisms,
+    ...snapshot, turn: delta.turn, organisms, foods,
+    metrics: normalizeMetrics(delta.metrics, organisms),
   };
 }
 
 export function findOrganism(snapshot: WorldSnapshot, organismId: number) {
-  return snapshot.organisms.find((item) => item.id === organismId) ?? null;
+  const organisms = snapshot.organisms;
+  let lo = 0, hi = organisms.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (organisms[mid].id < organismId) lo = mid + 1;
+    else hi = mid;
+  }
+  return organisms[lo]?.id === organismId ? organisms[lo] : null;
 }

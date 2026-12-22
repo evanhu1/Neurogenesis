@@ -59,6 +59,9 @@ hidden learning pathways before adding new substrate machinery.
    and web client) is the ecological substrate and long-term home for
    grounding beyond text; the symbolic track is its cognition engine, not a
    replacement for it.
+7. **Small experiments first (user direction, 2026-09-09).** Minimize compute
+   load. Preregister small evaluation budgets, explicitly bound worker counts,
+   and use frozen mechanism comparisons before evolutionary searches or scaling.
 
 ## Current system inventory
 
@@ -120,8 +123,27 @@ their original protocol labels; do not compare v8 and v9 accuracy directly.
 
 ## Current findings and active work
 
-[Execution synthesis, 2026-09-05](archive/reports/2026-09-05-execution-synthesis.md)
-connects the current results to the next decisions.
+The [current working paper, 2026-09-09](archive/reports/2026-09-09-coverage-before-connectome-scaling.md)
+supersedes the earlier claim that learned reversal remains unestablished.
+A generic four-bank history control now learns autonomous two-letter execution
+from broad demonstrations: 210/256 complete answers on paired withheld queries,
+versus zero with four demos repeated to the same exposure. Independent causal
+controls produce 211/256 with correct demonstrations, zero without demos, and
+205/256 opposite-operation answers after misleading demos. This is a frozen,
+engineered representation with locally learned readout, not an evolved solution.
+Each positive lifetime contains only one operation. **S1 remains incomplete.**
+
+The immediate work is to separate coverage statistics from interference, then
+establish instruction-dependent execution under matched per-operation exposure.
+An additive instruction bias cannot implement perfect copy/reverse selection;
+generic interactions between context and stored symbols are a concrete capacity
+requirement. Small nonlinear pilots failed and lack matched single-operation
+positive controls. Establish those controls before another architecture screen.
+The fly motif has no demonstrated symbolic advantage, and the anatomical
+candidate boundary is not closed. Keep connectome-guided hypotheses, without
+scaling the imported graph or replacing the runtime on present evidence.
+
+The numbered entries below retain the chronology and scope of earlier findings.
 
 1. **S0 foundation is complete.** Autonomous probes, scored-only metrics,
    content/END breakdown, probe resets, aligned forge scoring, and protocol
@@ -231,6 +253,29 @@ connects the current results to the next decisions.
 19. Scale only after a reproducible acquisition mechanism is demonstrated,
    preserving compact encodings, local structural plasticity options, and
    batch/GPU portability. Deep-dose passage chasing remains deprioritized.
+20. **Connectome-informed architecture work has begun.** The [starting report](archive/reports/2026-09-09-connectome-controller-start.md)
+   separates an actual male-CNS boundary extraction from a hand-specified 125-node
+   motif prototype. With an adaptive output decoder, hidden plasticity improves
+   passage content by 17–28 points on four fresh passages across three construction
+   seeds. Complete passages remain zero, a direct-readout comparator is stronger,
+   and no symbolic or biological-topology advantage is established. Subsequent
+   [routing controls](archive/experiments/2026-09-09-cognitive-routing-controls.md)
+   find no advantage specific to the original grouping, context or inhibition.
+21. **Causal single-operation acquisition now replicates under broad coverage.**
+   The [coverage curve](archive/experiments/2026-09-09-demonstration-coverage-curve.md),
+   [paired confirmation](archive/experiments/2026-09-09-paired-coverage-confirmation.md)
+   and [causal controls](archive/experiments/2026-09-09-coverage-causal-acquisition.md)
+   support learned two-letter execution with 256 distinct demos shown twice.
+   This does not invalidate the earlier four-demo failures or establish vocabulary
+   use. END accuracy alone cannot explain the new content gains.
+22. **More history and generic context gates do not yet solve the next stage.**
+   [Architecture controls](archive/experiments/2026-09-09-coverage-architecture-controls.md)
+   replicate reversal at 97/128 for four banks and zero for three banks or the motif.
+   [Length transfer](archive/experiments/2026-09-09-history-length-transfer.md)
+   fails for reversal even with six banks. The [confidence diagnostic](archive/experiments/2026-09-09-bounded-readout-confidence.md),
+   [interleaved screen](archive/experiments/2026-09-09-interleaved-vocabulary-screen.md)
+   and [context-gate pilot](archive/experiments/2026-09-09-context-gated-readout.md)
+   fail their gates. All completed cells and the two work-budget misses are archived.
 
 ## Records
 

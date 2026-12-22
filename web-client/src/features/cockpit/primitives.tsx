@@ -15,16 +15,16 @@ export function fmtInt(value: number | null | undefined): string {
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink/35">{children}</h3>
+    <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/60">{children}</h3>
   );
 }
 
 /** Compact inline sparkline. Nulls/NaNs are treated as gaps. `highlightFrom`
- *  (fraction 0..1 of the series) shades the tail window — used by Pillars to
- *  mark the scoring window behind the windowed mean. */
+ *  (fraction 0..1 of the series) shades the tail window — used by the scorecard to
+ *  mark the intervals whose counts are pooled. */
 export function Sparkline({
   values,
-  className = 'text-ink/45',
+  className = 'text-ink/70',
   height = 30,
   highlightFrom,
 }: {
@@ -36,7 +36,7 @@ export function Sparkline({
   const width = 120;
   const finite = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (finite.length === 0) {
-    return <div className="text-[10px] text-ink/25">no data</div>;
+    return <div className="text-[11px] text-ink/50">no data</div>;
   }
   const min = Math.min(...finite);
   const max = Math.max(...finite);
@@ -96,7 +96,7 @@ type ReadState<T> = { data: T | null; loading: boolean; error: string | null };
 export function useWorldRead<T>(
   active: boolean,
   worldName: string | null,
-  revision: number,
+  revision: number | string,
   fetcher: () => Promise<T>,
 ): ReadState<T> & { reload: () => void } {
   const [state, setState] = useState<ReadState<T>>({ data: null, loading: false, error: null });
@@ -107,22 +107,22 @@ export function useWorldRead<T>(
   const load = useCallback(() => {
     if (!worldName) return;
     const reqId = ++reqIdRef.current;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    setState({ data: null, loading: true, error: null });
     void fetcherRef.current()
       .then((data) => {
         if (reqIdRef.current === reqId) setState({ data, loading: false, error: null });
       })
       .catch((err: unknown) => {
         if (reqIdRef.current === reqId) {
-          setState((s) => ({ ...s, loading: false, error: err instanceof Error ? err.message : 'read failed' }));
+          setState({ data: null, loading: false, error: err instanceof Error ? err.message : 'read failed' });
         }
       });
   }, [worldName]);
 
   useEffect(() => {
     if (active && worldName) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, worldName, revision]);
+    return () => { reqIdRef.current++; };
+  }, [active, worldName, revision, load]);
 
   return { ...state, reload: load };
 }

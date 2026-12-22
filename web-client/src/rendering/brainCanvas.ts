@@ -2,35 +2,22 @@ import type { BrainState } from '../types';
 
 export type BrainTransform = { x: number; y: number; scale: number };
 
-const GEOMETRY_DOMAIN_MIN = 0;
-const GEOMETRY_DOMAIN_MAX = 10;
-const GEOMETRY_RENDER_SCALE = 70;
-const GEOMETRY_RENDER_OFFSET = (GEOMETRY_DOMAIN_MIN + GEOMETRY_DOMAIN_MAX) * 0.5 * GEOMETRY_RENDER_SCALE;
 const NODE_RADIUS = 10;
-const OVERLAP_MIN_DISTANCE = NODE_RADIUS * 3.4;
-const OVERLAP_LABEL_HORIZONTAL_GAP = 118;
-const OVERLAP_LABEL_VERTICAL_BAND = 34;
-const OVERLAP_STACK_VERTICAL_GAP = 24;
-const OVERLAP_STACK_HORIZONTAL_BAND = NODE_RADIUS * 2.8;
-const OVERLAP_RELAX_ITERS = 12;
-const DEFAULT_ZOOM_INSET = 1.1;
 
 type BrainNode = {
   id: number;
-  type: string;
+  type: 'sensory' | 'inter' | 'action';
   label?: string;
   value: number;
   bias?: number;
-  gx: number;
-  gy: number;
+  x: number;
+  y: number;
   timeConstant?: number;
   isActive: boolean;
 };
 
-type BrainNodePos = BrainNode & { x: number; y: number };
-
 export type BrainLayout = {
-  positions: Map<number, BrainNodePos>;
+  positions: Map<number, BrainNode>;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 };
 
@@ -39,88 +26,39 @@ export function computeBrainLayout(
   activeActionNeuronId: number | null,
   actionBiases: number[] = [],
 ): BrainLayout {
-  const nodes: BrainNode[] = [];
-
-  // Neurons no longer carry spatial coordinates, so the layout is derived
-  // purely from layer + index: sensory in a left column, inter neurons in a
-  // middle grid, action neurons in a right column. This matches the left→right
-  // sensory→inter→action signal flow; `relaxOverlaps` spreads any collisions.
-  brain.sensory.forEach((neuron, sensoryIdx) => {
-    nodes.push({
-      id: neuron.neuron.neuron_id,
-      type: 'sensory',
-      label: `symbol:${neuron.symbol}`,
-      value: neuron.neuron.activation,
-      bias: neuron.neuron.bias,
-      gx: 0.5,
-      gy: sensoryIdx * 1.1,
-      isActive: false,
+  const positions = new Map<number, BrainNode>();
+  const columns = Math.ceil(brain.inter.length / 9);
+  const end = 254 + Math.max(0, columns - 1) * 144;
+  const height = Math.max(488, (brain.sensory.length - 1) * 54,
+    (Math.min(9, brain.inter.length) - 1) * 84);
+  const y = (index: number, count: number) => count === 1 ? height / 2 : height * index / (count - 1);
+  brain.sensory.forEach((s, i) => {
+    const label = s.receptor_type === 'Vision'
+      ? `${s.sector} · ${s.channel}`
+      : s.receptor_type === 'ReproductionReady'
+        ? 'Ready to split'
+        : s.receptor_type.replace('LastAction', 'Prev. ');
+    positions.set(s.neuron.neuron_id, {
+      id: s.neuron.neuron_id, type: 'sensory', label, value: s.neuron.activation,
+      x: 0, y: y(i, brain.sensory.length), isActive: false,
     });
   });
-
-  brain.inter.forEach((neuron, interIdx) => {
-    nodes.push({
-      id: neuron.neuron.neuron_id,
-      type: 'inter',
-      value: neuron.neuron.activation,
-      bias: neuron.neuron.bias,
-      gx: 3.5 + (interIdx % 6) * 0.7,
-      gy: 1 + Math.floor(interIdx / 6) * 0.9,
-      timeConstant: timeConstantFromAlpha(neuron.alpha),
-      isActive: false,
+  brain.inter.forEach((h, i) => {
+    const col = Math.floor(i / 9);
+    positions.set(h.neuron.neuron_id, {
+      id: h.neuron.neuron_id, type: 'inter', value: h.neuron.activation, bias: h.neuron.bias,
+      timeConstant: timeConstantFromAlpha(h.alpha),
+      x: 127 + col * 144, y: y(i % 9, Math.min(9, brain.inter.length - col * 9)), isActive: false,
     });
   });
-
-  brain.action.forEach((neuron, actionIdx) => {
-    nodes.push({
-      id: neuron.neuron_id,
-      type: 'action',
-      label: neuron.symbol,
-      value: neuron.logit,
-      bias: actionBiases[actionIdx],
-      gx: 8.5,
-      gy: actionIdx * 1.2 + 2,
-      isActive: activeActionNeuronId === neuron.neuron_id,
+  brain.action.forEach((a, i) => {
+    positions.set(a.neuron_id, {
+      id: a.neuron_id, type: 'action', label: a.action_type, value: a.logit, bias: actionBiases[i],
+      x: end, y: y(i, brain.action.length), isActive: activeActionNeuronId === a.neuron_id,
     });
   });
-
-  const positions = new Map<number, BrainNodePos>();
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-
-  const rawPositions = nodes
-    .map((node) => ({
-      ...node,
-      x: node.gx * GEOMETRY_RENDER_SCALE - GEOMETRY_RENDER_OFFSET,
-      y: node.gy * GEOMETRY_RENDER_SCALE - GEOMETRY_RENDER_OFFSET,
-    }))
-    .sort((a, b) => a.id - b.id);
-
-  relaxOverlaps(rawPositions);
-
-  for (const node of rawPositions) {
-    positions.set(node.id, node);
-    minX = Math.min(minX, node.x);
-    minY = Math.min(minY, node.y);
-    maxX = Math.max(maxX, node.x);
-    maxY = Math.max(maxY, node.y);
-  }
-
-  // Pad for node radius + labels to the right
-  const pad = NODE_RADIUS + 10;
-  return {
-    positions,
-    bounds: {
-      minX: minX - pad,
-      minY: minY - pad,
-      maxX: maxX + pad + 140,
-      maxY: maxY + pad,
-    },
-  };
+  return { positions, bounds: { minX: -188, minY: -28, maxX: end + 142, maxY: height + 56 } };
 }
-
 
 function timeConstantFromAlpha(alpha: number): number {
   if (!Number.isFinite(alpha)) return Number.POSITIVE_INFINITY;
@@ -140,81 +78,17 @@ function formatTimeConstant(timeConstant: number): string {
   return timeConstant.toFixed(2);
 }
 
-function relaxOverlaps(nodes: BrainNodePos[]) {
-  if (nodes.length < 2) return;
-
-  const minDist = OVERLAP_MIN_DISTANCE;
-  const minDistSq = minDist * minDist;
-
-  for (let iter = 0; iter < OVERLAP_RELAX_ITERS; iter++) {
-    let movedAny = false;
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i];
-        const b = nodes[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        let distSq = dx * dx + dy * dy;
-        if (distSq >= minDistSq) continue;
-
-        let ux = dx;
-        let uy = dy;
-        if (distSq < 1.0e-6) {
-          const angle = (((a.id * 73856093) ^ (b.id * 19349663)) >>> 0) % 360;
-          const radians = (angle * Math.PI) / 180;
-          ux = Math.cos(radians);
-          uy = Math.sin(radians);
-          distSq = 1;
-        }
-
-        const dist = Math.sqrt(distSq);
-        const nx = ux / dist;
-        const ny = uy / dist;
-        const push = (minDist - dist) * 0.5;
-        a.x -= nx * push;
-        a.y -= ny * push;
-        b.x += nx * push;
-        b.y += ny * push;
-
-        const labelBandOverlap = OVERLAP_LABEL_VERTICAL_BAND - Math.abs(b.y - a.y);
-        const labelGapShortfall = OVERLAP_LABEL_HORIZONTAL_GAP - Math.abs(b.x - a.x);
-        if (labelBandOverlap > 0 && labelGapShortfall > 0) {
-          const horizontalDir = b.x >= a.x ? 1 : -1;
-          const horizontalPush = labelGapShortfall * 0.5;
-          const verticalPush = Math.min(labelBandOverlap * 0.18, 4);
-          a.x -= horizontalDir * horizontalPush;
-          b.x += horizontalDir * horizontalPush;
-          a.y -= verticalPush;
-          b.y += verticalPush;
-        }
-
-        const stackBandOverlap = OVERLAP_STACK_HORIZONTAL_BAND - Math.abs(b.x - a.x);
-        const stackGapShortfall = OVERLAP_STACK_VERTICAL_GAP - Math.abs(b.y - a.y);
-        if (stackBandOverlap > 0 && stackGapShortfall > 0) {
-          const verticalDir = b.y >= a.y ? 1 : -1;
-          const verticalPush = stackGapShortfall * 0.5;
-          a.y -= verticalDir * verticalPush;
-          b.y += verticalDir * verticalPush;
-        }
-
-        movedAny = true;
-      }
-    }
-    if (!movedAny) break;
-  }
-}
-
 export function zoomToFitBrain(
   layout: BrainLayout,
   canvasW: number,
   canvasH: number,
 ): BrainTransform {
   const { bounds } = layout;
-  const padding = 30;
+  const padding = 6;
   const contentW = bounds.maxX - bounds.minX + padding * 2;
   const contentH = bounds.maxY - bounds.minY + padding * 2;
   const fitScale = Math.min(canvasW / contentW, canvasH / contentH);
-  const scale = Math.min(fitScale * DEFAULT_ZOOM_INSET, 2.5);
+  const scale = Math.min(fitScale, 3);
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cy = (bounds.minY + bounds.maxY) / 2;
   return {
@@ -238,7 +112,7 @@ export function renderBrain(
 
   if (!focusedBrain) {
     ctx.fillStyle = '#64748b';
-    ctx.font = '15px Outfit';
+    ctx.font = '15px "Outfit Variable"';
     ctx.fillText('No focused organism', 16, 30);
     return;
   }
@@ -251,8 +125,9 @@ export function renderBrain(
   ctx.translate(transform.x, transform.y);
   ctx.scale(scale, scale);
 
-  const showWeightLabels = scale > 0.65;
-  const showMetrics = scale > 0.45;
+  const cssScale = scale * canvas.clientWidth / canvas.width;
+  const showWeightLabels = cssScale > 1.0;
+  const showMetrics = cssScale > 0.62;
 
   const drawSynapseWeightLabel = (
     pre: { x: number; y: number },
@@ -270,7 +145,7 @@ export function renderBrain(
     const midX = (pre.x + post.x) / 2 + nx * 7;
     const midY = (pre.y + post.y) / 2 + ny * 7;
 
-    ctx.font = '10px Outfit';
+    ctx.font = '10px "Outfit Variable"';
     const weightWidth = ctx.measureText(wLabel).width;
     const eligibilityWidth = ctx.measureText(eLabel).width;
     const boxWidth = Math.max(weightWidth, eligibilityWidth) + 4;
@@ -382,7 +257,7 @@ export function renderBrain(
     const wLabel = weight.toFixed(2);
     const eLabel = `e=${eligibility.toFixed(2)}`;
 
-    ctx.font = '10px Outfit';
+    ctx.font = '10px "Outfit Variable"';
     const weightWidth = ctx.measureText(wLabel).width;
     const eligibilityWidth = ctx.measureText(eLabel).width;
     const boxWidth = Math.max(weightWidth, eligibilityWidth) + 4;
@@ -408,7 +283,7 @@ export function renderBrain(
       const post = positions.get(synapse.post_neuron_id);
       if (!post) continue;
       const strokeColor = synapse.weight >= 0 ? 'rgba(7, 89, 133, 0.55)' : 'rgba(185, 60, 40, 0.55)';
-      const strokeWidth = Math.max(0.5, (Math.abs(synapse.weight) / 8) * 2);
+      const strokeWidth = Math.max(1.3, Math.min(5, Math.abs(synapse.weight) * 2.8));
       if (pre.id === post.id) {
         drawSelfSynapse(pre, strokeColor, strokeWidth);
         if (showWeightLabels) drawSelfSynapseWeightLabel(pre, synapse.weight, synapse.eligibility);
@@ -419,29 +294,6 @@ export function renderBrain(
       }
     }
   }
-  // Previous-tick edges are compiled separately from the instantaneous DAG.
-  // Render them dashed and purple so temporal feedback is never mistaken for
-  // a same-tick feed-forward connection.
-  ctx.setLineDash([6, 4]);
-  for (const synapse of [
-    ...focusedBrain.recurrent_synapses,
-    ...focusedBrain.action_feedback_synapses,
-  ]) {
-    const pre = positions.get(synapse.pre_neuron_id);
-    const post = positions.get(synapse.post_neuron_id);
-    if (!pre || !post) continue;
-    const strokeColor = synapse.weight >= 0 ? 'rgba(109, 40, 217, 0.7)' : 'rgba(190, 24, 93, 0.7)';
-    const strokeWidth = Math.max(0.5, (Math.abs(synapse.weight) / 8) * 2);
-    if (pre.id === post.id) {
-      drawSelfSynapse(pre, strokeColor, strokeWidth);
-      if (showWeightLabels) drawSelfSynapseWeightLabel(pre, synapse.weight, synapse.eligibility);
-    } else {
-      drawDirectedSynapse(pre, post, strokeColor, strokeWidth);
-      if (showWeightLabels)
-        drawSynapseWeightLabel(pre, post, synapse.weight, synapse.eligibility);
-    }
-  }
-  ctx.setLineDash([]);
 
   // Draw nodes
   for (const [, node] of positions) {
@@ -461,27 +313,22 @@ export function renderBrain(
       ctx.stroke();
     }
 
+    const isInput = node.type === 'sensory';
+    const x = node.x + (isInput ? -17 : 17);
+    ctx.textAlign = isInput ? 'right' : 'left';
+    if (node.label) {
+      ctx.fillStyle = node.isActive ? '#087562' : '#16363c';
+      ctx.font = `${node.isActive ? '700' : '500'} 18px "Outfit Variable", sans-serif`;
+      ctx.fillText(node.label, x, node.y + 5, isInput ? 165 : 124);
+    }
     if (showMetrics) {
-      ctx.fillStyle = '#1f2937';
-      ctx.font = '11px Outfit';
-      const hasLabel = typeof node.label === 'string' && node.label.length > 0;
-      if (hasLabel) {
-        ctx.fillText(node.label as string, node.x + 12, node.y + 4);
-      }
-      ctx.fillStyle = '#6b7280';
-      const metricsY = hasLabel ? node.y + 16 : node.y + 4;
+      ctx.font = '14px "JetBrains Mono Variable", monospace';
+      ctx.fillStyle = '#526970';
+      const metricsY = node.y + (node.label ? 23 : 5);
       const valueLabel = node.type === 'action' ? 'logit' : 'h';
-      ctx.fillText(`${valueLabel}=${node.value.toFixed(2)}`, node.x + 12, metricsY);
-      if (node.type === 'inter' || node.type === 'action') {
-        if (node.bias != null) {
-          ctx.fillText(`b=${node.bias.toFixed(2)}`, node.x + 12, metricsY + 12);
-        }
-      }
-      if (node.type === 'inter') {
-        if (node.timeConstant != null) {
-          ctx.fillText(`\u03c4=${formatTimeConstant(node.timeConstant)}`, node.x + 12, metricsY + 24);
-        }
-      }
+      ctx.fillText(`${valueLabel}=${node.value.toFixed(2)}`, x, metricsY);
+      if (node.bias != null) ctx.fillText(`b=${node.bias.toFixed(2)}`, x, metricsY + 16);
+      if (node.timeConstant != null) ctx.fillText(`τ=${formatTimeConstant(node.timeConstant)}`, x, metricsY + 32);
     }
   }
 

@@ -15,12 +15,9 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
 use ratatui::{DefaultTerminal, Frame};
 use std::cell::Cell;
-use std::path::Path;
 use std::time::{Duration, Instant};
 use views::output::Format;
-use views::{
-    load_sidecar, load_world, resolve_metrics_path, save_sidecar, save_world, sibling_metrics_path,
-};
+use views::{destination_metrics, load_checkpoint, resolve_metrics_path, save_checkpoint};
 
 const ADVANCE_CHUNK: u64 = 200;
 const SCROLLBACK_CAP: usize = 5000;
@@ -31,8 +28,13 @@ const COL_INFO: Color = Color::Green;
 
 /// Entry point dispatched from `main::run` for the `tui` subcommand. `in_path` is
 /// the global `--in` flag (parsed and stripped by `main::run` before dispatch).
-pub(crate) fn run_tui_cli(args: &[&str], in_path: Option<&str>) -> Result<()> {
-    let (mut session, exec) = Session::from_args(args, in_path)?;
+pub(crate) fn run_tui_cli(
+    args: &[&str],
+    in_path: Option<&str>,
+    metrics: Option<String>,
+    no_metrics: bool,
+) -> Result<()> {
+    let (mut session, exec) = Session::from_args(args, in_path, metrics, no_metrics)?;
     if let Some(script) = exec {
         return session.run_headless(&script);
     }
@@ -56,6 +58,7 @@ struct Session {
     app: App,
     /// Path a bare `save` writes to (the opened `--in`; `None` after `--new`).
     save_path: Option<String>,
+    metrics_path: Option<String>,
     scrollback: Vec<Line<'static>>,
     input: String,
     history: Vec<String>,
@@ -80,7 +83,12 @@ struct StatusLine {
 }
 
 impl Session {
-    fn from_args(args: &[&str], in_path: Option<&str>) -> Result<(Self, Option<String>)> {
+    fn from_args(
+        args: &[&str],
+        in_path: Option<&str>,
+        metrics: Option<String>,
+        no_metrics: bool,
+    ) -> Result<(Self, Option<String>)> {
         let mut app = App {
             sim: None,
             recorder: None,
@@ -130,22 +138,17 @@ impl Session {
         }
 
         let save_path;
+        let metrics_path;
         if let Some(path) = in_path {
-            let sim = load_world(&path)?;
+            metrics_path = resolve_metrics_path(&path, metrics.as_deref(), no_metrics);
+            let (sim, recorder) = load_checkpoint(&path, metrics_path.as_deref())?;
             app.scaled = sim.experiment_scaled();
             app.sim = Some(sim);
-            if let Some(mp) = resolve_metrics_path(&path, None, false) {
-                if Path::new(&mp).exists() {
-                    let (report_every, recorder) = load_sidecar(&mp)?;
-                    app.report_every = report_every;
-                    if recorder.recorded_through_turn == app.sim.as_ref().unwrap().turn() {
-                        app.recorder = Some(recorder);
-                    } else {
-                        app.start_recording()?;
-                    }
-                } else {
-                    app.start_recording()?;
-                }
+            if let Some(rec) = recorder {
+                app.report_every = rec.intervals.report_every();
+                app.recorder = Some(rec);
+            } else if !no_metrics {
+                app.start_recording()?;
             }
             save_path = Some(path);
         } else {
@@ -154,13 +157,17 @@ impl Session {
             let mut sink: Vec<u8> = Vec::new();
             build_world_cli(&mut app, &passthrough, &mut sink)?;
             app.format = Format::Text;
-            app.start_recording()?;
+            if !no_metrics {
+                app.start_recording()?;
+            }
+            metrics_path = metrics;
             save_path = None;
         }
 
         let mut session = Session {
             app,
             save_path,
+            metrics_path,
             scrollback: Vec::new(),
             input: String::new(),
             history: Vec::new(),
@@ -360,6 +367,11 @@ impl Session {
         }
         self.dirty = false;
         if self.save_path.is_none() {
+            self.metrics_path = resolve_metrics_path(
+                &path,
+                self.metrics_path.as_deref(),
+                self.app.recorder.is_none(),
+            );
             self.save_path = Some(path.clone());
         }
         self.push_info(&format!("wrote {path}"));
@@ -371,17 +383,25 @@ impl Session {
             .sim
             .as_ref()
             .ok_or_else(|| anyhow!("no world loaded"))?;
-        save_world(sim, path)?;
-        if let Some(recorder) = self.app.recorder.as_ref() {
-            save_sidecar(self.app.report_every, recorder, &sibling_metrics_path(path))?;
-        }
-        Ok(())
+        let metrics = match &self.save_path {
+            Some(source) => destination_metrics(source, self.metrics_path.as_deref(), path)?,
+            None => resolve_metrics_path(
+                path,
+                self.metrics_path.as_deref(),
+                self.app.recorder.is_none(),
+            ),
+        };
+        save_checkpoint(
+            sim,
+            path,
+            self.app.recorder.as_ref().zip(metrics.as_deref()),
+        )
     }
 
     fn push_help(&mut self) {
         let help = "\
 commands (same vocabulary as the one-shot CLI):
-  reads       turn state pillars eco lineage genome timeseries
+  reads       turn state scorecard eco lineage genome timeseries
               inspect ID  top FIELD [N]  hist FIELD  find EXPR  brain ID  decide ID
   advance     step [N]   run-to T        (Esc cancels a long run)
   other       watch T [--every E]        bench [N]
@@ -563,7 +583,7 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             None => String::new(),
         };
         let text = format!(
-            " {w}×{w} · t={} · pop {}{dirty}{running}",
+            " {w}×{w}×{w} · t={} · pop {}{dirty}{running}",
             self.status.turn,
             self.status.population,
             w = self.status.world_width,

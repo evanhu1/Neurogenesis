@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { worldClient } from '../sim/api/worldClient';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { ControlButton } from './ControlButton';
 
@@ -21,7 +22,7 @@ const INPUT_CLASSES =
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <h3 className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink/35">
+    <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/60">
       {children}
     </h3>
   );
@@ -35,14 +36,33 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
   const { snapshot, isRunning, isStepPending, speedLevelIndex, speedLevels } = world;
   const [skipCountInput, setSkipCountInput] = useState('1000');
   const [seedInput, setSeedInput] = useState('');
+  const [seedFromFounders, setSeedFromFounders] = useState(false);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [listError, setListError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    worldClient.listWorlds().then(names => {
+      if (!current) return;
+      setSaved(names);
+      setListError(false);
+    }).catch(() => { if (current) setListError(true); });
+    return () => { current = false; };
+  }, [world.worldName, refresh]);
 
   // Stepping mutates the file synchronously and is disabled while running.
-  const stepDisabled = isRunning || isStepPending;
+  const stepDisabled = isRunning || isStepPending || !snapshot;
 
   useEffect(() => {
     if (!snapshot) return;
     setSeedInput(String(snapshot.rng_seed));
-  }, [snapshot?.rng_seed]);
+    setSeedFromFounders(false);
+  }, [snapshot?.rng_seed, world.worldName]);
+
+  useEffect(() => {
+    if (world.founderPool.length === 0) setSeedFromFounders(false);
+  }, [world.founderPool.length]);
 
   const runSkip = () => {
     if (stepDisabled) return;
@@ -60,15 +80,16 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
       <div className="mt-1.5 flex gap-1.5">
         <ControlButton
           variant="primary"
-          className="flex-1"
+          className="h-10 flex-1"
+          disabled={isStepPending || !snapshot}
           icon={isRunning ? PauseIcon : PlayIcon}
-          label={isRunning ? 'Pause' : 'Run'}
+          label={isStepPending ? (isRunning ? 'Saving…' : 'Preparing…') : isRunning ? 'Pause' : 'Run'}
           onClick={world.toggleRun}
         />
       </div>
 
       <div className="mt-2 flex items-center gap-2">
-        <span className="text-[10px] font-medium uppercase tracking-wide text-ink/35">Speed</span>
+        <span className="text-[11px] font-medium uppercase tracking-wide text-ink/60">Speed</span>
         <input
           aria-label="Simulation speed"
           type="range"
@@ -82,16 +103,18 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
           }}
           className="h-1 min-w-0 flex-1 cursor-pointer"
         />
-        <span className="w-12 text-right font-mono text-[10px] text-ink/55">
+        <span className="w-12 text-right font-mono text-[11px] text-ink/55">
           {speedLevels[speedLevelIndex]} t/s
         </span>
       </div>
 
-      <div className="mt-2 flex items-center gap-1.5">
-        <span className="text-[10px] font-medium uppercase tracking-wide text-ink/35">Step</span>
+      <div className="mt-3 flex items-center gap-1.5">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-ink/60">Step</span>
         <ControlButton label="×1" onClick={() => world.step(1)} disabled={stepDisabled} />
         <ControlButton label="×10" onClick={() => world.step(10)} disabled={stepDisabled} />
         <ControlButton label="×100" onClick={() => world.step(100)} disabled={stepDisabled} />
+      </div>
+      <div className="mt-2 flex items-center gap-1.5">
         <input
           aria-label="Skip step count"
           type="number"
@@ -103,20 +126,34 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
           onKeyDown={(evt) => {
             if (evt.key === 'Enter') runSkip();
           }}
-          className={`ml-auto w-[72px] ${INPUT_CLASSES}`}
+          className={`min-w-0 flex-1 ${INPUT_CLASSES}`}
         />
-        <ControlButton label="Skip" onClick={runSkip} disabled={stepDisabled} />
+        <ControlButton label="Advance turns" onClick={runSkip} disabled={stepDisabled} />
       </div>
 
-      {isStepPending && (
-        <div className="mt-2 font-mono text-[10px] text-ink/35">stepping…</div>
-      )}
+      <div className="mt-3">
+        <div className="flex items-center justify-between">
+          <SectionLabel>Saved worlds</SectionLabel>
+          <button type="button" className="text-[11px] font-medium text-accent hover:underline"
+            onClick={() => setRefresh(n => n + 1)}>Refresh</button>
+        </div>
+        <select className={`mt-1.5 w-full truncate ${INPUT_CLASSES}`} aria-label="Open saved world"
+          value={world.worldName ?? ''} disabled={isRunning || isStepPending}
+          onChange={event => void world.openWorld(event.target.value)}>
+          {!world.worldName && <option value="">Open a world…</option>}
+          {world.worldName && !saved.includes(world.worldName) &&
+            <option value={world.worldName}>{world.worldName}</option>}
+          {saved.map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        {listError && <p className="mt-1 text-xs text-rose-700">Could not list saved worlds.</p>}
+      </div>
 
       <div className="mt-3">
-        <SectionLabel>World</SectionLabel>
+        <SectionLabel>World seed</SectionLabel>
         <div className="mt-1.5 flex items-center gap-1.5">
           <input
             aria-label="World seed"
+            disabled={isRunning || isStepPending}
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
@@ -125,8 +162,15 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
             placeholder="Seed"
             className={`min-w-0 flex-1 ${INPUT_CLASSES}`}
           />
-          <ControlButton label="New" onClick={() => void world.createWorld(seedInput)} />
+          <ControlButton label="New world" disabled={isRunning || isStepPending} onClick={() => void world.createWorld(seedInput, seedFromFounders && world.founderPool.length > 0)} />
         </div>
+        {world.founderPool.length > 0 && (
+          <label className="mt-2 flex items-center gap-2 text-[11px] text-ink/75">
+            <input type="checkbox" className="accent-accent" checked={seedFromFounders}
+              disabled={isRunning || isStepPending} onChange={e => setSeedFromFounders(e.target.checked)} />
+            Use saved founders
+          </label>
+        )}
       </div>
     </section>
   );

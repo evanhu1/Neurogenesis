@@ -2,34 +2,36 @@ use super::*;
 use types::TickDelta;
 
 pub(super) trait IntoEnergy {
-    fn into_energy(self) -> u32;
+    fn into_energy(self) -> f32;
 }
 
 impl IntoEnergy for i32 {
-    fn into_energy(self) -> u32 {
-        self.max(0) as u32
+    fn into_energy(self) -> f32 {
+        self as f32
     }
 }
 
 impl IntoEnergy for u32 {
-    fn into_energy(self) -> u32 {
-        self
+    fn into_energy(self) -> f32 {
+        self as f32
     }
 }
 
 impl IntoEnergy for f32 {
-    fn into_energy(self) -> u32 {
-        self.max(0.0).round() as u32
+    fn into_energy(self) -> f32 {
+        self
     }
 }
 
 impl IntoEnergy for f64 {
-    fn into_energy(self) -> u32 {
-        self.max(0.0).round() as u32
+    fn into_energy(self) -> f32 {
+        self as f32
     }
 }
 
-fn finalize_test_organism(organism: OrganismState) -> OrganismState {
+fn finalize_test_organism(mut organism: OrganismState) -> OrganismState {
+    let coeff = stable_test_config().body_mass_metabolic_cost_coeff;
+    crate::metabolism::refresh_organism_base_metabolic_cost(&mut organism, coeff);
     organism
 }
 
@@ -69,42 +71,27 @@ fn forced_brain(
 fn forced_brain_with_action(preferred_action: ActionType, confidence: f32) -> BrainState {
     let sensory = vec![make_sensory_neuron(
         0,
-        SensoryReceptor::Symbol { symbol: Symbol::A },
+        SensoryReceptor::Vision {
+            sector: types::VisionSector::Forward,
+            channel: types::VisionChannel::Green,
+        },
     )];
     let inter_id = NeuronId(1000);
     let inter_bias = confidence;
-    let preferred_symbol = match preferred_action {
-        ActionType::Idle => Symbol::A,
-        ActionType::TurnLeft => Symbol::B,
-        ActionType::TurnRight => Symbol::C,
-        ActionType::Forward => Symbol::D,
-        ActionType::Attack => Symbol::End,
-    };
-    let inter_synapses: Vec<SynapseEdge> = Symbol::ALL
-        .into_iter()
+    let inter_synapses: Vec<SynapseEdge> = ActionType::ALL
+        .iter()
+        .copied()
         .enumerate()
-        .map(|(idx, symbol)| SynapseEdge {
+        .map(|(idx, action_type)| SynapseEdge {
             pre_neuron_id: inter_id,
             post_neuron_id: NeuronId(2000 + idx as u32),
-            timing: types::SynapseTiming::CurrentTick,
-            pre_inter_index: None,
-            pre_action_index: None,
-            post_inter_index: None,
-            post_plasticity_receptor: 1.0,
-            inherited_weight: if symbol == preferred_symbol {
+            weight: if action_type == preferred_action {
                 8.0
             } else {
                 -8.0
             },
-            weight: if symbol == preferred_symbol {
-                8.0
-            } else {
-                -8.0
-            },
-            plasticity_coefficient: 0.0,
-            eligibility_state: 0.0,
             eligibility: 0.0,
-            pending_eligibility: 0.0,
+            pending_coactivation: 0.0,
         })
         .collect();
     let synapse_count = inter_synapses.len() as u32;
@@ -118,62 +105,56 @@ fn forced_brain_with_action(preferred_action: ActionType, confidence: f32) -> Br
         },
         state: inter_state,
         alpha: 1.0,
-        activation_fn: types::ActivationFunction::default(),
-        plasticity_receptor: 0.0,
-        feedback_mask: 0,
-        feedback_receptors: types::zero_feedback_receptors(),
         synapses: inter_synapses,
-        output_synapse_start: 0,
+        action_synapse_start: 0,
     }];
-    let action: Vec<_> = Symbol::ALL
-        .into_iter()
+    let action: Vec<_> = ActionType::ALL
+        .iter()
+        .copied()
         .enumerate()
-        .map(|(idx, symbol)| make_action_neuron(2000 + idx as u32, symbol))
+        .map(|(idx, action_type)| make_action_neuron(2000 + idx as u32, action_type))
         .collect();
+
     BrainState {
         sensory,
         inter,
         action,
-        recurrent_synapses: Vec::new(),
-        action_feedback_synapses: Vec::new(),
-        previous_inter_activations: vec![0.0],
-        previous_action_activations: [0.0; Symbol::COUNT],
-        reward_prediction: 0.0,
-        value_bias: 0.0,
-        inherited_value_bias: 0.0,
-        value_bias_eligibility: 0.0,
-        pending_value_bias_eligibility: 0.0,
-        feedback_channels: Vec::new(),
         synapse_count,
+        sensory_mean_activation: vec![0.0],
+        inter_mean_activation: vec![0.0],
+        action_mean_activation: vec![0.0; ActionType::ALL.len()],
+        means_initialized: false,
     }
 }
 
 pub(super) fn make_single_action_organism(
     id: u64,
-    q: i32,
-    r: i32,
-    facing: FacingDirection,
+    position: Vec3,
+    facing: Orientation,
     preferred_action: ActionType,
     confidence: f32,
     energy: impl IntoEnergy,
 ) -> OrganismState {
     let energy = energy.into_energy();
-    let initial_energy = if energy == 0 { 10 } else { energy };
+    let initial_energy = if energy <= 0.0 { 10.0 } else { energy };
     finalize_test_organism(OrganismState {
         id: OrganismId(id),
         species_id: types::SpeciesId(id),
-        q,
-        r,
+        position,
         generation: 0,
         age_turns: 0,
         facing,
         energy: initial_energy,
+        health: initial_energy,
+        max_health: initial_energy,
         energy_at_last_sensing: initial_energy,
-        energy_flow_last_tick: 0,
-        successful_attacks_count: 0,
+        damage_taken_last_turn: 0.0,
+        consumptions_count: 0,
+        plant_consumptions_count: 0,
+        prey_consumptions_count: 0,
+        reproductions_count: 0,
         last_action_taken: ActionType::Idle,
-        last_action_symbol: Symbol::A,
-        last_action_mask: 0,
+        base_metabolic_cost: 0.0,
         #[cfg(feature = "instrumentation")]
         instrumentation: Default::default(),
         brain: forced_brain_with_action(preferred_action, confidence),
@@ -181,54 +162,11 @@ pub(super) fn make_single_action_organism(
     })
 }
 
-/// Build an organism whose action biases deterministically emit exactly the
-/// requested categorical action. Extreme finite biases keep these tests
-/// independent of the deterministic sampling draw while still exercising the
-/// real brain-evaluation and intent-building pipeline.
-pub(super) fn make_categorical_organism(
-    id: u64,
-    q: i32,
-    r: i32,
-    facing: FacingDirection,
-    commands: &[ActionType],
-    energy: impl IntoEnergy,
-) -> OrganismState {
-    make_categorical_organism_with_bias(id, q, r, facing, commands, 100.0, energy)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn make_categorical_organism_with_bias(
-    id: u64,
-    q: i32,
-    r: i32,
-    facing: FacingDirection,
-    commands: &[ActionType],
-    command_bias: f32,
-    energy: impl IntoEnergy,
-) -> OrganismState {
-    let mut organism = make_single_action_organism(id, q, r, facing, ActionType::Idle, 0.0, energy);
-    organism.genome.brain.action_biases.fill(-100.0);
-    if let Some(command) = commands.first() {
-        let symbol = match command {
-            ActionType::Idle => Symbol::A,
-            ActionType::TurnLeft => Symbol::B,
-            ActionType::TurnRight => Symbol::C,
-            ActionType::Forward => Symbol::D,
-            ActionType::Attack => Symbol::End,
-        };
-        organism.genome.brain.action_biases[brain::action_index(symbol)] = command_bias;
-    } else {
-        organism.genome.brain.action_biases[brain::action_index(Symbol::A)] = command_bias;
-    }
-    organism
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn make_organism(
     id: u64,
-    q: i32,
-    r: i32,
-    facing: FacingDirection,
+    position: Vec3,
+    facing: Orientation,
     wants_move: bool,
     turn_left: bool,
     turn_right: bool,
@@ -236,22 +174,25 @@ pub(super) fn make_organism(
     energy: impl IntoEnergy,
 ) -> OrganismState {
     let energy = energy.into_energy();
-    let initial_energy = if energy == 0 { 10 } else { energy };
+    let initial_energy = if energy <= 0.0 { 10.0 } else { energy };
     finalize_test_organism(OrganismState {
         id: OrganismId(id),
         species_id: types::SpeciesId(id),
-        q,
-        r,
+        position,
         generation: 0,
         age_turns: 0,
         facing,
         energy: initial_energy,
+        health: initial_energy,
+        max_health: initial_energy,
         energy_at_last_sensing: initial_energy,
-        energy_flow_last_tick: 0,
-        successful_attacks_count: 0,
+        damage_taken_last_turn: 0.0,
+        consumptions_count: 0,
+        plant_consumptions_count: 0,
+        prey_consumptions_count: 0,
+        reproductions_count: 0,
         last_action_taken: ActionType::Idle,
-        last_action_symbol: Symbol::A,
-        last_action_mask: 0,
+        base_metabolic_cost: 0.0,
         #[cfg(feature = "instrumentation")]
         instrumentation: Default::default(),
         brain: forced_brain(wants_move, turn_left, turn_right, confidence),
@@ -260,39 +201,64 @@ pub(super) fn make_organism(
 }
 
 pub(super) fn configure_sim(sim: &mut Simulation, mut organisms: Vec<OrganismState>) {
+    let coeff = sim.config.body_mass_metabolic_cost_coeff;
+    for organism in &mut organisms {
+        crate::metabolism::refresh_organism_base_metabolic_cost(organism, coeff);
+    }
     organisms.sort_by_key(|organism| organism.id);
     sim.organisms = organisms;
+    sim.foods.clear();
+    sim.next_food_id = 0;
     sim.next_organism_id = sim
         .organisms
         .iter()
         .map(|organism| organism.id.0)
         .max()
         .map_or(0, |max_id| max_id + 1);
-    sim.occupancy = vec![None; crate::grid::world_capacity(sim.config.world_width)];
-    for (idx, blocked) in sim.terrain_map.iter().copied().enumerate() {
-        if blocked {
-            sim.occupancy[idx] = Some(Occupant::Wall);
-        }
-    }
-    for organism in &sim.organisms {
-        let idx = sim.cell_index(organism.q, organism.r);
-        assert!(
-            sim.occupancy[idx].is_none(),
-            "test setup should not overlap"
-        );
-        sim.occupancy[idx] = Some(Occupant::Organism(organism.id));
+    sim.food_regrowth_schedule.clear();
+    sim.terrain.clear();
+    sim.space = Space::new(&sim.config);
+    for o in &sim.organisms {
+        assert!(!sim.space.blocked(o.position, ORGANISM_RADIUS));
+        sim.space.insert(Body::organism(o));
     }
     sim.turn = 0;
     sim.metrics = MetricsSnapshot::default();
     sim.refresh_population_metrics();
 }
 
+pub(super) const FORWARD: Orientation = Orientation(Quat::IDENTITY);
+pub(super) const POS_Y: Orientation = Orientation(Quat::from_xyzw(0.5, 0.5, 0.5, 0.5));
+
+pub(super) fn terrain(sim: &mut Simulation, position: Vec3, terrain_type: TerrainType) {
+    let t = TerrainBody {
+        position,
+        radius: 0.45,
+        terrain_type,
+        visual: types::terrain_visual(terrain_type),
+    };
+    sim.space.insert(Body::terrain(sim.terrain.len(), &t));
+    sim.terrain.push(t);
+}
+
+pub(super) fn plant(sim: &mut Simulation, position: Vec3) {
+    let f = FoodState {
+        id: FoodId(0),
+        position,
+        energy: sim.config.food_energy,
+        kind: types::FoodKind::Plant,
+        visual: types::food_visual(types::FoodKind::Plant),
+    };
+    sim.space.insert(Body::food(&f));
+    sim.foods.push(f);
+    sim.next_food_id = 1;
+}
+
 pub(super) fn tick_once(sim: &mut Simulation) -> TickDelta {
     sim.tick()
 }
 
-#[allow(clippy::type_complexity)]
-pub(super) fn move_map(delta: &TickDelta) -> HashMap<OrganismId, ((i32, i32), (i32, i32))> {
+pub(super) fn move_map(delta: &TickDelta) -> HashMap<OrganismId, (Vec3, Vec3)> {
     delta
         .moves
         .iter()
@@ -301,17 +267,6 @@ pub(super) fn move_map(delta: &TickDelta) -> HashMap<OrganismId, ((i32, i32), (i
 }
 
 pub(super) fn assert_no_overlap(sim: &Simulation) {
-    let mut seen = HashSet::new();
-    for organism in &sim.organisms {
-        assert!(
-            seen.insert((organism.q, organism.r)),
-            "organisms should not overlap",
-        );
-        let idx = sim.cell_index(organism.q, organism.r);
-        assert_eq!(sim.occupancy[idx], Some(Occupant::Organism(organism.id)));
-    }
-    assert_eq!(
-        sim.organisms.len() + sim.terrain_map.iter().filter(|blocked| **blocked).count(),
-        sim.occupancy.iter().flatten().count()
-    );
+    sim.validate_state()
+        .expect("all bodies have disjoint volumes and the index matches live bodies");
 }

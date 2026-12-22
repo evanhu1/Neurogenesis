@@ -5,24 +5,24 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: '#262b33',
-        panel: '#fdfcf8',
-        surface: '#f0ecdf',
-        accent: '#15803d',
-        muted: '#ded7c6',
-        void: '#f6f3ea',
-        line: 'rgba(62, 55, 38, 0.13)',
+        ink: '#142f35',
+        panel: '#ffffff',
+        surface: '#e7f0ed',
+        accent: '#087562',
+        muted: '#c9d9d6',
+        void: '#f5f9f8',
+        line: 'rgba(31, 70, 76, 0.15)',
       },
       fontFamily: {
-        sans: ['Outfit', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'SF Mono', 'monospace'],
+        sans: ['Outfit Variable', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono Variable', 'SF Mono', 'monospace'],
       },
       boxShadow: {
-        panel: '0 8px 24px rgba(94, 82, 50, 0.12)',
+        panel: '0 8px 24px rgba(18, 50, 57, 0.07)',
       },
       backgroundImage: {
-        page: 'linear-gradient(165deg, #eee8d9 0%, #f5f1e6 50%, #e8ebd9 100%)',
-        water: 'linear-gradient(180deg, #cce0ea 0%, #b4d4e2 55%, #aacddc 100%)',
+        page: 'linear-gradient(165deg, #e5f0ed 0%, #f3f6f5 60%, #dde9e8 100%)',
+        water: 'radial-gradient(ellipse at 47% 28%, #15465a 0%, #0b2937 62%, #061b26 100%)',
       },
     },
   },

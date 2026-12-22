@@ -1,36 +1,16 @@
 use super::*;
 
-#[derive(Clone, Copy)]
-pub struct BrainEvalContext {
-    pub leaky_neurons_enabled: bool,
-    pub action_temperature: f32,
-    /// `None` evaluates the recurrent network without sampling an output.
-    pub action_sample: Option<f32>,
-}
-
-pub fn evaluate_brain(
-    organism: &mut types::OrganismState,
-    context: BrainEvalContext,
-    scratch: &mut BrainScratch,
-) -> BrainEvaluation {
-    evaluate_brain_state(&mut organism.brain, &organism.genome, context, scratch)
-}
-
-/// Evaluate one symbol step without requiring ecology/world state.
-///
-/// The evolutionary symbol-copy task owns a `BrainState` directly and uses
-/// this entry point. The organism wrapper above remains for the optional world
-/// simulator.
-pub fn evaluate_brain_state(
-    brain: &mut BrainState,
-    genome: &OrganismGenome,
-    context: BrainEvalContext,
-    scratch: &mut BrainScratch,
-) -> BrainEvaluation {
+/// Evaluate an already-sensed organism. The world owns spatial perception.
+pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) -> BrainEvaluation {
     let mut result = BrainEvaluation::default();
-    debug_assert_eq!(genome.brain.action_biases.len(), ACTION_COUNT);
-    let mut action_biases = [0.0_f32; ACTION_COUNT];
-    action_biases.copy_from_slice(&genome.brain.action_biases);
+    // `align_genome_vectors` forces `action_biases` to ACTION_COUNT on every
+    // mutation and at external-genome intake, and seed genomes are built with
+    // exactly ACTION_COUNT entries — fail fast instead of silently zeroing
+    // evolved biases.
+    debug_assert_eq!(organism.genome.brain.action_biases.len(), ACTION_COUNT);
+    let mut action_bias_values = [0.0_f32; ACTION_COUNT];
+    action_bias_values.copy_from_slice(&organism.genome.brain.action_biases[..ACTION_COUNT]);
+    let brain = &mut organism.brain;
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
@@ -39,78 +19,34 @@ pub fn evaluate_brain_state(
     profiling::record_brain_stage(BrainStage::InterSetup, stage_started.elapsed());
 
     let mut action_inputs = [0.0; ACTION_COUNT];
-    let mut value_input = 0.0_f32;
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
-    debug_assert_eq!(brain.previous_inter_activations.len(), brain.inter.len());
-    for edge in &brain.recurrent_synapses {
-        let pre_index = edge
-            .pre_inter_index
-            .expect("expressed recurrent edge has a dense presynaptic index")
-            as usize;
-        let post_index = edge
-            .post_inter_index
-            .expect("expressed recurrent edge has a dense postsynaptic index")
-            as usize;
-        scratch.inter_inputs[post_index] +=
-            edge.weight * brain.previous_inter_activations[pre_index];
-        result.synapse_ops += 1;
-    }
-    for edge in &brain.action_feedback_synapses {
-        let pre_index = edge
-            .pre_action_index
-            .expect("expressed efference-copy edge has a dense action index")
-            as usize;
-        let post_index = edge
-            .post_inter_index
-            .expect("expressed efference-copy edge has a dense hidden index")
-            as usize;
-        scratch.inter_inputs[post_index] +=
-            edge.weight * brain.previous_action_activations[pre_index];
-        result.synapse_ops += 1;
-    }
     for sensory in &brain.sensory {
+        // Inactive receptors (empty visual fields, unset
+        // last-action flags, ...) contribute nothing: both accumulators are
+        // no-ops at zero activation, so skip the partitioning outright.
         if sensory.neuron.activation == 0.0 {
             continue;
         }
-        let (inter_edges, output_edges) = sensory.synapses.split_at(sensory.output_synapse_start);
+        // Outgoing edges are sorted by post ID, so inter-targeting edges form
+        // a prefix and action-targeting edges a suffix; the split index is
+        // cached by `refresh_action_synapse_starts_and_count`.
+        let (inter_edges, action_edges) = sensory.synapses.split_at(sensory.action_synapse_start);
         result.synapse_ops += accumulate_inter_inputs(
             inter_edges,
             sensory.neuron.activation,
             &mut scratch.inter_inputs,
         );
-        result.synapse_ops += accumulate_output_inputs(
-            output_edges,
-            sensory.neuron.activation,
-            &mut action_inputs,
-            &mut value_input,
-        );
-    }
-    for idx in 0..brain.inter.len() {
-        let activation = {
-            let neuron = &mut brain.inter[idx];
-            neuron.state = if context.leaky_neurons_enabled {
-                (1.0 - neuron.alpha) * neuron.state + neuron.alpha * scratch.inter_inputs[idx]
-            } else {
-                scratch.inter_inputs[idx]
-            };
-            neuron.neuron.activation = crate::activation::apply(neuron.activation_fn, neuron.state);
-            neuron.neuron.activation
-        };
-        let inter = &brain.inter[idx];
-        let (inter_edges, output_edges) = inter.synapses.split_at(inter.output_synapse_start);
-        debug_assert!(inter_edges.iter().all(|edge| {
-            crate::topology::inter_index(edge.post_neuron_id, brain.inter.len())
-                .is_some_and(|post_index| post_index > idx)
-        }));
         result.synapse_ops +=
-            accumulate_inter_inputs(inter_edges, activation, &mut scratch.inter_inputs);
-        result.synapse_ops += accumulate_output_inputs(
-            output_edges,
-            activation,
-            &mut action_inputs,
-            &mut value_input,
+            accumulate_action_inputs(action_edges, sensory.neuron.activation, &mut action_inputs);
+    }
+    for inter in &brain.inter {
+        let (inter_edges, _) = inter.synapses.split_at(inter.action_synapse_start);
+        result.synapse_ops += accumulate_inter_inputs(
+            inter_edges,
+            inter.neuron.activation,
+            &mut scratch.inter_inputs,
         );
     }
     #[cfg(feature = "profiling")]
@@ -118,34 +54,35 @@ pub fn evaluate_brain_state(
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
-    for (input, bias) in action_inputs.iter_mut().zip(action_biases) {
-        *input += bias;
+    for (idx, neuron) in brain.inter.iter_mut().enumerate() {
+        let alpha = neuron.alpha;
+        // `neuron.state` still holds the previous-tick value: nothing between
+        // the accumulation loops and here writes inter state.
+        neuron.state = (1.0 - alpha) * neuron.state + alpha * scratch.inter_inputs[idx];
+        neuron.neuron.activation = super::fast_tanh(neuron.state);
+    }
+    #[cfg(feature = "profiling")]
+    profiling::record_brain_stage(BrainStage::InterActivation, stage_started.elapsed());
+
+    #[cfg(feature = "profiling")]
+    let stage_started = Instant::now();
+    for inter in &brain.inter {
+        let (_, action_edges) = inter.synapses.split_at(inter.action_synapse_start);
+        result.synapse_ops +=
+            accumulate_action_inputs(action_edges, inter.neuron.activation, &mut action_inputs);
+    }
+    #[cfg(feature = "profiling")]
+    profiling::record_brain_stage(BrainStage::ActionAccumulation, stage_started.elapsed());
+
+    #[cfg(feature = "profiling")]
+    let stage_started = Instant::now();
+    for (idx, input) in action_inputs.iter_mut().enumerate() {
+        *input += action_bias_values[idx];
     }
     result.action_logits = action_inputs;
-    result.value_prediction = fast_tanh(value_input + brain.value_bias);
-    brain.reward_prediction = result.value_prediction;
     for (idx, action) in brain.action.iter_mut().enumerate() {
-        debug_assert_eq!(action.symbol.index(), idx);
+        debug_assert_eq!(action_index(action.action_type), idx);
         action.logit = action_inputs[idx];
-    }
-    if let Some(action_sample) = context.action_sample {
-        let selected_symbol = sample_action_symbol(
-            action_inputs,
-            context.action_temperature,
-            action_sample,
-            &mut scratch.action_probabilities,
-        );
-        result.selected_symbol = selected_symbol;
-    } else {
-        scratch.action_probabilities.fill(0.0);
-    }
-
-    for (saved, inter) in brain
-        .previous_inter_activations
-        .iter_mut()
-        .zip(brain.inter.iter())
-    {
-        *saved = inter.neuron.activation;
     }
     #[cfg(feature = "profiling")]
     profiling::record_brain_stage(BrainStage::ActionActivationResolve, stage_started.elapsed());
@@ -153,36 +90,57 @@ pub fn evaluate_brain_state(
     result
 }
 
-fn sample_action_symbol(
-    logits: [f32; ACTION_COUNT],
-    temperature: f32,
-    sample: f32,
-    probabilities: &mut [f32; ACTION_COUNT],
-) -> Symbol {
-    let temperature = temperature.max(MIN_ACTION_TEMPERATURE);
-    let max_logit = Symbol::ALL
-        .into_iter()
-        .map(|symbol| logits[symbol.index()])
-        .fold(f32::NEG_INFINITY, f32::max);
+/// Unnormalized action weights, idle weight and total in sampling order.
+/// The decision inspector and the simulation use the same distribution.
+/// No logits selects the uniform control, including Idle.
+pub fn action_weights(
+    action_logits: Option<[f32; ACTION_COUNT]>,
+    action_temperature: f32,
+    reproduction_available: bool,
+) -> ([f32; ACTION_COUNT], f32, f32) {
+    let mut logits = action_logits.unwrap_or([0.0; ACTION_COUNT]);
+    let idle_bias = if action_logits.is_some() {
+        EXPLICIT_IDLE_LOGIT_BIAS
+    } else {
+        0.0
+    };
+    // Exclude the slot before normalization. An unavailable high logit must
+    // never underflow all of the available weights at low temperatures.
+    if !reproduction_available {
+        logits[action_index(ActionType::Reproduce)] = f32::NEG_INFINITY;
+    }
+    let temperature = action_temperature.max(MIN_ACTION_TEMPERATURE);
+    let max_logit = logits.iter().copied().fold(idle_bias, f32::max);
     let mut weights = [0.0_f32; ACTION_COUNT];
-    let mut weight_sum = 0.0;
-    for symbol in Symbol::ALL {
-        let weight = ((logits[symbol.index()] - max_logit) / temperature).exp();
-        weights[symbol.index()] = weight;
+    let mut weight_sum = 0.0_f32;
+    for (idx, logit) in logits.iter().copied().enumerate() {
+        let scaled = (logit - max_logit) / temperature;
+        let weight = scaled.exp();
+        weights[idx] = weight;
         weight_sum += weight;
     }
-    for symbol in Symbol::ALL {
-        probabilities[symbol.index()] = weights[symbol.index()] / weight_sum;
-    }
-    let draw = sample.clamp(0.0, 1.0 - f32::EPSILON) * weight_sum;
-    let mut cumulative = 0.0;
-    for symbol in Symbol::ALL {
-        cumulative += weights[symbol.index()];
-        if draw < cumulative {
-            return symbol;
+    let idle_weight = ((idle_bias - max_logit) / temperature).exp();
+    weight_sum += idle_weight;
+    (weights, idle_weight, weight_sum)
+}
+
+pub fn sample_action_from_logits(
+    action_logits: Option<[f32; ACTION_COUNT]>,
+    action_temperature: f32,
+    reproduction_available: bool,
+    action_sample: f32,
+) -> ActionType {
+    let (weights, _, weight_sum) =
+        action_weights(action_logits, action_temperature, reproduction_available);
+    let sample = action_sample.clamp(0.0, 1.0 - f32::EPSILON) * weight_sum;
+    let mut cumulative = 0.0_f32;
+    for (idx, weight) in weights.iter().copied().enumerate() {
+        cumulative += weight;
+        if sample < cumulative {
+            return ActionType::ALL[idx];
         }
     }
-    Symbol::End
+    ActionType::Idle
 }
 
 fn accumulate_inter_inputs(
@@ -195,35 +153,32 @@ fn accumulate_inter_inputs(
     }
     let mut synapse_ops = 0;
     for edge in edges {
-        // Expressed inter-group edges target hidden neurons only; the dense
-        // index is the unchecked inverse of the ID mapping (see
-        // `dense_inter_index`). The debug assert keeps malformed brains loud.
-        let idx = crate::topology::dense_inter_index(edge.post_neuron_id);
-        debug_assert!(idx < inter_inputs.len());
+        let Some(idx) = inter_index(edge.post_neuron_id, inter_inputs.len()) else {
+            continue;
+        };
+        // `inter_index` already proved `idx < inter_inputs.len()`.
         inter_inputs[idx] += source_activation * edge.weight;
         synapse_ops += 1;
     }
     synapse_ops
 }
 
-fn accumulate_output_inputs(
+fn accumulate_action_inputs(
     edges: &[SynapseEdge],
     source_activation: f32,
     action_inputs: &mut [f32; ACTION_COUNT],
-    value_input: &mut f32,
 ) -> u64 {
     if source_activation == 0.0 {
         return 0;
     }
     let mut synapse_ops = 0;
     for edge in edges {
-        if let Some(idx) = crate::topology::action_array_index(edge.post_neuron_id) {
-            action_inputs[idx] += source_activation * edge.weight;
-            synapse_ops += 1;
-        } else if crate::topology::is_value_neuron_id(edge.post_neuron_id) {
-            *value_input += source_activation * edge.weight;
-            synapse_ops += 1;
-        }
+        let idx = edge.post_neuron_id.0.wrapping_sub(ACTION_ID_BASE) as usize;
+        let Some(input_slot) = action_inputs.get_mut(idx) else {
+            continue;
+        };
+        *input_slot += source_activation * edge.weight;
+        synapse_ops += 1;
     }
     synapse_ops
 }

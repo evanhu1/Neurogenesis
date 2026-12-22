@@ -1,21 +1,10 @@
-//! Per-organism sidecar maintained during a sim run. Produces
-//! [`OrganismLifetimeRow`]s at death (or at end-of-run for survivors).
-//! Interval- and pillar-level metrics are NOT computed here — they live in the
-//! analysis layer ([`crate::intervals`], [`crate::pillars`]) which reads pooled
-//! lifetime rows.
-//!
-//! The sidecar also tracks lifetime successful attacks per organism.
+//! Per-organism lifetime facts. Only living organisms occupy ledger entries.
 
-use crate::schema::{BehaviorIntervalRow, OrganismLifetimeRow};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::{BTreeMap, HashMap};
+use crate::schema::{OrganismLifetimeRow, OrganismOrigin};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use types::{ActionRecord, ActionType, OrganismId};
-
-/// Minimum number of contingent actions an organism must take before we trust a
-/// within-life learning slope; below this the regression is too noisy to mean
-/// anything.
-const MIN_LEARNING_SAMPLES: u64 = 30;
+use types::{ActionRecord, OrganismId, ReproductionEvent};
 
 /// Identity hasher for integer-keyed HashMaps. OrganismId values are unique
 /// monotonic u64s, so the identity function is a perfect hash.
@@ -36,248 +25,101 @@ impl Hasher for IdHasher {
 
 type IdHashMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
 
-/// Online accumulator for the regression slope of action success vs age.
-/// Tracks the five running sums needed for an ordinary-least-squares slope
-/// without storing per-action samples or needing to know the lifespan up front.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct LearningAccumulator {
-    n: u64,
-    sum_age: f64,
-    sum_age_sq: f64,
-    sum_succ: f64,
-    sum_age_succ: f64,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct BehaviorAccumulator {
-    total_actions: u64,
-    contingent_actions: u64,
-    failed_actions: u64,
-    successful_attacks: u64,
-    learning_by_organism: BTreeMap<OrganismId, LearningAccumulator>,
-}
-
-impl BehaviorAccumulator {
-    fn observe(&mut self, record: &ActionRecord, successful_attack_delta: u64) {
-        self.total_actions = self.total_actions.saturating_add(1);
-        self.successful_attacks = self
-            .successful_attacks
-            .saturating_add(successful_attack_delta);
-
-        let contingent_mask = record.selected_action_mask
-            & (ActionType::Forward.command_bit() | ActionType::Attack.command_bit());
-        let contingent_count = u64::from(contingent_mask.count_ones());
-        let failed_count = u64::from(record.failed_action_mask.count_ones());
-        if contingent_count > 0 {
-            self.contingent_actions = self.contingent_actions.saturating_add(contingent_count);
-            self.failed_actions = self.failed_actions.saturating_add(failed_count);
-            self.learning_by_organism
-                .entry(record.organism_id)
-                .or_default()
-                .observe(
-                    record.age_turns as f64,
-                    (contingent_count - failed_count) as f64 / contingent_count as f64,
-                );
-        }
-    }
-
-    fn into_row(self, start_tick: u64, end_tick: u64, population: u32) -> BehaviorIntervalRow {
-        let (learning_samples, learning_within_numerator, learning_within_denominator) = self
-            .learning_by_organism
-            .values()
-            .fold((0_u64, 0.0_f64, 0.0_f64), |acc, learning| {
-                let (samples, numerator, denominator) = learning.within_centered_terms();
-                (
-                    acc.0.saturating_add(samples),
-                    acc.1 + numerator,
-                    acc.2 + denominator,
-                )
-            });
-        BehaviorIntervalRow {
-            start_tick,
-            end_tick,
-            population,
-            total_actions: self.total_actions,
-            contingent_actions: self.contingent_actions,
-            failed_actions: self.failed_actions,
-            successful_attacks: self.successful_attacks,
-            learning_samples,
-            learning_within_numerator,
-            learning_within_denominator,
-        }
-    }
-}
-
-impl LearningAccumulator {
-    fn observe(&mut self, age: f64, success: f64) {
-        self.n += 1;
-        self.sum_age += age;
-        self.sum_age_sq += age * age;
-        self.sum_succ += success;
-        self.sum_age_succ += age * success;
-    }
-
-    /// OLS slope `Cov(age, success) / Var(age)`. `None` below the sample gate
-    /// or when age has no spread (all actions at one age).
-    fn slope(&self) -> Option<f32> {
-        if self.n < MIN_LEARNING_SAMPLES {
-            return None;
-        }
-        let n = self.n as f64;
-        let denom = n * self.sum_age_sq - self.sum_age * self.sum_age;
-        if denom <= 0.0 {
-            return None;
-        }
-        let numer = n * self.sum_age_succ - self.sum_age * self.sum_succ;
-        Some((numer / denom) as f32)
-    }
-
-    fn within_centered_terms(&self) -> (u64, f64, f64) {
-        if self.n == 0 {
-            return (0, 0.0, 0.0);
-        }
-        let n = self.n as f64;
-        let numerator = self.sum_age_succ - self.sum_age * self.sum_succ / n;
-        let denominator = self.sum_age_sq - self.sum_age * self.sum_age / n;
-        (self.n, numerator, denominator.max(0.0))
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 pub struct OrganismEntry {
     pub id: u64,
+    origin: OrganismOrigin,
+    born_at: Option<u64>,
+    pub num_offspring: u32,
     total_actions: u64,
-    contingent_actions: u64,
-    failed_actions: u64,
-    successful_attacks: u64,
-    /// Last cumulative engine counter observed; kept separate from the
-    /// recorder-local total above so mid-run recording starts at zero.
-    last_seen_successful_attacks: u64,
-    learning: LearningAccumulator,
+    plant_consumptions: u64,
+    prey_consumptions: u64,
+    /// Exclude meals taken before a partial recording started.
+    starting_plants: u64,
+    starting_prey: u64,
 }
 
 impl OrganismEntry {
-    fn new(id: u64) -> Self {
+    fn new(id: u64, origin: OrganismOrigin) -> Self {
         Self {
             id,
+            origin,
+            born_at: None,
+            num_offspring: 0,
             total_actions: 0,
-            contingent_actions: 0,
-            failed_actions: 0,
-            successful_attacks: 0,
-            last_seen_successful_attacks: 0,
-            learning: LearningAccumulator::default(),
+            plant_consumptions: 0,
+            prey_consumptions: 0,
+            starting_plants: 0,
+            starting_prey: 0,
         }
-    }
-
-    pub fn successful_attacks(&self) -> u64 {
-        self.successful_attacks
     }
 
     fn into_lifetime_row(self, death_tick: Option<u64>) -> OrganismLifetimeRow {
         OrganismLifetimeRow {
             id: self.id,
+            origin: self.origin.code(),
+            birth_tick: self.born_at,
             death_tick,
             total_actions: self.total_actions,
-            contingent_actions: self.contingent_actions,
-            failed_actions: self.failed_actions,
-            successful_attacks: self.successful_attacks,
-            learning_slope: self.learning.slope(),
+            plant_consumptions: self.plant_consumptions.saturating_sub(self.starting_plants),
+            prey_consumptions: self.prey_consumptions.saturating_sub(self.starting_prey),
         }
     }
 }
 
-#[derive(Debug)]
+// Hash table insertion order can change after a save and reload.
+fn serialize_by_id<S: serde::Serializer>(
+    map: &IdHashMap<OrganismId, OrganismEntry>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut rows: Vec<_> = map.iter().collect();
+    rows.sort_unstable_by_key(|(id, _)| id.0);
+    serializer.collect_map(rows)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Ledger {
+    #[serde(serialize_with = "serialize_by_id")]
     sidecar: IdHashMap<OrganismId, OrganismEntry>,
-    population: u32,
-    behavior_interval_start_tick: u64,
-    behavior: BehaviorAccumulator,
-}
-
-#[derive(Serialize)]
-struct LedgerWireRef<'a> {
-    sidecar: Vec<(&'a OrganismId, &'a OrganismEntry)>,
-    population: u32,
-    behavior_interval_start_tick: u64,
-    behavior: &'a BehaviorAccumulator,
-}
-
-#[derive(Deserialize)]
-struct LedgerWireOwned {
-    sidecar: Vec<(OrganismId, OrganismEntry)>,
-    population: u32,
-    behavior_interval_start_tick: u64,
-    behavior: BehaviorAccumulator,
-}
-
-impl Serialize for Ledger {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut sidecar: Vec<_> = self.sidecar.iter().collect();
-        sidecar.sort_unstable_by_key(|(id, _)| id.0);
-        LedgerWireRef {
-            sidecar,
-            population: self.population,
-            behavior_interval_start_tick: self.behavior_interval_start_tick,
-            behavior: &self.behavior,
-        }
-        .serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Ledger {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let wire = LedgerWireOwned::deserialize(deserializer)?;
-        let mut sidecar = IdHashMap::default();
-        for (id, entry) in wire.sidecar {
-            sidecar.insert(id, entry);
-        }
-        Ok(Self {
-            sidecar,
-            population: wire.population,
-            behavior_interval_start_tick: wire.behavior_interval_start_tick,
-            behavior: wire.behavior,
-        })
-    }
+    descendant_population: u32,
+    births: u64,
+    total_parent_age: u64,
 }
 
 impl Ledger {
     pub fn new() -> Self {
         Self {
             sidecar: IdHashMap::default(),
-            population: 0,
-            behavior_interval_start_tick: 0,
-            behavior: BehaviorAccumulator::default(),
+            descendant_population: 0,
+            births: 0,
+            total_parent_age: 0,
         }
     }
 
-    /// Set the exclusive start boundary when recording begins partway through
-    /// a world. Fresh runs already start at zero.
-    pub fn begin_behavior_recording(&mut self, start_tick: u64) {
-        self.behavior_interval_start_tick = start_tick;
-        self.behavior = BehaviorAccumulator::default();
+    /// The same origin rule applies to a fresh world, a birth and a live
+    /// organism encountered when recording starts partway through a run.
+    pub fn birth(&mut self, id: OrganismId, generation: u64) -> &mut OrganismEntry {
+        let origin = if generation > 0 {
+            OrganismOrigin::Descendant
+        } else {
+            OrganismOrigin::InitialFounder
+        };
+        if origin == OrganismOrigin::Descendant {
+            self.descendant_population = self.descendant_population.saturating_add(1);
+        }
+        self.sidecar
+            .entry(id)
+            .or_insert_with(|| OrganismEntry::new(id.0, origin))
     }
 
-    pub fn birth(&mut self, id: OrganismId) {
-        self.population = self.population.saturating_add(1);
-        self.sidecar.insert(id, OrganismEntry::new(id.0));
+    pub(crate) fn record_newborn(&mut self, organism: &types::OrganismState, tick: u64) {
+        self.birth(organism.id, organism.generation).born_at = Some(tick);
     }
 
-    /// Register an organism that is *already alive* when recording begins
-    /// mid-run. Lifetime counters therefore start partway through the
-    /// organism's life; callers should label such windows partial.
     pub fn register_existing(&mut self, organism: &types::OrganismState) {
-        self.population = self.population.saturating_add(1);
-        let mut entry = OrganismEntry::new(organism.id.0);
-        // Establish a cumulative-counter baseline so the first recorded action
-        // cannot attribute pre-recording attacks to the new interval.
-        entry.last_seen_successful_attacks = organism.successful_attacks_count;
-        self.sidecar.insert(organism.id, entry);
+        let entry = self.birth(organism.id, organism.generation);
+        entry.starting_plants = organism.plant_consumptions_count;
+        entry.starting_prey = organism.prey_consumptions_count;
     }
 
     /// Ingest one tick's worth of one organism's action record.
@@ -287,34 +129,28 @@ impl Ledger {
             return;
         };
 
-        let successful_attack_delta = record
-            .successful_attacks_count
-            .saturating_sub(entry.last_seen_successful_attacks);
-        self.behavior.observe(record, successful_attack_delta);
-
         entry.total_actions = entry.total_actions.saturating_add(1);
-        entry.successful_attacks = entry
-            .successful_attacks
-            .saturating_add(successful_attack_delta);
-        entry.last_seen_successful_attacks = record.successful_attacks_count;
+        entry.plant_consumptions = record.plant_consumptions_count;
+        entry.prey_consumptions = record.prey_consumptions_count;
+    }
 
-        let contingent_mask = record.selected_action_mask
-            & (ActionType::Forward.command_bit() | ActionType::Attack.command_bit());
-        let contingent_count = u64::from(contingent_mask.count_ones());
-        let failed_count = u64::from(record.failed_action_mask.count_ones());
-        if contingent_count > 0 {
-            entry.contingent_actions = entry.contingent_actions.saturating_add(contingent_count);
-            entry.failed_actions = entry.failed_actions.saturating_add(failed_count);
-            // In-life learning is measured on contingent-action competence
-            // (Forward/Attack success vs age).
-            let success = (contingent_count - failed_count) as f64 / contingent_count as f64;
-            entry.learning.observe(record.age_turns as f64, success);
+    pub fn record_reproduction(&mut self, event: &ReproductionEvent) {
+        self.births += 1;
+        self.total_parent_age += event.parent_age_turns;
+        if let Some(entry) = self.sidecar.get_mut(&event.parent_id) {
+            entry.num_offspring = entry.num_offspring.saturating_add(1);
         }
     }
 
     pub fn death(&mut self, id: OrganismId, tick: u64) -> Option<OrganismLifetimeRow> {
         let entry = self.sidecar.remove(&id)?;
-        self.population = self.population.saturating_sub(1);
+        if entry.origin == OrganismOrigin::Descendant {
+            debug_assert!(
+                self.descendant_population > 0,
+                "descendant_population underflow: death of {id:?} with zero running count"
+            );
+            self.descendant_population = self.descendant_population.saturating_sub(1);
+        }
         Some(entry.into_lifetime_row(Some(tick)))
     }
 
@@ -322,49 +158,36 @@ impl Ledger {
     /// tick completes so every organism contributes a lifetime row.
     pub fn drain_survivors(&mut self) -> Vec<OrganismLifetimeRow> {
         let survivors = std::mem::take(&mut self.sidecar);
-        self.population = 0;
-        let mut rows: Vec<_> = survivors
+        self.descendant_population = 0;
+        survivors
             .into_values()
             .map(|entry| entry.into_lifetime_row(None))
-            .collect();
-        rows.sort_unstable_by_key(|row| row.id);
-        rows
+            .collect()
     }
 
-    pub fn population(&self) -> u32 {
-        self.population
+    /// Mean parent age at successful delivery during the recorded span.
+    pub fn generation_time(&self) -> Option<f64> {
+        (self.births > 0).then(|| self.total_parent_age as f64 / self.births as f64)
     }
 
-    /// Close the current action-time interval and begin a fresh one at
-    /// `end_tick`. The row contains only facts observed since the preceding
-    /// boundary, including actions by organisms that remain alive.
-    pub fn take_behavior_interval(&mut self, end_tick: u64) -> BehaviorIntervalRow {
-        let start_tick = self.behavior_interval_start_tick;
-        self.behavior_interval_start_tick = end_tick;
-        std::mem::take(&mut self.behavior).into_row(start_tick, end_tick, self.population)
+    pub fn descendant_population(&self) -> u32 {
+        self.descendant_population
     }
 
-    /// Snapshot the open interval without draining it, for live read commands
-    /// issued between reporting boundaries.
-    pub fn behavior_interval_snapshot(&self, end_tick: u64) -> BehaviorIntervalRow {
-        self.behavior
-            .clone()
-            .into_row(self.behavior_interval_start_tick, end_tick, self.population)
-    }
-
-    /// Select the living organism with the most successful attacks. Ties are
-    /// broken by lowest id to keep snapshot selection deterministic.
-    pub fn top_attacker(&self) -> Option<&OrganismEntry> {
+    /// Select the living organism with the most offspring. Ties are broken by
+    /// lowest id to keep snapshot selection deterministic. Returns `None` when
+    /// no living organism has reproduced yet.
+    pub fn top_reproducer(&self) -> Option<&OrganismEntry> {
         let mut best: Option<&OrganismEntry> = None;
         for entry in self.sidecar.values() {
-            if entry.successful_attacks() == 0 {
+            if entry.num_offspring == 0 {
                 continue;
             }
             match best {
                 None => best = Some(entry),
                 Some(current)
-                    if entry.successful_attacks() > current.successful_attacks()
-                        || (entry.successful_attacks() == current.successful_attacks()
+                    if entry.num_offspring > current.num_offspring
+                        || (entry.num_offspring == current.num_offspring
                             && entry.id < current.id) =>
                 {
                     best = Some(entry)
@@ -385,45 +208,61 @@ impl Default for Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use types::{ActionType, OrganismId};
+    use types::{ActionType, OrganismId, VisionSector};
 
     fn record(action: ActionType, failed: bool, age: u64) -> ActionRecord {
         ActionRecord {
             organism_id: OrganismId(1),
             selected_action: action,
-            selected_action_mask: action.command_bit(),
-            failed_action_mask: if failed { action.command_bit() } else { 0 },
             action_failed: failed,
+            reproduction_available: false,
+            prey_in_reach: false,
+            meal: None,
+            food_visible: [false; VisionSector::COUNT],
             age_turns: age,
             utilization: 0.0,
-            successful_attacks_count: 0,
+            consumptions_count: 0,
+            plant_consumptions_count: 0,
+            prey_consumptions_count: 0,
         }
     }
 
     #[test]
-    fn lifetime_row_counts_contingent_failures_and_attacks() {
+    fn lifetime_row_counts_actions_and_consumptions() {
         let mut ledger = Ledger::new();
-        ledger.birth(OrganismId(1));
+        ledger.birth(OrganismId(1), 0);
         ledger.record_action(&record(ActionType::TurnLeft, true, 0));
-        ledger.record_action(&record(ActionType::Attack, true, 0));
-        let mut attacked = record(ActionType::Attack, false, 1);
-        attacked.successful_attacks_count = 1;
-        ledger.record_action(&attacked);
+        ledger.record_action(&record(ActionType::Eat, true, 0));
+        let mut ate = record(ActionType::Eat, false, 1);
+        ate.plant_consumptions_count = 1;
+        ledger.record_action(&ate);
 
         let row = ledger.death(OrganismId(1), 10).unwrap();
         assert_eq!(row.total_actions, 3);
-        // Turns never fail; both attacks are contingent, one failed.
-        assert_eq!(row.contingent_actions, 2);
-        assert_eq!(row.failed_actions, 1);
-        assert_eq!(row.successful_attacks, 1);
+        assert_eq!(row.plant_consumptions, 1);
     }
 
     #[test]
-    fn learning_slope_none_below_sample_gate() {
+    fn top_reproducer_picks_max_offspring_breaking_ties_low_id() {
         let mut ledger = Ledger::new();
-        ledger.birth(OrganismId(1));
-        ledger.record_action(&record(ActionType::Forward, false, 0));
-        let row = ledger.death(OrganismId(1), 10).unwrap();
-        assert!(row.learning_slope.is_none());
+        ledger.birth(OrganismId(1), 0);
+        ledger.birth(OrganismId(2), 0);
+        ledger.birth(OrganismId(3), 0);
+        ledger
+            .sidecar
+            .get_mut(&OrganismId(1))
+            .unwrap()
+            .num_offspring = 3;
+        ledger
+            .sidecar
+            .get_mut(&OrganismId(2))
+            .unwrap()
+            .num_offspring = 5;
+        ledger
+            .sidecar
+            .get_mut(&OrganismId(3))
+            .unwrap()
+            .num_offspring = 5;
+        assert_eq!(ledger.top_reproducer().unwrap().id, 2);
     }
 }

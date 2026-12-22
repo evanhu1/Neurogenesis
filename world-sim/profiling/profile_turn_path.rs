@@ -40,19 +40,20 @@ fn main() {
 #[cfg(feature = "profiling")]
 fn run() -> Result<(), String> {
     let args = parse_args()?;
-    let mut config = if let Some(path) = args.config.as_ref() {
+    let config = if let Some(path) = args.config.as_ref() {
         load_world_config_from_path(path)
             .map_err(|err| format!("failed to load config from {}: {err}", path.display()))?
     } else {
-        types::WorldConfig::perf_fixture()
+        let mut cfg = types::WorldConfig::perf_fixture();
+        if let Some(threads) = std::env::var("WORLD_SIM_INTENT_PARALLEL_THREADS")
+            .ok()
+            .and_then(|raw| raw.parse::<u32>().ok())
+            .filter(|v| *v > 0)
+        {
+            cfg.intent_parallel_threads = threads;
+        }
+        cfg
     };
-    if let Some(threads) = std::env::var("SIM_CORE_INTENT_PARALLEL_THREADS")
-        .ok()
-        .and_then(|raw| raw.parse::<u32>().ok())
-        .filter(|v| *v > 0)
-    {
-        config.intent_parallel_threads = threads;
-    }
     let mut sim = Simulation::new(config.clone(), args.seed)
         .map_err(|err| format!("failed to initialize simulation: {err}"))?;
 
@@ -152,9 +153,10 @@ fn print_report(
     println!("warmup_turns: {}", args.warmup_turns);
     println!("seed: {}", args.seed);
     println!(
-        "config_summary: world_width={} num_organisms={} neurons={} synapses={} runtime_plasticity_enabled={} intent_parallel_threads={}",
+        "config_summary: world_width={} num_organisms={} vision_distance={} neurons={} synapses={} runtime_plasticity_enabled={} intent_parallel_threads={}",
         config.world_width,
         config.num_organisms,
+        config.seed_genome_config.vision_distance,
         config.seed_genome_config.num_neurons,
         config.seed_genome_config.num_synapses,
         config.runtime_plasticity_enabled,
@@ -176,10 +178,8 @@ fn print_report(
         ("commit", snapshot.commit),
         ("reproduction", snapshot.reproduction),
         ("move_resolution", snapshot.move_resolution),
-        ("snapshot", snapshot.snapshot),
         ("lifecycle", snapshot.lifecycle),
         ("spawn", snapshot.spawn),
-        ("prune_species", snapshot.prune_species),
         ("consistency_check", snapshot.consistency_check),
         ("metrics_and_delta", snapshot.metrics_and_delta),
         ("age", snapshot.age),

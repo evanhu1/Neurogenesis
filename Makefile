@@ -13,7 +13,7 @@ test:
 	cargo test --workspace
 
 perf-test:
-	cargo test -p world-sim --release performance_regression -- --ignored --nocapture
+	cargo bench -p world-sim --bench turn_throughput -- --quick
 
 web-install:
 	cd web-client && npm install

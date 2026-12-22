@@ -4,7 +4,7 @@ struct CommitPhaseContext<'a> {
     sim: &'a mut Simulation,
     intents: &'a [OrganismIntent],
     resolutions: &'a [MoveResolution],
-    world_width_usize: usize,
+    removed_food: Vec<bool>,
     dead_organisms: Vec<bool>,
     result: CommitResult,
 }
@@ -12,22 +12,24 @@ struct CommitPhaseContext<'a> {
 impl Simulation {
     pub(super) fn commit_phase(
         &mut self,
-        world_width: i32,
         intents: &[OrganismIntent],
         resolutions: &[MoveResolution],
     ) -> CommitResult {
-        CommitPhaseContext::new(self, world_width, intents, resolutions).run()
+        CommitPhaseContext::new(self, intents, resolutions).run()
     }
 }
 
 impl<'a> CommitPhaseContext<'a> {
     fn new(
         sim: &'a mut Simulation,
-        world_width: i32,
         intents: &'a [OrganismIntent],
         resolutions: &'a [MoveResolution],
     ) -> Self {
         let org_count = sim.organisms.len();
+        let food_count = sim.foods.len();
+        let mut removed_food = std::mem::take(&mut sim.turn_scratch.removed_food);
+        removed_food.clear();
+        removed_food.resize(food_count, false);
         let mut dead_organisms = std::mem::take(&mut sim.turn_scratch.dead_organisms);
         dead_organisms.clear();
         dead_organisms.resize(org_count, false);
@@ -35,7 +37,7 @@ impl<'a> CommitPhaseContext<'a> {
             sim,
             intents,
             resolutions,
-            world_width_usize: world_width as usize,
+            removed_food,
             dead_organisms,
             result: CommitResult::default(),
         }
@@ -44,6 +46,7 @@ impl<'a> CommitPhaseContext<'a> {
     fn run(mut self) -> CommitResult {
         self.apply_facing();
         self.apply_moves();
+        self.apply_spike_hazards();
         self.resolve_interactions();
         self.finalize();
         self.result
@@ -60,239 +63,178 @@ impl<'a> CommitPhaseContext<'a> {
                 });
             }
             organism.facing = intent.facing_after_actions;
-            self.result.actions_applied += u64::from(intent.command_count);
+            if intent.action != ActionType::Idle {
+                self.result.actions_applied += 1;
+            }
         }
     }
 
     fn apply_moves(&mut self) {
-        // Clear every source first, then fill every destination. This is
-        // observably identical for categorical moves (all targets began empty)
-        // and makes treatment moves into simultaneously vacated cells atomic.
-        for resolution in self.resolutions {
-            let from_idx =
-                resolution.from.1 as usize * self.world_width_usize + resolution.from.0 as usize;
-            debug_assert_eq!(
-                self.sim.occupancy[from_idx],
-                Some(Occupant::Organism(resolution.actor_id))
-            );
-            self.sim.occupancy[from_idx] = None;
+        for m in self.resolutions {
+            let mut body = self.sim.space.remove(m.from, Kind::Organism(m.actor_id));
+            body.position = m.to;
+            self.sim.space.insert(body);
+            self.sim.organisms[m.actor_idx].position = m.to;
         }
-        for resolution in self.resolutions {
-            let to_idx =
-                resolution.to.1 as usize * self.world_width_usize + resolution.to.0 as usize;
-            debug_assert_eq!(self.sim.occupancy[to_idx], None);
-            self.sim.occupancy[to_idx] = Some(Occupant::Organism(resolution.actor_id));
-            let organism = &mut self.sim.organisms[resolution.actor_idx];
-            organism.q = resolution.to.0;
-            organism.r = resolution.to.1;
-            #[cfg(feature = "instrumentation")]
-            self.sim
-                .mark_action_succeeded(resolution.actor_idx, ActionType::Forward);
+    }
+
+    fn apply_spike_hazards(&mut self) {
+        for idx in 0..self.intents.len() {
+            let o = &mut self.sim.organisms[idx];
+            // Sweep backwards from the committed position. A short chord
+            // through a hazard still hurts even if both endpoints are clear.
+            let travel = self.sim.turn_scratch.accepted_motion[idx];
+            if !self.sim.space.crosses_spikes(o.position, -travel) {
+                #[cfg(feature = "instrumentation")]
+                if travel != Vec3::ZERO {
+                    self.sim.mark_action_succeeded(idx);
+                }
+                continue;
+            }
+            let damage = (o.max_health * SPIKE_DAMAGE_FRACTION).min(o.health);
+            o.health -= damage;
+            o.damage_taken_last_turn += damage;
+            if o.health <= 0.0 {
+                self.kill_organism(idx, true);
+            }
         }
     }
 
     fn resolve_interactions(&mut self) {
+        // Organisms are always in ascending ID order. Removal from the
+        // index is immediate, so a meal can only be claimed once.
         for (idx, intent) in self.intents.iter().enumerate() {
-            if !intent.wants_attack || self.dead_organisms[idx] {
-                continue;
-            }
-            // A single action per tick means an attacker never moved this tick,
-            // so the target computed at intent-build time is still correct.
-            let Some((target_q, target_r)) = intent.interaction_target else {
-                continue;
-            };
-            let target_idx = target_r as usize * self.world_width_usize + target_q as usize;
-
-            if intent.wants_attack && self.sim.config.predation_enabled {
-                let attacker_energy_cost = self.charge_attack_attempt(idx);
-                let event = if self.dead_organisms[idx] {
-                    AttackEvent {
-                        turn: self.sim.turn.saturating_add(1),
-                        attacker_id: intent.id,
-                        attacker_species_id: self.sim.organisms[idx].species_id,
-                        victim_id: None,
-                        victim_species_id: None,
-                        outcome: AttackOutcome::InsufficientEnergy,
-                        victim_energy_before: 0,
-                        victim_energy_after: 0,
-                        energy_transferred: 0,
-                        attacker_energy_cost,
-                    }
-                } else {
-                    match self.sim.occupancy[target_idx] {
-                        Some(Occupant::Organism(prey_id)) => self.resolve_attack_transfer(
-                            idx,
-                            prey_id,
-                            target_idx,
-                            attacker_energy_cost,
-                        ),
-                        None | Some(Occupant::Wall) => {
-                            let evaded = intent.snapshot_attack_target.and_then(|victim_id| {
-                                organism_index_by_id(&self.sim.organisms, victim_id)
-                                    .filter(|victim_idx| !self.dead_organisms[*victim_idx])
-                                    .map(|victim_idx| {
-                                        (victim_id, self.sim.organisms[victim_idx].species_id)
-                                    })
-                            });
-                            AttackEvent {
-                                turn: self.sim.turn.saturating_add(1),
-                                attacker_id: intent.id,
-                                attacker_species_id: self.sim.organisms[idx].species_id,
-                                victim_id: evaded.map(|value| value.0),
-                                victim_species_id: evaded.map(|value| value.1),
-                                outcome: if evaded.is_some() {
-                                    AttackOutcome::TargetEvaded
-                                } else {
-                                    AttackOutcome::NoOrganismTarget
-                                },
-                                victim_energy_before: 0,
-                                victim_energy_after: 0,
-                                energy_transferred: 0,
-                                attacker_energy_cost,
-                            }
-                        }
-                    }
-                };
-                self.result.attack_events.push(event);
-            }
-        }
-    }
-
-    /// Pay the cost of emitting an attack before looking at its target. An
-    /// organism that cannot pay the full cost spends its remaining energy,
-    /// dies, and cannot recover by receiving a transfer from that attempt.
-    fn charge_attack_attempt(&mut self, attacker_idx: usize) -> u32 {
-        let configured_cost = self.sim.config.attack_attempt_cost;
-        let attacker = &mut self.sim.organisms[attacker_idx];
-        let paid = configured_cost.min(attacker.energy);
-        attacker.energy -= paid;
-        attacker.energy_flow_last_tick =
-            add_signed_energy_flow(attacker.energy_flow_last_tick, paid, false);
-        self.result.attack_attempt_cost += f64::from(paid);
-
-        if attacker.energy == 0 {
-            let attacker_id = attacker.id;
-            let position = (attacker.q, attacker.r);
-            let cell_idx = attacker.r as usize * self.world_width_usize + attacker.q as usize;
-            self.kill_organism(attacker_idx, attacker_id, cell_idx, position);
-        }
-        paid
-    }
-
-    fn resolve_attack_transfer(
-        &mut self,
-        predator_idx: usize,
-        prey_id: OrganismId,
-        target_idx: usize,
-        attacker_energy_cost: u32,
-    ) -> AttackEvent {
-        let attacker_id = self.sim.organisms[predator_idx].id;
-        let attacker_species_id = self.sim.organisms[predator_idx].species_id;
-        let base_event = |outcome, victim_species_id| AttackEvent {
-            turn: self.sim.turn.saturating_add(1),
-            attacker_id,
-            attacker_species_id,
-            victim_id: Some(prey_id),
-            victim_species_id,
-            outcome,
-            victim_energy_before: 0,
-            victim_energy_after: 0,
-            energy_transferred: 0,
-            attacker_energy_cost,
-        };
-        let Some(prey_idx) = organism_index_by_id(&self.sim.organisms, prey_id) else {
-            return base_event(AttackOutcome::NoOrganismTarget, None);
-        };
-        let victim_species_id = self.sim.organisms[prey_idx].species_id;
-        if predator_idx == prey_idx || self.dead_organisms[prey_idx] {
-            return base_event(AttackOutcome::NoOrganismTarget, Some(victim_species_id));
-        }
-        if let Some(pool_count) = self.sim.cross_pool_predation_pool_count {
-            let predator_pool = self.sim.organisms[predator_idx].species_id.0 as usize % pool_count;
-            let prey_pool = self.sim.organisms[prey_idx].species_id.0 as usize % pool_count;
-            if predator_pool == prey_pool {
-                return base_event(AttackOutcome::SamePoolBlocked, Some(victim_species_id));
-            }
-        }
-
-        let attack_energy_transfer = self.sim.config.attack_energy_transfer;
-        let prey = &mut self.sim.organisms[prey_idx];
-        let victim_energy_before = prey.energy;
-        let energy_transferred = attack_energy_transfer.min(victim_energy_before);
-        prey.energy -= energy_transferred;
-        prey.energy_flow_last_tick =
-            add_signed_energy_flow(prey.energy_flow_last_tick, energy_transferred, false);
-        let killed = prey.energy == 0;
-        let prey_q = prey.q;
-        let prey_r = prey.r;
-        let event = AttackEvent {
-            turn: self.sim.turn.saturating_add(1),
-            attacker_id,
-            attacker_species_id,
-            victim_id: Some(prey_id),
-            victim_species_id: Some(victim_species_id),
-            outcome: if killed {
-                AttackOutcome::Killed
-            } else {
-                AttackOutcome::NonlethalHit
-            },
-            victim_energy_before,
-            victim_energy_after: prey.energy,
-            energy_transferred,
-            attacker_energy_cost,
-        };
-
-        #[cfg(feature = "instrumentation")]
-        self.sim
-            .mark_action_succeeded(predator_idx, ActionType::Attack);
-
-        if energy_transferred > 0 {
-            let predator = &mut self.sim.organisms[predator_idx];
-            predator.energy = predator
-                .energy
-                .checked_add(energy_transferred)
-                .expect("attack energy credit overflow");
-            predator.energy_flow_last_tick =
-                add_signed_energy_flow(predator.energy_flow_last_tick, energy_transferred, true);
-            predator.successful_attacks_count = predator.successful_attacks_count.saturating_add(1);
-            self.result.predations += 1;
-            self.result.attack_transfer_energy += f64::from(energy_transferred);
-            #[cfg(feature = "instrumentation")]
+            if !matches!(intent.action, ActionType::Eat | ActionType::Attack)
+                || self.dead_organisms[idx]
             {
-                let predator = &self.sim.organisms[predator_idx];
-                self.sim
-                    .record_successful_attacks(predator_idx, predator.successful_attacks_count);
+                continue;
+            }
+            let target = self.sim.space.target_ahead(&self.sim.organisms[idx]);
+            match (intent.action, target) {
+                (ActionType::Eat, Some(Kind::Food(id))) => self.consume_food(idx, id),
+                (ActionType::Attack, Some(Kind::Organism(id))) => {
+                    self.resolve_attack_damage(idx, id)
+                }
+                _ => {}
             }
         }
-        if killed {
-            self.kill_organism(prey_idx, prey_id, target_idx, (prey_q, prey_r));
-        }
-        event
     }
 
-    fn kill_organism(
-        &mut self,
-        organism_idx: usize,
-        organism_id: OrganismId,
-        cell_idx: usize,
-        position: (i32, i32),
-    ) {
-        if self.dead_organisms[organism_idx] {
+    fn consume_food(&mut self, predator_idx: usize, food_id: types::FoodId) {
+        let i = food_index_by_id(&self.sim.foods, food_id).expect("indexed food");
+        if i >= self.removed_food.len() {
+            // A newly dropped corpse can be eaten in the same tick.
+            self.removed_food.resize(self.sim.foods.len(), false);
+        }
+        debug_assert!(!self.removed_food[i]);
+        let food = &self.sim.foods[i];
+        let (position, energy, kind) = (food.position, food.energy, food.kind);
+        self.removed_food[i] = true;
+        self.sim.space.remove(position, Kind::Food(food_id));
+        if kind == FoodKind::Plant {
+            self.sim.schedule_food_regrowth(position);
+        }
+        self.feed(predator_idx, kind, energy);
+        self.result.removed_positions.push(RemovedEntityPosition {
+            entity_id: EntityId::Food(food_id),
+            position,
+        });
+    }
+
+    fn feed(&mut self, predator_idx: usize, kind: FoodKind, energy: f32) {
+        let predator = &mut self.sim.organisms[predator_idx];
+        predator.energy += energy;
+        predator.consumptions_count += 1;
+        match kind {
+            FoodKind::Plant => predator.plant_consumptions_count += 1,
+            FoodKind::Corpse => predator.prey_consumptions_count += 1,
+        }
+        #[cfg(feature = "instrumentation")]
+        {
+            let (total, plant, prey) = (
+                predator.consumptions_count,
+                predator.plant_consumptions_count,
+                predator.prey_consumptions_count,
+            );
+            self.sim
+                .record_consumption_counts(predator_idx, kind, total, plant, prey);
+            self.sim.mark_action_succeeded(predator_idx);
+        }
+        self.result.consumptions += 1;
+    }
+
+    fn resolve_attack_damage(&mut self, predator_idx: usize, prey_id: OrganismId) {
+        let prey_idx = organism_index_by_id(&self.sim.organisms, prey_id).expect("indexed prey");
+        // Babies occupy space immediately and enter combat on their first active tick.
+        if prey_idx >= self.intents.len() {
             return;
         }
+        let predator = &self.sim.organisms[predator_idx];
+        let success =
+            (predator.max_health / self.sim.organisms[prey_idx].max_health.max(1.0)).min(1.0);
+        let sample =
+            deterministic_predation_sample(self.sim.seed, self.sim.turn, predator.id, prey_id);
+        if sample >= success {
+            return;
+        }
+        let damage =
+            (predator.max_health * ATTACK_DAMAGE_FRACTION).min(self.sim.organisms[prey_idx].health);
+        let prey = &mut self.sim.organisms[prey_idx];
+        prey.health -= damage;
+        prey.damage_taken_last_turn += damage;
+        let killed = prey.health <= 0.0;
+        let retained = prey.energy.max(0.0) * CORPSE_ENERGY_RETENTION;
+        #[cfg(feature = "instrumentation")]
+        self.sim.mark_action_succeeded(predator_idx);
+        if killed {
+            self.result.predations += 1;
+            let direct = self.sim.config.consume_on_kill;
+            if direct {
+                self.feed(predator_idx, FoodKind::Corpse, retained);
+            }
+            self.kill_organism(prey_idx, !direct);
+        }
+    }
 
-        self.dead_organisms[organism_idx] = true;
+    fn kill_organism(&mut self, idx: usize, leave_corpse: bool) {
+        debug_assert!(!self.dead_organisms[idx]);
+        self.dead_organisms[idx] = true;
+        let o = &self.sim.organisms[idx];
+        let position = o.position;
         self.result.removed_positions.push(RemovedEntityPosition {
-            entity_id: EntityId::Organism(organism_id),
-            q: position.0,
-            r: position.1,
+            entity_id: EntityId::Organism(o.id),
+            position,
         });
-        self.sim.occupancy[cell_idx] = None;
+        self.sim.space.remove(position, Kind::Organism(o.id));
+        if leave_corpse {
+            if let Some(corpse) = self.sim.spawn_corpse(position, o.energy) {
+                self.result.food_spawned.push(corpse);
+            }
+        }
     }
 
     fn finalize(&mut self) {
         self.sim.compact_organism_state(&self.dead_organisms);
 
+        // Mirror compact_organism_state's early-out: skip the per-food scan
+        // entirely on ticks with no consumptions.
+        if self.removed_food.iter().any(|&removed| removed) {
+            let food_count = self.removed_food.len();
+            let mut write = 0_usize;
+            for read in 0..self.sim.foods.len() {
+                if read >= food_count || !self.removed_food[read] {
+                    if write != read {
+                        self.sim.foods.swap(write, read);
+                    }
+                    write += 1;
+                }
+            }
+            self.sim.foods.truncate(write);
+        }
+
+        self.result
+            .food_spawned
+            .extend(self.sim.replenish_food_supply());
         self.result.moves = self
             .resolutions
             .iter()
@@ -304,15 +246,7 @@ impl<'a> CommitPhaseContext<'a> {
             .collect();
 
         // Return the scratch buffers to the simulation for reuse next tick.
+        self.sim.turn_scratch.removed_food = std::mem::take(&mut self.removed_food);
         self.sim.turn_scratch.dead_organisms = std::mem::take(&mut self.dead_organisms);
-    }
-}
-
-fn add_signed_energy_flow(current: i32, amount: u32, positive: bool) -> i32 {
-    let signed = i32::try_from(amount).unwrap_or(i32::MAX);
-    if positive {
-        current.saturating_add(signed)
-    } else {
-        current.saturating_sub(signed)
     }
 }

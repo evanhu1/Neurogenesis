@@ -21,10 +21,16 @@ const targets = [
     title: "world simulation crate",
   },
   {
-    key: "evolution",
-    source: "evolution/src/lib.rs",
-    output: "evolution_context.rs",
-    title: "evolution crate",
+    key: "types",
+    source: "types/src/lib.rs",
+    output: "types_context.rs",
+    title: "shared domain types",
+  },
+  {
+    key: "config",
+    source: "config/src/lib.rs",
+    output: "config_context.rs",
+    title: "ecology configuration",
   },
 ];
 
@@ -81,7 +87,7 @@ async function visitModule(moduleRelativePath, sections, visited) {
 
 function findFileModuleDeclarations(source) {
   const moduleNames = [];
-  const moduleDeclarationPattern = /^\s*mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/gm;
+  const moduleDeclarationPattern = /^\s*(?:pub(?:\(crate\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/gm;
   for (const match of source.matchAll(moduleDeclarationPattern)) {
     moduleNames.push(match[1]);
   }

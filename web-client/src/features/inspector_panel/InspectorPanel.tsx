@@ -1,12 +1,20 @@
 import { useMemo, useState } from 'react';
 import { colorForSpeciesId } from '../../speciesColor';
-import type { OrganismState } from '../../types';
+import type { MutationRateGenes, OrganismState, WorldSnapshot } from '../../types';
 import { BrainCanvas } from './BrainCanvas';
+import { VisionMap } from './VisionMap';
 
 type InspectorContentProps = {
   focusedOrganism: OrganismState | null;
   activeActionNeuronId: number | null;
   onDefocus: () => void;
+  snapshot: WorldSnapshot | null;
+};
+
+type MutationRateItem = {
+  key: keyof MutationRateGenes;
+  label: string;
+  value: number;
 };
 
 type StatItem = {
@@ -14,10 +22,14 @@ type StatItem = {
   value: string;
 };
 
-type SectionKey = 'genome';
+type SectionKey = 'genome' | 'mutationRates';
 
 function formatFloat(value: number, digits = 3): string {
   return Number.isFinite(value) ? value.toFixed(digits) : 'n/a';
+}
+
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(1)}%`;
 }
 
 function StatGrid({ stats }: { stats: StatItem[] }) {
@@ -25,11 +37,25 @@ function StatGrid({ stats }: { stats: StatItem[] }) {
     <dl className="grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-3 gap-y-1 text-[11px]">
       {stats.map((stat) => (
         <div key={stat.label} className="contents">
-          <dt className="text-ink/35">{stat.label}</dt>
-          <dd className="truncate font-mono text-ink/80">{stat.value}</dd>
+          <dt className="text-ink/60">{stat.label}</dt>
+          <dd title={stat.value} className="truncate font-mono text-ink/80">{stat.value}</dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+function SplitReadiness({ organism, cost }: { organism: OrganismState; cost: number }) {
+  const mass = organism.genome.lifecycle.body_mass;
+  const ready = organism.reproduction_ready;
+  const lowEnergy = Math.fround(organism.energy - cost) < mass;
+  return (
+    <div className="flex items-center justify-between gap-2 text-[11px]" title="A split needs one body mass of energy plus the action cost and room for the offspring.">
+      <span className={ready ? 'font-semibold text-accent' : 'text-ink/75'}>
+        {ready ? 'Ready to reproduce' : lowEnergy ? 'Needs energy to reproduce' : 'Needs space to reproduce'}
+      </span>
+      <span className="font-mono text-ink/70">{formatFloat(organism.energy, 1)} / {formatFloat(mass + cost, 1)}</span>
+    </div>
   );
 }
 
@@ -50,7 +76,7 @@ function CollapsibleSection({
       onToggle={(event) => onToggle(event.currentTarget.open)}
       className="group rounded-lg border border-line bg-surface/30"
     >
-      <summary className="flex cursor-pointer items-center justify-between px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink/40 transition hover:text-ink/65 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink/65 transition hover:text-ink/65 [&::-webkit-details-marker]:hidden">
         {title}
         <svg
           aria-hidden="true"
@@ -71,9 +97,18 @@ export function InspectorContent({
   focusedOrganism,
   activeActionNeuronId,
   onDefocus,
+  snapshot,
 }: InspectorContentProps) {
+  const [allSensors, setAllSensors] = useState(false);
+  const brainView = useMemo(() => {
+    if (!focusedOrganism) return null;
+    const { brain } = focusedOrganism;
+    if (allSensors) return brain;
+    return { ...brain, sensory: brain.sensory.filter((s) => s.synapses.length > 0) };
+  }, [allSensors, focusedOrganism]);
   const [expandedSections, setExpandedSections] = useState<Record<SectionKey, boolean>>({
     genome: false,
+    mutationRates: false,
   });
 
   const setSectionOpen = (key: SectionKey, isOpen: boolean) => {
@@ -88,31 +123,46 @@ export function InspectorContent({
     const genome = focusedOrganism.genome;
     const brain = focusedOrganism.brain;
 
+    const mutationRates: MutationRateItem[] =
+      (Object.keys(genome.mutation_rates) as (keyof MutationRateGenes)[]).map((key) => ({
+        key, label: key.replaceAll('_', ' '), value: genome.mutation_rates[key],
+      }));
+
     return {
       coreStats: [
         { label: 'Age', value: String(focusedOrganism.age_turns) },
         { label: 'Gen', value: String(focusedOrganism.generation) },
-        { label: 'Energy', value: String(focusedOrganism.energy) },
-        { label: 'Last Flow', value: String(focusedOrganism.energy_flow_last_tick) },
+        {
+          label: 'Health',
+          value: `${formatFloat(focusedOrganism.health, 1)} / ${formatFloat(focusedOrganism.max_health, 1)}`,
+        },
+        { label: 'Energy', value: formatFloat(focusedOrganism.energy, 2) },
         { label: 'Action', value: focusedOrganism.last_action_taken },
-        { label: 'Hits', value: String(focusedOrganism.successful_attacks_count) },
+        { label: 'Recurrence', value: genome.topology.recurrent_inputs ? 'On' : 'Off' },
+        { label: 'Plants', value: String(focusedOrganism.plant_consumptions_count) },
+        { label: 'Animal meals', value: String(focusedOrganism.prey_consumptions_count) },
+        { label: 'Offspring', value: String(focusedOrganism.reproductions_count) },
         {
           label: 'Neurons',
           value: `${brain.sensory.length}s · ${brain.inter.length}i · ${brain.action.length}a`,
         },
         { label: 'Synapses', value: String(brain.synapse_count) },
+        { label: 'Vision', value: String(genome.topology.vision_distance) },
       ] satisfies StatItem[],
       genomeStats: [
-        { label: 'Neurons', value: String(genome.brain.hidden_nodes.length) },
-        { label: 'Synapses', value: String(genome.brain.edges.filter((edge) => edge.enabled).length) },
-        { label: 'Plasticity Maturity', value: String(genome.lifecycle.plasticity_maturity_ticks) },
-        { label: 'Initial Learning Rate', value: formatFloat(genome.plasticity.initial_learning_rate, 3) },
+        { label: 'Neurons', value: String(genome.topology.num_neurons) },
+        { label: 'Synapses', value: String(genome.topology.num_synapses) },
+        { label: 'Vision', value: String(genome.topology.vision_distance) },
+        { label: 'Learning age', value: String(genome.lifecycle.age_of_maturity) },
+        { label: 'Body mass', value: String(genome.lifecycle.body_mass) },
+        { label: 'Recurrence', value: genome.topology.recurrent_inputs ? 'On' : 'Off' },
+        { label: 'Max Age', value: String(genome.lifecycle.max_organism_age) },
+        { label: 'Hebb Gain', value: formatFloat(genome.plasticity.hebb_eta_gain, 3) },
         { label: 'Juvenile Eta', value: formatFloat(genome.plasticity.juvenile_eta_scale, 3) },
         { label: 'Elig Ret', value: formatFloat(genome.plasticity.eligibility_retention, 3) },
-        { label: 'Fast Ret', value: formatFloat(genome.plasticity.fast_weight_retention, 3) },
-        { label: 'Temp', value: formatFloat(genome.plasticity.action_temperature_scale, 3) },
         { label: 'Prune Thr', value: formatFloat(genome.plasticity.synapse_prune_threshold, 3) },
       ] satisfies StatItem[],
+      mutationRates,
     };
   }, [focusedOrganism]);
 
@@ -128,13 +178,13 @@ export function InspectorContent({
             <h2 className="text-xs font-semibold text-ink/85">
               Organism <span className="font-mono">#{focusedOrganism.id}</span>
             </h2>
-            <span className="rounded-full border border-line bg-surface/60 px-2 py-0.5 font-mono text-[10px] text-ink/45">
-              species {focusedOrganism.species_id}
+            <span className="rounded-full border border-line bg-surface/60 px-2 py-0.5 font-mono text-[11px] text-ink/70">
+              lineage {focusedOrganism.species_id}
             </span>
           </div>
           <button
             onClick={onDefocus}
-            className="rounded-md p-1 text-ink/25 transition hover:bg-surface/60 hover:text-ink/60"
+            className="rounded-md p-1 text-ink/50 transition hover:bg-surface/60 hover:text-ink/60"
             aria-label="Clear selection"
           >
             <svg
@@ -156,7 +206,7 @@ export function InspectorContent({
               <path d="M12 4.5c4.8 0 8.6 3.6 9.7 7.5-1.1 3.9-4.9 7.5-9.7 7.5S3.4 15.9 2.3 12C3.4 8.1 7.2 4.5 12 4.5Zm0 2C8.4 6.5 5.4 9 4.4 12c1 3 4 5.5 7.6 5.5s6.6-2.5 7.6-5.5c-1-3-4-5.5-7.6-5.5Zm0 1.75a3.75 3.75 0 1 1 0 7.5 3.75 3.75 0 0 1 0-7.5Z" />
             </svg>
           </div>
-          <p className="text-xs leading-5 text-ink/35">
+          <p className="text-xs leading-5 text-ink/60">
             Click an organism in the world
             <br />
             to inspect its brain and genome
@@ -164,7 +214,24 @@ export function InspectorContent({
         </div>
       ) : (
         <>
-          <div className="max-h-[42%] shrink-0 space-y-2 overflow-auto p-3">
+          <div className="max-h-[54%] shrink-0 space-y-2 overflow-auto p-3">
+            {focusedOrganism && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-1 text-[11px] text-ink/75">
+                  <span>Position (x, y, z)</span>
+                  <span className="font-mono">{focusedOrganism.position.map((v) => v.toFixed(2)).join(' · ')}</span>
+                </div>
+                {snapshot && (
+                  <>
+                    <SplitReadiness organism={focusedOrganism} cost={snapshot.config.move_action_energy_cost} />
+                    <VisionMap brain={focusedOrganism.brain}
+                      halfAngle={snapshot.vision_half_angle_deg} fovea={snapshot.fovea_half_angle_deg}
+                      interactionHalfAngle={snapshot.interaction_half_angle_deg} reach={snapshot.interaction_reach}
+                      range={focusedOrganism.genome.topology.vision_distance} sensed={focusedOrganism.age_turns > 0} />
+                  </>
+                )}
+              </div>
+            )}
             <StatGrid stats={summary.coreStats} />
 
             <CollapsibleSection
@@ -174,20 +241,51 @@ export function InspectorContent({
             >
               <StatGrid stats={summary.genomeStats} />
             </CollapsibleSection>
+
+            <CollapsibleSection
+              title="Mutation Rates"
+              open={expandedSections.mutationRates}
+              onToggle={(isOpen) => setSectionOpen('mutationRates', isOpen)}
+            >
+              <div className="space-y-1">
+                {summary.mutationRates.map((entry) => {
+                  const clamped = Math.max(0, Math.min(1, entry.value));
+                  return (
+                    <div key={entry.key} className="flex items-center gap-2 text-[11px]">
+                      <span className="w-1/2 shrink-0 text-ink/70">{entry.label}</span>
+                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted/40">
+                        <div
+                          className="h-full rounded-full bg-accent/50"
+                          style={{ width: `${clamped * 100}%` }}
+                        />
+                      </div>
+                      <span className="w-10 shrink-0 text-right font-mono text-ink/65">
+                        {formatPercent(entry.value)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </CollapsibleSection>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col border-t border-line p-3">
-            <h3 className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink/35">
-              Neural Network
-            </h3>
+            <div className="flex shrink-0 items-center justify-between">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink/70">Neural network</h3>
+              <label className="flex items-center gap-1.5 text-[11px] text-ink/70">
+                <input type="checkbox" className="accent-accent" checked={allSensors} onChange={(e) => setAllSensors(e.target.checked)} />
+                All inputs
+              </label>
+            </div>
             <div className="mt-1.5 min-h-0 flex-1">
               <BrainCanvas
-                focusedBrain={focusedOrganism?.brain ?? null}
+                focusedBrain={brainView}
                 activeActionNeuronId={activeActionNeuronId}
                 focusOrganismId={focusedOrganism?.id ?? null}
                 actionBiases={focusedOrganism?.genome.brain.action_biases ?? []}
               />
             </div>
+            <p className="mt-1 text-[11px] text-ink/65">Drag to pan · Scroll for weights and activations</p>
           </div>
         </>
       )}

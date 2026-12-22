@@ -7,21 +7,17 @@ license.workspace = true
 [features]
 default = []
 profiling = ["brain/profiling"]
-instrumentation = ["brain/instrumentation", "types/instrumentation", "dep:metrics"]
+instrumentation = ["brain/instrumentation", "types/instrumentation"]
 
 [dependencies]
-anyhow.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ciborium.workspace = true
 thiserror.workspace = true
-rand_distr.workspace = true
-ring = "0.17.14"
 brain = { path = "../brain" }
 config = { path = "../config" }
-metrics = { path = "../metrics", optional = true }
 types = { path = "../types" }
 rayon = "1.10"
 

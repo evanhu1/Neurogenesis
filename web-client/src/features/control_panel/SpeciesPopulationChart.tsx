@@ -4,8 +4,6 @@ import type { SpeciesPopulationPoint } from '../sim/hooks/useWorld';
 
 const MAX_DISPLAY_POINTS = 300;
 const MAX_VISIBLE_SPECIES = 10;
-const SPECIES_ZERO_GRACE_POINTS = 100;
-
 type ChartSeries = {
   id: number;
   label: string;
@@ -92,86 +90,24 @@ function speciesCountAt(point: SpeciesPopulationPoint, speciesId: number): numbe
   return point.speciesCounts[String(speciesId)] ?? 0;
 }
 
-function computeStableVisibleSpeciesIds(
-  history: SpeciesPopulationPoint[],
-  pinnedSpeciesIds: number[],
-  focusedSpeciesId: number | null,
-): number[] {
-  const protectedSpeciesSet = new Set<number>(pinnedSpeciesIds);
-  if (focusedSpeciesId !== null) {
-    protectedSpeciesSet.add(focusedSpeciesId);
+// Rank the latest sample once. Re-sorting the entire history on every frame
+// becomes prohibitive with thousands of distinct founders.
+function visibleLineages(
+  latest: SpeciesPopulationPoint,
+  pinned: number[],
+  focused: number | null,
+) {
+  const visible = new Set<number>();
+  if (focused !== null) visible.add(focused);
+  for (const id of pinned) {
+    if (visible.size >= MAX_VISIBLE_SPECIES) break;
+    if (speciesCountAt(latest, id)) visible.add(id);
   }
-
-  const visibleSpeciesIds: number[] = [];
-  const visibleSpeciesSet = new Set<number>();
-  const zeroStreakBySpecies = new Map<number, number>();
-
-  for (const point of history) {
-    for (const speciesId of visibleSpeciesIds) {
-      const count = speciesCountAt(point, speciesId);
-      zeroStreakBySpecies.set(
-        speciesId,
-        count > 0 ? 0 : (zeroStreakBySpecies.get(speciesId) ?? 0) + 1,
-      );
-    }
-
-    for (let index = visibleSpeciesIds.length - 1; index >= 0; index -= 1) {
-      const speciesId = visibleSpeciesIds[index];
-      if (protectedSpeciesSet.has(speciesId)) continue;
-      if ((zeroStreakBySpecies.get(speciesId) ?? 0) >= SPECIES_ZERO_GRACE_POINTS) {
-        visibleSpeciesIds.splice(index, 1);
-        visibleSpeciesSet.delete(speciesId);
-        zeroStreakBySpecies.delete(speciesId);
-      }
-    }
-
-    for (const speciesId of protectedSpeciesSet) {
-      if (!visibleSpeciesSet.has(speciesId)) {
-        visibleSpeciesIds.push(speciesId);
-        visibleSpeciesSet.add(speciesId);
-        zeroStreakBySpecies.set(speciesId, 0);
-      }
-    }
-
-    const rankedSpeciesIds = rankSpeciesIdsByCount(point.speciesCounts);
-    for (const speciesId of rankedSpeciesIds) {
-      if (visibleSpeciesSet.has(speciesId)) continue;
-
-      if (visibleSpeciesIds.length < MAX_VISIBLE_SPECIES) {
-        visibleSpeciesIds.push(speciesId);
-        visibleSpeciesSet.add(speciesId);
-        zeroStreakBySpecies.set(speciesId, 0);
-        continue;
-      }
-
-      let replacementIndex = -1;
-      let replacementStreak = SPECIES_ZERO_GRACE_POINTS;
-      for (let index = 0; index < visibleSpeciesIds.length; index += 1) {
-        const candidateId = visibleSpeciesIds[index];
-        if (protectedSpeciesSet.has(candidateId)) continue;
-        const streak = zeroStreakBySpecies.get(candidateId) ?? 0;
-        if (streak >= replacementStreak) {
-          replacementStreak = streak;
-          replacementIndex = index;
-        }
-      }
-
-      if (replacementIndex === -1) continue;
-      const replacedSpeciesId = visibleSpeciesIds[replacementIndex];
-      zeroStreakBySpecies.delete(replacedSpeciesId);
-      visibleSpeciesSet.delete(replacedSpeciesId);
-      visibleSpeciesIds[replacementIndex] = speciesId;
-      visibleSpeciesSet.add(speciesId);
-      zeroStreakBySpecies.set(speciesId, 0);
-    }
+  for (const id of rankSpeciesIdsByCount(latest.speciesCounts)) {
+    if (visible.size >= MAX_VISIBLE_SPECIES) break;
+    visible.add(id);
   }
-
-  const latest = history[history.length - 1];
-  return visibleSpeciesIds.sort((a, b) => {
-    const countDiff = speciesCountAt(latest, b) - speciesCountAt(latest, a);
-    if (countDiff !== 0) return countDiff;
-    return a - b;
-  });
+  return [...visible];
 }
 
 function computeChartData(
@@ -183,7 +119,7 @@ function computeChartData(
 
   const displayPoints = downsampleHistoryPreserveSpikes(history);
   const latest = history[history.length - 1];
-  const visibleSpeciesIds = computeStableVisibleSpeciesIds(history, pinnedSpeciesIds, focusedSpeciesId);
+  const visibleSpeciesIds = visibleLineages(latest, pinnedSpeciesIds, focusedSpeciesId);
 
   if (visibleSpeciesIds.length === 0) return null;
 
@@ -238,7 +174,7 @@ export function SpeciesPopulationChart({
   const onSpeciesSeriesClick = useCallback(
     (speciesId: number) => {
       setPinnedSpeciesIds((previous) =>
-        previous.includes(speciesId) ? previous : previous.concat(speciesId),
+        [speciesId, ...previous.filter((id) => id !== speciesId)].slice(0, MAX_VISIBLE_SPECIES),
       );
       onSpeciesClick(speciesId);
     },
@@ -247,8 +183,8 @@ export function SpeciesPopulationChart({
 
   if (!chartData) {
     return (
-      <div className="mt-1 font-mono text-[11px] text-ink/25">
-        No species population history yet
+      <div className="mt-1 font-mono text-[11px] text-ink/50">
+        No living lineages
       </div>
     );
   }
@@ -256,7 +192,7 @@ export function SpeciesPopulationChart({
   const { displayPoints, series, maxCount, turnStart, turnEnd } = chartData;
 
   const chartWidth = 300;
-  const chartHeight = 240;
+  const chartHeight = 165;
   const padLeft = 36;
   const padRight = 12;
   const padTop = 10;
@@ -267,17 +203,21 @@ export function SpeciesPopulationChart({
 
   return (
     <div className="mt-1">
-      <svg
+      {displayPoints.length < 2 ? (
+        <p className="mt-2 rounded-lg bg-void px-3 py-2 text-xs leading-5 text-ink/65">
+          Run the world to track population changes. Choose a lineage to follow a member.
+        </p>
+      ) : <svg
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-        className="h-60 w-full rounded-lg border border-line bg-void/70"
+        className="h-40 w-full rounded-lg border border-line bg-void/70"
       >
-        <title>Species population over turns</title>
+        <title>Largest living lineages over turns</title>
         <line
           x1={padLeft}
           y1={padTop}
           x2={padLeft}
           y2={chartHeight - padBottom}
-          stroke="#d3ccba"
+          stroke="#becfce"
           strokeWidth={1}
         />
         <line
@@ -285,7 +225,7 @@ export function SpeciesPopulationChart({
           y1={chartHeight - padBottom}
           x2={chartWidth - padRight}
           y2={chartHeight - padBottom}
-          stroke="#d3ccba"
+          stroke="#becfce"
           strokeWidth={1}
         />
         {series.map((item) => {
@@ -313,13 +253,13 @@ export function SpeciesPopulationChart({
             />
           );
         })}
-        <text x={4} y={padTop + 8} className="fill-stone-500 text-[10px] font-mono">
+        <text x={4} y={padTop + 8} className="fill-ink/65 text-[11px] font-mono">
           {maxCount}
         </text>
         <text
           x={padLeft}
           y={chartHeight - 6}
-          className="fill-stone-500 text-[10px] font-mono"
+          className="fill-ink/65 text-[11px] font-mono"
           textAnchor="start"
         >
           {turnStart}
@@ -327,12 +267,12 @@ export function SpeciesPopulationChart({
         <text
           x={chartWidth - padRight}
           y={chartHeight - 6}
-          className="fill-stone-500 text-[10px] font-mono"
+          className="fill-ink/65 text-[11px] font-mono"
           textAnchor="end"
         >
           {turnEnd}
         </text>
-      </svg>
+      </svg>}
       <div className="mt-1.5 flex gap-1.5 overflow-x-auto scrollbar-none font-mono text-[11px] text-ink/70">
         {series
           .filter((item) => item.latestCount > 0 || item.id === focusedSpeciesId)
@@ -340,6 +280,7 @@ export function SpeciesPopulationChart({
           .map((item) => (
             <button
               key={item.id}
+              title={`Inspect lineage ${item.id}`}
               onClick={() => {
                 onSpeciesSeriesClick(item.id);
               }}

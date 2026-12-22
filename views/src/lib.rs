@@ -11,50 +11,41 @@
 //! optional metric recorder) and write to any [`std::io::Write`]. They are pure
 //! reads: no world mutation, no `--out`.
 
+mod checkpoint;
 pub mod dashboards;
 pub mod inspect_ext;
 pub mod output;
 
 // Flat re-exports so callers use `views::eco` / `views::find` alongside
-// the reads defined directly in this module (`state`, `pillars`, …).
+// the reads defined directly in this module (`state`, `scorecard`, …).
+pub use checkpoint::{destination_metrics, load_checkpoint, save_checkpoint};
 pub use dashboards::{eco, genome, lineage, timeseries};
 pub use inspect_ext::{brain, decide, find};
 
 use anyhow::{anyhow, Result};
 use config::{load_world_config_from_path, world_config_from_toml_parts, WorldConfig};
 use metrics::{
-    compute_pillar_scores, derive_interval_metrics, ingest_tick, register_existing,
-    register_founders, BehaviorIntervalRow, IntervalMetrics, Ledger, OrganismLifetimeRow,
-    PillarScores, TickSummaryRow,
+    compute_scorecard, ingest_tick, register_existing, register_founders, IntervalMetrics,
+    IntervalSeries, Ledger, Scorecard,
 };
-use output::{opt, opt_json, Format, Stats};
+use output::{opt, Format, Stats};
 use serde_json::json;
-use std::fs::File;
-use std::io::{BufReader, BufWriter, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use types::{EntityId, OrganismGenome};
+use types::EntityId;
 use world_sim::Simulation;
 
-/// In-memory metric recorder. Holds the shared per-organism ledger plus raw
-/// tick, action-time interval, and lifetime fact streams. Behavioral metrics
-/// use `behavior_intervals`; lifetime rows remain cohort/lifecycle facts.
+/// Resumable ecological history, bound on disk to one exact world checkpoint.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Recorder {
     pub ledger: Ledger,
-    pub tick_summary: Vec<TickSummaryRow>,
-    pub behavior_intervals: Vec<BehaviorIntervalRow>,
-    pub lifetimes: Vec<OrganismLifetimeRow>,
-    /// Richer per-recorded-tick ecology samples for `eco`/`timeseries`
-    /// trajectories (the metric `tick_summary` only carries descendant pop).
+    pub intervals: IntervalSeries,
+    gene_means_at_start: std::collections::BTreeMap<String, f64>,
     pub samples: Vec<EcoSample>,
-    /// Boundary cadence used to close action-time behavior rows.
-    pub report_every: u64,
-    /// Last world turn whose action records were ingested. This can differ
-    /// from the loaded world's turn when it was advanced under `--no-metrics`.
-    pub recorded_through_turn: u64,
     /// Turn at which recording began. `> 0` means already-alive organisms were
     /// back-registered with partial lifetime counters (windows are approximate).
     pub started_turn: u64,
+    pub recorded_through_turn: u64,
 }
 
 /// One per recorded tick: a cheap, whole-world ecology snapshot from the
@@ -62,10 +53,15 @@ pub struct Recorder {
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct EcoSample {
     pub population: u32,
+    pub descendants: u32,
+    pub food: u32,
+    pub births: u32,
     pub deaths: u32,
     pub starvations: u32,
     pub age_deaths: u32,
     pub predations: u32,
+    pub consumptions: u32,
+    pub reproductions: u32,
 }
 
 /// A borrowed, read-only view of a loaded world plus its optional metric
@@ -81,26 +77,13 @@ pub struct ReadCtx<'a> {
 }
 
 impl ReadCtx<'_> {
-    fn recorded_behavior_rows(&self) -> Option<Vec<BehaviorIntervalRow>> {
+    /// Ecological outcomes pooled over the latest reporting intervals.
+    pub fn live_scorecard(&self) -> Option<(Scorecard, usize, bool)> {
         let rec = self.recorder?;
-        let mut rows = rec.behavior_intervals.clone();
-        let open = rec
-            .ledger
-            .behavior_interval_snapshot(rec.recorded_through_turn);
-        if open.start_tick < open.end_tick {
-            rows.push(open);
-        }
-        Some(rows)
-    }
-
-    /// Compute live pillars over the recorded span using the exact `metrics`
-    /// pipeline. Returns the scores, the interval count, and whether the window
-    /// is partial (recording started after turn 0). `None` when not recording.
-    pub fn live_pillars(&self) -> Option<(PillarScores, usize, bool)> {
-        let rec = self.recorder?;
-        let rows = self.recorded_behavior_rows()?;
-        let intervals = derive_interval_metrics(&rows);
-        let scores = compute_pillar_scores(&intervals);
+        let intervals = rec.intervals.snapshot();
+        let mut scores = compute_scorecard(&intervals);
+        scores.window_start_tick = scores.window_start_tick.max(rec.started_turn);
+        scores.window_end_tick = scores.window_end_tick.max(rec.started_turn);
         Some((
             scores,
             intervals.len(),
@@ -108,11 +91,9 @@ impl ReadCtx<'_> {
         ))
     }
 
-    /// The full per-interval metric series behind the pillar scores — the
-    /// granular data `pillars` reports alongside the windowed means.
     pub fn live_intervals(&self) -> Option<Vec<IntervalMetrics>> {
-        let rows = self.recorded_behavior_rows()?;
-        Some(derive_interval_metrics(&rows))
+        let rec = self.recorder?;
+        Some(rec.intervals.snapshot())
     }
 }
 
@@ -134,71 +115,6 @@ pub fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a st
 // ---------------------------------------------------------------------------
 // World / metric-sidecar file IO
 // ---------------------------------------------------------------------------
-
-/// Write to `<path>.tmp` then atomically rename into place, so a crash or write
-/// error mid-save can't truncate an existing file — worlds are often advanced in
-/// place (`--out` defaults to `--in`), so the input is the only copy. Creates
-/// the parent directory and flushes before the rename.
-pub fn atomic_write(
-    path: &str,
-    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
-) -> Result<()> {
-    if let Some(parent) = Path::new(path).parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent).ok();
-        }
-    }
-    let tmp = format!("{path}.tmp");
-    {
-        let mut w =
-            BufWriter::new(File::create(&tmp).map_err(|e| anyhow!("cannot write `{tmp}`: {e}"))?);
-        write(&mut w)?;
-        w.flush().map_err(|e| anyhow!("flushing `{tmp}`: {e}"))?;
-    }
-    std::fs::rename(&tmp, path).map_err(|e| anyhow!("renaming `{tmp}` -> `{path}`: {e}"))
-}
-
-pub fn load_world(path: &str) -> Result<Simulation> {
-    let file = File::open(path).map_err(|e| anyhow!("cannot open world `{path}`: {e}"))?;
-    Simulation::load(BufReader::new(file)).map_err(|e| anyhow!("loading world `{path}`: {e}"))
-}
-
-pub fn save_world(sim: &Simulation, path: &str) -> Result<()> {
-    atomic_write(path, |w| {
-        sim.save(w)
-            .map_err(|e| anyhow!("saving world `{path}`: {e}"))
-    })
-}
-
-/// Load a metric sidecar: `(report_every, recorder)`, serialized as a CBOR
-/// 2-tuple by [`save_sidecar`].
-pub fn load_sidecar(path: &str) -> Result<(u64, Recorder)> {
-    let file = File::open(path).map_err(|e| anyhow!("cannot open metrics `{path}`: {e}"))?;
-    let (report_every, recorder): (u64, Recorder) = ciborium::from_reader(BufReader::new(file))
-        .map_err(|e| anyhow!("loading metrics `{path}`: {e}"))?;
-    if report_every != recorder.report_every {
-        anyhow::bail!(
-            "metrics `{path}` has inconsistent report cadence: envelope={report_every}, recorder={}",
-            recorder.report_every
-        );
-    }
-    Ok((report_every, recorder))
-}
-
-pub fn save_sidecar(report_every: u64, recorder: &Recorder, path: &str) -> Result<()> {
-    if report_every != recorder.report_every {
-        anyhow::bail!(
-            "refusing to save metrics `{path}` with inconsistent report cadence: envelope={report_every}, recorder={}",
-            recorder.report_every
-        );
-    }
-    atomic_write(path, |w| {
-        // Serialize a borrowed `(report_every, recorder)` tuple — no clone of the
-        // (large) recorder, and no hand-mirrored struct to keep in sync.
-        ciborium::into_writer(&(report_every, recorder), w)
-            .map_err(|e| anyhow!("saving metrics `{path}`: {e}"))
-    })
-}
 
 /// Resolve the metric sidecar path: `None` when `no_metrics`; the explicit path
 /// when given; otherwise the `<world>.metrics` sibling.
@@ -253,29 +169,36 @@ pub fn world_config_from_raw_overrides(
     seed_genome_raw: &str,
     sets: &[(String, String)],
 ) -> Result<WorldConfig> {
-    let patched = apply_config_overrides(world_raw, sets)?;
-    world_config_from_toml_parts(&patched, seed_genome_raw)
+    let patched = apply_config_overrides(world_raw, sets, false)?;
+    let seed = apply_config_overrides(seed_genome_raw, sets, true)?;
+    world_config_from_toml_parts(&patched, &seed)
         .map_err(|e| anyhow!("config after --set failed schema validation: {e}"))
 }
 
-/// Patch a world-config TOML document with `key=value` overrides before parsing.
-/// Keys are matched against any `[section]` table first (the eval config keys are
-/// section-unique, e.g. `initial_energy` under `[energy]`), then the top level.
-/// Values are coerced to int/float/bool, falling back to string.
-fn apply_config_overrides(world_raw: &str, sets: &[(String, String)]) -> Result<String> {
-    if sets.is_empty() {
-        return Ok(world_raw.to_string());
+/// Seed genome settings use a `seed.` prefix. Unqualified names belong to
+/// the world, even if both files happen to contain a field with the same name.
+fn apply_config_overrides<'a>(
+    raw: &'a str,
+    sets: &[(String, String)],
+    seed: bool,
+) -> Result<std::borrow::Cow<'a, str>> {
+    let mut settings = sets
+        .iter()
+        .filter(|(key, _)| key.starts_with("seed.") == seed)
+        .peekable();
+    if settings.peek().is_none() {
+        return Ok(raw.into());
     }
-    let mut doc: toml::Table = world_raw
+    let mut doc: toml::Table = raw
         .parse()
         .map_err(|e| anyhow!("config TOML parse failed: {e}"))?;
-    for (key, val) in sets {
-        let value = coerce_toml_value(val);
-        if !set_in_tables(&mut doc, key, &value) {
-            doc.insert(key.clone(), value);
+    for (name, val) in settings {
+        let key = name.strip_prefix("seed.").unwrap_or(name);
+        if !set_in_tables(&mut doc, key, &coerce_toml_value(val)) {
+            anyhow::bail!("unknown setting `{name}`");
         }
     }
-    toml::to_string(&doc).map_err(|e| anyhow!("re-serializing config failed: {e}"))
+    Ok(toml::to_string(&doc)?.into())
 }
 
 /// Set `key` in the first `[section]` sub-table that already contains it.
@@ -321,8 +244,7 @@ pub struct NewWorldParams {
     pub threads: Option<u32>,
     pub scale: Option<(u32, u32)>,
     pub sets: Vec<(String, String)>,
-    /// Optional exact founder genomes (e.g. a frozen generation winner).
-    pub founder_genome_pool: Vec<OrganismGenome>,
+    pub founder_genome_pool: Vec<types::OrganismGenome>,
 }
 
 /// A freshly constructed world plus the derived flags a caller reports/persists.
@@ -335,7 +257,7 @@ pub struct BuiltWorld {
 /// Construct a world from a config file + inline `--set` overrides + optional
 /// `--scale`/`--threads`. Presentation (the `new` summary line) stays with the
 /// caller; this only builds.
-pub fn build_world(params: &NewWorldParams) -> Result<BuiltWorld> {
+pub fn build_world(params: NewWorldParams) -> Result<BuiltWorld> {
     let mut config = world_config_with_overrides(&params.config_path, &params.sets)?;
     if let Some(t) = params.threads {
         config.intent_parallel_threads = t;
@@ -344,12 +266,8 @@ pub fn build_world(params: &NewWorldParams) -> Result<BuiltWorld> {
         config.world_width = w;
         config.num_organisms = p;
     }
-    let mut sim = Simulation::new_with_founder_genome_pool(
-        config,
-        params.seed,
-        params.founder_genome_pool.clone(),
-    )
-    .map_err(|e| anyhow!("{e}"))?;
+    let mut sim =
+        Simulation::new_with_founder_genome_pool(config, params.seed, params.founder_genome_pool)?;
     sim.set_experiment_scaled(params.scale.is_some());
     Ok(BuiltWorld {
         sim,
@@ -362,10 +280,8 @@ pub fn build_world(params: &NewWorldParams) -> Result<BuiltWorld> {
 /// population (founders exactly at turn 0, otherwise a partial window). Used when
 /// `new` mints a sidecar and when a mutating command finds no existing sidecar.
 pub fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
-    assert!(report_every > 0, "report_every must be greater than zero");
     let mut ledger = Ledger::new();
     let started_turn = sim.turn();
-    ledger.begin_behavior_recording(started_turn);
     if started_turn == 0 {
         register_founders(&mut ledger, sim.organisms());
     } else {
@@ -373,13 +289,11 @@ pub fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
     }
     Recorder {
         ledger,
-        tick_summary: Vec::new(),
-        behavior_intervals: Vec::new(),
-        lifetimes: Vec::new(),
+        intervals: IntervalSeries::new(report_every),
+        gene_means_at_start: dashboards::gene_means(sim.organisms()),
         samples: Vec::new(),
-        report_every,
-        recorded_through_turn: started_turn,
         started_turn,
+        recorded_through_turn: started_turn,
     }
 }
 
@@ -400,17 +314,14 @@ pub fn tick_recording(sim: &mut Simulation, recorder: Option<&mut Recorder>) -> 
     let delta = sim.tick();
     if let Some(rec) = recorder {
         let turn = sim.turn();
-        let deaths = ingest_tick(&mut rec.ledger, turn, &delta, sim.action_records());
         rec.recorded_through_turn = turn;
-        rec.lifetimes.extend(deaths);
-        rec.tick_summary.push(TickSummaryRow {
-            tick: turn,
-            population: rec.ledger.population(),
-        });
-        if turn.is_multiple_of(rec.report_every) {
-            rec.behavior_intervals
-                .push(rec.ledger.take_behavior_interval(turn));
-        }
+        ingest_tick(
+            &mut rec.ledger,
+            &mut rec.intervals,
+            &delta,
+            sim.action_records(),
+        );
+        let descendants = rec.ledger.descendant_population();
         let org_deaths = delta
             .removed_positions
             .iter()
@@ -418,10 +329,15 @@ pub fn tick_recording(sim: &mut Simulation, recorder: Option<&mut Recorder>) -> 
             .count() as u32;
         rec.samples.push(EcoSample {
             population: delta.metrics.organisms,
+            descendants,
+            food: sim.foods().len() as u32,
+            births: delta.spawned.len() as u32,
             deaths: org_deaths,
             starvations: delta.metrics.starvations_last_turn as u32,
             age_deaths: delta.metrics.age_deaths_last_turn as u32,
             predations: delta.metrics.predations_last_turn as u32,
+            consumptions: delta.metrics.consumptions_last_turn as u32,
+            reproductions: delta.metrics.reproductions_last_turn as u32,
         });
     }
     delta
@@ -441,23 +357,20 @@ pub fn turn(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     }
 }
 
-pub fn pillars(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
+pub fn scorecard(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, _) = take_format(ctx.format, args);
-    let Some((p, n_intervals, partial)) = ctx.live_pillars() else {
-        anyhow::bail!("recording is off; advance a world with a metric sidecar before `pillars`");
+    let Some((p, n_intervals, partial)) = ctx.live_scorecard() else {
+        anyhow::bail!("recording is off; advance a world with a metric sidecar before `scorecard`");
     };
     let intervals = ctx.live_intervals().unwrap_or_default();
     if fmt.is_json() {
-        let mut v = pillars_value(&p, n_intervals, partial);
+        let mut v = scorecard_value(&p, n_intervals, partial);
         v["scaled"] = json!(ctx.scaled);
-        // All the granular data behind the scores: the full per-interval series
-        // (each interval's sub-signals), so the windowed pillar means can be read
-        // against their underlying trajectory.
         v["granular"] = json!({
             "report_every": ctx.report_every,
             "window_start_tick": p.window_start_tick,
             "window_end_tick": p.window_end_tick,
-            "intervals": serde_json::to_value(&intervals).unwrap_or(serde_json::Value::Null),
+            "intervals": intervals,
         });
         return writeln!(out, "{v}").map_err(Into::into);
     }
@@ -469,36 +382,54 @@ pub fn pillars(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()>
     };
     writeln!(
         out,
-        "pillars over ({}, {}]  ({n_intervals} interval(s), report_every={}){tag}",
+        "scorecard over ({}, {}]  ({n_intervals} interval(s), report_every={}){tag}",
         p.window_start_tick, p.window_end_tick, ctx.report_every
     )?;
+    let outcomes = p.outcomes;
+    let c = outcomes.counts;
     writeln!(
         out,
-        "  combat        successful_attack_rate {}",
-        opt(p.mean_successful_attack_rate, 4)
+        "  {} active organism-turns, {} births, {} deaths, {} kills",
+        c.organism_turns, c.births, c.deaths, c.kills
     )?;
     writeln!(
         out,
-        "  control       action_effectiveness {}",
-        opt(p.mean_action_effectiveness, 4),
+        "  meals per organism-turn   plants {}   direct prey {}   carrion {}",
+        opt(outcomes.plant_consumption_rate, 4),
+        opt(outcomes.prey_consumption_rate, 4),
+        opt(outcomes.carrion_consumption_rate, 4)
     )?;
     writeln!(
         out,
-        "  learning      learning_slope {}",
-        opt(p.mean_learning_slope, 6),
+        "  attacked when prey in reach   {}/{} ({})",
+        c.attacks_in_reach,
+        c.prey_opportunities,
+        opt(outcomes.attack_opportunity_rate, 4)
     )?;
-    // Granular per-interval series behind the scores (the window marked *).
-    writeln!(out, "  granular intervals (tick: eff attack slope):")?;
+    writeln!(
+        out,
+        "  offspring alive at age {}   {}/{} ({})",
+        p.survival_age,
+        c.survived,
+        c.survival_eligible,
+        opt(outcomes.offspring_survival_rate, 4)
+    )?;
+    writeln!(
+        out,
+        "  intervals (turn, plants, direct prey, carrion, attack frequency, survival)"
+    )?;
     for m in &intervals {
         let in_window = m.tick > p.window_start_tick && m.tick <= p.window_end_tick;
         writeln!(
             out,
-            "  {}{:>7}: {} {} {}",
+            "  {}{:>7}  {} {} {} {} {}",
             if in_window { "*" } else { " " },
             m.tick,
-            opt(m.action_effectiveness, 3),
-            opt(m.successful_attack_rate, 4),
-            opt(m.learning_slope, 6),
+            opt(m.outcomes.plant_consumption_rate, 4),
+            opt(m.outcomes.prey_consumption_rate, 4),
+            opt(m.outcomes.carrion_consumption_rate, 4),
+            opt(m.outcomes.attack_opportunity_rate, 4),
+            opt(m.outcomes.offspring_survival_rate, 4),
         )?;
     }
     Ok(())
@@ -506,7 +437,7 @@ pub fn pillars(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()>
 
 pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, _) = take_format(ctx.format, args);
-    let pillars = ctx.live_pillars();
+    let scorecard = ctx.live_scorecard();
     let scaled = ctx.scaled;
     let sim = ctx.sim;
     let orgs = sim.organisms();
@@ -516,8 +447,11 @@ pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let turn = sim.turn();
 
     let energy = Stats::of(&orgs.iter().map(|o| o.energy as f64).collect::<Vec<_>>());
+    let health = Stats::of(&orgs.iter().map(|o| o.health as f64).collect::<Vec<_>>());
     let age = Stats::of(&orgs.iter().map(|o| o.age_turns as f64).collect::<Vec<_>>());
     let gen = Stats::of(&orgs.iter().map(|o| o.generation as f64).collect::<Vec<_>>());
+
+    let (plants, corpses, food_energy) = food_summary(sim);
 
     if fmt.is_json() {
         let mut v = json!({
@@ -526,25 +460,22 @@ pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
             "descendants": descendants,
             "founders": pop - descendants,
             "energy": energy.map(|s| s.json()),
+            "health": health.map(|s| s.json()),
             "age_turns": age.map(|s| s.json()),
             "generation": gen.map(|s| s.json()),
-            "brain_dynamics": {
-                "leaky_neurons_enabled": sim.config().leaky_neurons_enabled,
-                "runtime_plasticity_enabled": sim.config().runtime_plasticity_enabled,
-                "predation_enabled": sim.config().predation_enabled,
-                "active_sensory_inputs": types::SensoryReceptor::active(sim.config().predation_enabled).count(),
-                "active_actions_excluding_idle": types::ActionType::active(sim.config().predation_enabled).count(),
-            },
+            "world": { "dimensions": 3, "width": sim.config().world_width, "volume": f64::from(sim.config().world_width).powi(3), "terrain_bodies": sim.terrain().len() },
+            "food": { "regrowing": sim.regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
             "last_turn": {
+                "consumptions": m.consumptions_last_turn,
                 "predations": m.predations_last_turn,
+                "reproductions": m.reproductions_last_turn,
                 "starvations": m.starvations_last_turn,
                 "age_deaths": m.age_deaths_last_turn,
-                "energy_ledger": m.energy_ledger_last_turn,
             },
             "scaled": scaled,
         });
-        if let Some((p, n, partial)) = pillars {
-            v["pillars"] = pillars_value(&p, n, partial);
+        if let Some((p, n, partial)) = scorecard {
+            v["scorecard"] = scorecard_value(&p, n, partial);
         }
         return writeln!(out, "{v}").map_err(Into::into);
     }
@@ -561,40 +492,69 @@ pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     )?;
     writeln!(
         out,
-        "population = {pop}  (descendants gen>0 = {descendants}, founders gen0 = {})",
+        "population = {pop}  (descendants gen>0 = {descendants}, founders = {})",
         pop - descendants
     )?;
     writeln!(out, "  energy:     {}", fmt_stats(energy))?;
+    writeln!(out, "  health:     {}", fmt_stats(health))?;
     writeln!(out, "  age_turns:  {}", fmt_stats(age))?;
     writeln!(out, "  generation: {}", fmt_stats(gen))?;
     writeln!(
         out,
-        "last-turn: predations={} starvations={} age_deaths={}",
-        m.predations_last_turn, m.starvations_last_turn, m.age_deaths_last_turn,
+        "food: plants={plants} corpses={corpses} total_energy={food_energy:.0}"
     )?;
-    let ledger = m.energy_ledger_last_turn;
     writeln!(
         out,
-        "  energy-ledger: org={:.0}->{:.0} tick_drain={:.0} attack_transfer={:.0} attack_cost={:.0} total_residual={:.3e} tol={:.1e}",
-        ledger.organism_energy_before,
-        ledger.organism_energy_after,
-        ledger.tick_drain_energy,
-        ledger.attack_transfer_energy,
-        ledger.attack_attempt_cost,
-        ledger.total_residual,
-        ledger.residual_tolerance,
+        "last-turn: consumptions={} predations={} reproductions={} starvations={} age_deaths={}",
+        m.consumptions_last_turn,
+        m.predations_last_turn,
+        m.reproductions_last_turn,
+        m.starvations_last_turn,
+        m.age_deaths_last_turn,
     )?;
-    if let Some((p, _, partial)) = pillars {
+    if let Some((p, _, partial)) = scorecard {
         writeln!(
             out,
-            "metrics: attack_rate {} | action_eff {} | learn_slope {}{}",
-            opt(p.mean_successful_attack_rate, 4),
-            opt(p.mean_action_effectiveness, 4),
-            opt(p.mean_learning_slope, 6),
+            "metrics: plant_rate {} | prey_rate {} | carrion_rate {} | survival {}{}",
+            opt(p.outcomes.plant_consumption_rate, 4),
+            opt(p.outcomes.prey_consumption_rate, 4),
+            opt(p.outcomes.carrion_consumption_rate, 4),
+            opt(p.outcomes.offspring_survival_rate, 4),
             if partial { "  [PARTIAL]" } else { "" },
         )?;
     }
     Ok(())
+}
+
+pub fn food(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
+    let (fmt, _) = take_format(ctx.format, args);
+    let sim = ctx.sim;
+    let (plants, corpses, energy) = food_summary(sim);
+    let total = plants + corpses;
+    let volume = f64::from(sim.config().world_width).powi(3);
+    let density = total as f64 / volume;
+    if fmt.is_json() {
+        return writeln!(
+            out,
+            "{}",
+            json!({
+                "plants": plants,
+                "corpses": corpses,
+                "total": total,
+                "total_energy": energy,
+                "regrowing": sim.regrowing_plants(),
+                "density": density,
+                "volume": volume,
+            })
+        )
+        .map_err(Into::into);
+    }
+    writeln!(
+        out,
+        "food: plants={plants} corpses={corpses} total={total} total_energy={energy:.0} \
+         density={density:.4} per cubic unit"
+    )
+    .map_err(Into::into)
 }
 
 pub fn inspect(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
@@ -603,169 +563,126 @@ pub fn inspect(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()>
         .first()
         .ok_or_else(|| anyhow!("inspect needs an organism id"))?
         .parse()?;
-    if let Some(arg) = rest.get(1) {
-        anyhow::bail!("unknown inspect arg `{arg}`");
-    }
     let sim = ctx.sim;
     let idx = sim
         .organisms()
         .iter()
         .position(|o| o.id.0 == id)
         .ok_or_else(|| anyhow!("no live organism with id {id}"))?;
-    let rec = sim.action_records().get(idx).cloned().flatten();
     let o = &sim.organisms()[idx];
+    let rec = sim.action_record(o.id);
     if fmt.is_json() {
-        let action_logits: Vec<_> = o
-            .brain
-            .action
-            .iter()
-            .map(|a| json!({ "symbol": a.symbol, "logit": a.logit }))
-            .collect();
         let value = json!({
-            "id": o.id.0,
-            "position": { "q": o.q, "r": o.r },
-            "facing": o.facing,
-            "energy": o.energy,
-            "energy_flow_last_tick": o.energy_flow_last_tick,
-            "age": o.age_turns,
-            "generation": o.generation,
-            "species": o.species_id.0,
-            "last_action": o.last_action_taken,
-            "successful_attacks": o.successful_attacks_count,
-            "genome": {
-                "hidden_nodes": o.genome.hidden_node_count(),
-                "synapses": o.brain.synapse_count,
-                "initial_learning_rate": o.genome.plasticity.initial_learning_rate,
-                "juvenile_eta_scale": o.genome.plasticity.juvenile_eta_scale,
-                "eligibility_retention": o.genome.plasticity.eligibility_retention,
-                "fast_weight_retention": o.genome.plasticity.fast_weight_retention,
-                "action_temperature_scale": o.genome.plasticity.action_temperature_scale,
-                "max_weight_delta_per_tick": o.genome.plasticity.max_weight_delta_per_tick,
-                "synapse_prune_threshold": o.genome.plasticity.synapse_prune_threshold,
-                "plasticity_maturity_ticks": o.genome.lifecycle.plasticity_maturity_ticks,
-            },
-            "action_logits": action_logits,
-            "last_decision": rec,
+            "id": o.id, "position": o.position, "facing": o.facing, "forward": o.facing.forward(),
+            "energy": o.energy, "health": o.health, "max_health": o.max_health, "age": o.age_turns,
+            "generation": o.generation, "species": o.species_id,
+            "last_action": o.last_action_taken, "last_decision": rec, "consumptions": o.consumptions_count,
+            "plant_consumptions": o.plant_consumptions_count, "prey_consumptions": o.prey_consumptions_count,
+            "reproduction_ready": sim.reproduction_ready(o),
+            "reproductions": o.reproductions_count, "genome": o.genome, "action_logits": o.brain.action,
+            "synapses": o.brain.synapse_count,
         });
         return writeln!(out, "{value}").map_err(Into::into);
     }
     writeln!(out, "organism {id}:")?;
     writeln!(
         out,
-        "  pos=({}, {}) facing={:?} energy={} energy_flow={} age={} gen={} species={}",
-        o.q,
-        o.r,
-        o.facing,
+        "  pos={:.4} forward={:.4} energy={:.2} health={:.2}/{:.2} age={} gen={} species={}",
+        o.position,
+        o.facing.forward(),
         o.energy,
-        o.energy_flow_last_tick,
+        o.health,
+        o.max_health,
         o.age_turns,
         o.generation,
         o.species_id.0
     )?;
     writeln!(
         out,
-        "  last_action={:?} successful_attacks={}",
-        o.last_action_taken, o.successful_attacks_count,
+        "  last_action={:?} consumptions={} (plant={}, prey={}) offspring={} reproduction_ready={}",
+        o.last_action_taken,
+        o.consumptions_count,
+        o.plant_consumptions_count,
+        o.prey_consumptions_count,
+        o.reproductions_count,
+        sim.reproduction_ready(o)
     )?;
     let g = &o.genome;
     writeln!(
         out,
-        "  genome: num_neurons={} synapses={} | initial_learning_rate={:.4} juv_scale={:.3} elig_ret={:.3} fast_ret={:.3} temp={:.3} max_dw={:.4} prune={:.4} | plasticity_maturity={}",
-        g.hidden_node_count(),
+        "  genome: num_neurons={} synapses={} vision_distance={} recurrent_inputs={} | hebb_eta={:.4} juv_scale={:.3} elig_ret={:.3} max_dw={:.4} prune={:.4} | maturity={} body_mass={} max_age={}",
+        g.topology.num_neurons,
         o.brain.synapse_count,
-        g.plasticity.initial_learning_rate,
+        g.topology.vision_distance,
+        g.topology.recurrent_inputs,
+        g.plasticity.hebb_eta_gain,
         g.plasticity.juvenile_eta_scale,
         g.plasticity.eligibility_retention,
-        g.plasticity.fast_weight_retention,
-        g.plasticity.action_temperature_scale,
         g.plasticity.max_weight_delta_per_tick,
         g.plasticity.synapse_prune_threshold,
-        g.lifecycle.plasticity_maturity_ticks,
+        g.lifecycle.age_of_maturity,
+        g.lifecycle.body_mass,
+        g.lifecycle.max_organism_age,
     )?;
     write!(out, "  action logits:")?;
     for a in &o.brain.action {
-        write!(out, " {}={:.3}", a.symbol, a.logit)?;
+        write!(out, " {:?}={:.3}", a.action_type, a.logit)?;
     }
     writeln!(out)?;
     if let Some(rec) = rec {
         writeln!(
             out,
-            "  this-tick: primary={:?} command_mask={:#06b} failed_mask={:#06b} utilization={:.3}",
-            rec.selected_action, rec.selected_action_mask, rec.failed_action_mask, rec.utilization
+            "  this-tick: selected={:?} failed={} food_visible(sectors)={:?} utilization={:.3}",
+            rec.selected_action, rec.action_failed, rec.food_visible, rec.utilization
         )?;
     }
     Ok(())
 }
 
-pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let field = *rest.first().ok_or_else(|| anyhow!("top needs a field"))?;
-    if !matches!(
-        field,
-        "energy" | "energy_flow" | "age" | "generation" | "successful_attacks"
-    ) {
+fn read_field<'a>(command: &str, args: &[&'a str]) -> Result<&'a str> {
+    let field = *args
+        .first()
+        .ok_or_else(|| anyhow!("{command} needs a field"))?;
+    if !inspect_ext::is_field(field) {
         anyhow::bail!(
-            "unknown field `{field}` (energy|energy_flow|age|generation|successful_attacks)"
+            "unknown field `{field}`, valid fields: {}",
+            inspect_ext::FIND_FIELDS
         );
     }
-    let n: usize = rest.get(1).map(|s| s.parse()).transpose()?.unwrap_or(10);
-    if let Some(arg) = rest.get(2) {
-        anyhow::bail!("unknown top arg `{arg}`");
-    }
-    let sim = ctx.sim;
-    let mut idx: Vec<usize> = (0..sim.organisms().len()).collect();
-    let key = |o: &types::OrganismState| -> f64 {
-        match field {
-            "energy" => o.energy as f64,
-            "energy_flow" => o.energy_flow_last_tick as f64,
-            "age" => o.age_turns as f64,
-            "generation" => o.generation as f64,
-            "successful_attacks" => o.successful_attacks_count as f64,
-            _ => f64::NAN,
-        }
-    };
-    let orgs = sim.organisms();
-    idx.sort_by(|&a, &b| {
-        key(&orgs[b])
-            .total_cmp(&key(&orgs[a]))
-            .then_with(|| orgs[a].id.cmp(&orgs[b].id))
-    });
+    Ok(field)
+}
+
+pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
+    let (fmt, args) = take_format(ctx.format, args);
+    let field = read_field("top", &args)?;
+    let n: usize = args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(10);
+    let orgs = ctx.sim.organisms();
+    // Evaluate the requested field once, including spatial readiness checks.
+    let mut rows: Vec<_> = orgs
+        .iter()
+        .map(|o| (o, inspect_ext::org_field(ctx, o, field)))
+        .collect();
+    rows.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then_with(|| a.id.cmp(&b.id)));
     if fmt.is_json() {
-        let rows: Vec<_> = idx
-            .iter()
-            .take(n)
-            .map(|&i| {
-                let o = &orgs[i];
-                json!({
-                    "id": o.id.0,
-                    "value": key(o),
-                    "energy": o.energy,
-                    "age": o.age_turns,
-                    "generation": o.generation,
-                    "successful_attacks": o.successful_attacks_count,
-                    "last_action": o.last_action_taken,
-                })
-            })
-            .collect();
-        return writeln!(
-            out,
-            "{}",
-            json!({ "field": field, "requested": n, "rows": rows })
-        )
-        .map_err(Into::into);
+        let rows: Vec<_> = rows.iter().take(n).map(|(o, value)| {
+            json!({ "id": o.id, "value": value, "position": o.position, "generation": o.generation,
+                "energy": o.energy, "age": o.age_turns, "consumptions": o.consumptions_count,
+                "reproductions": o.reproductions_count, "last_action": o.last_action_taken })
+        }).collect();
+        return writeln!(out, "{}", json!({"field": field, "rows": rows})).map_err(Into::into);
     }
     writeln!(out, "top {n} by {field}:")?;
-    for &i in idx.iter().take(n) {
-        let o = &orgs[i];
+    for (o, value) in rows.iter().take(n) {
         writeln!(
             out,
-            "  id={:<6} {field}={:<12.3} energy={:.1} age={} gen={} attacks={} last={:?}",
+            "  id={:<6} {field}={:<12.3} energy={:.1} age={} gen={} consum={} repro={} last={:?}",
             o.id.0,
-            key(o),
+            value,
             o.energy,
             o.age_turns,
             o.generation,
-            o.successful_attacks_count,
+            o.consumptions_count,
+            o.reproductions_count,
             o.last_action_taken
         )?;
     }
@@ -773,86 +690,60 @@ pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
 }
 
 pub fn hist(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let field = *rest.first().ok_or_else(|| anyhow!("hist needs a field"))?;
-    if let Some(arg) = rest.get(1) {
-        anyhow::bail!("unknown hist arg `{arg}`");
-    }
-    let sim = ctx.sim;
-    let vals: Vec<f64> = sim
+    let (fmt, args) = take_format(ctx.format, args);
+    let field = read_field("hist", &args)?;
+    let vals: Vec<_> = ctx
+        .sim
         .organisms()
         .iter()
-        .map(|o| match field {
-            "energy" => o.energy as f64,
-            "energy_flow" => o.energy_flow_last_tick as f64,
-            "age" => o.age_turns as f64,
-            "generation" => o.generation as f64,
-            _ => f64::NAN,
-        })
+        .map(|o| inspect_ext::org_field(ctx, o, field))
         .collect();
-    if vals.iter().any(|v| v.is_nan()) {
-        anyhow::bail!("unknown field `{field}` (energy|energy_flow|age|generation)");
-    }
     if vals.is_empty() {
         if fmt.is_json() {
-            return writeln!(out, "{}", json!({ "field": field, "n": 0, "bins": [] }))
-                .map_err(Into::into);
+            writeln!(out, "{}", json!({"field": field, "n": 0, "bins": []}))?;
+        } else {
+            writeln!(out, "(no organisms)")?;
         }
-        writeln!(out, "(no organisms)")?;
         return Ok(());
     }
     let min = vals.iter().cloned().fold(f64::INFINITY, f64::min);
     let max = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    if min == max {
-        if fmt.is_json() {
-            return writeln!(
-                out,
-                "{}",
-                json!({
-                    "field": field,
-                    "n": vals.len(),
-                    "min": min,
-                    "max": max,
-                    "bins": [{ "lo": min, "hi": max, "count": vals.len(), "inclusive": true }],
-                })
-            )
-            .map_err(Into::into);
-        }
-        writeln!(out, "{field} histogram ({} organisms):", vals.len())?;
-        writeln!(out, "  [{min:>9.1}] {:>8} {}", vals.len(), "#".repeat(40))?;
-        return Ok(());
-    }
-    let bins = 10usize;
+    let bins = if min == max { 1 } else { 10 };
     let width = ((max - min) / bins as f64).max(f64::MIN_POSITIVE);
     let mut counts = vec![0u64; bins];
     for v in &vals {
         let b = (((v - min) / width) as usize).min(bins - 1);
         counts[b] += 1;
     }
-    let peak = counts.iter().copied().max().unwrap_or(1).max(1);
     if fmt.is_json() {
-        let rendered: Vec<_> = counts
+        let rows: Vec<_> = counts
             .iter()
             .enumerate()
-            .map(|(i, count)| {
+            .map(|(i, &count)| {
                 let lo = min + i as f64 * width;
-                let hi = lo + width;
-                json!({ "lo": lo, "hi": hi, "count": count })
+                let hi = if i + 1 == bins {
+                    max
+                } else {
+                    min + (i + 1) as f64 * width
+                };
+                json!({"lo": lo, "hi": hi, "count": count})
             })
             .collect();
         return writeln!(
             out,
             "{}",
-            json!({ "field": field, "n": vals.len(), "min": min, "max": max, "bins": rendered })
+            json!({"field": field, "n": vals.len(), "bins": rows})
         )
         .map_err(Into::into);
     }
+    let peak = counts.iter().copied().max().unwrap_or(1).max(1);
     writeln!(out, "{field} histogram ({} organisms):", vals.len())?;
     for (i, c) in counts.iter().enumerate() {
         let lo = min + i as f64 * width;
-        let hi = lo + width;
+        let hi = if i + 1 == bins { max } else { lo + width };
+        let end = if i + 1 == bins { "]" } else { ")" };
         let bar = "#".repeat((c * 40 / peak) as usize);
-        writeln!(out, "  [{lo:>9.1}, {hi:>9.1}) {c:>8} {bar}")?;
+        writeln!(out, "  [{lo:>9.1}, {hi:>9.1}{end} {c:>8} {bar}")?;
     }
     Ok(())
 }
@@ -861,20 +752,25 @@ pub fn hist(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
 // Shared read helpers
 // ---------------------------------------------------------------------------
 
-/// Shared JSON encoding of the windowed metric readout (used by `pillars` and
-/// `state`). Raw values only — no [0,1] pillar scoring.
-pub(crate) fn pillars_value(
-    p: &PillarScores,
-    n_intervals: usize,
-    partial: bool,
-) -> serde_json::Value {
-    json!({
-        "window_start_tick": p.window_start_tick,
-        "window_end_tick": p.window_end_tick,
-        "intervals": n_intervals,
-        "partial": partial,
-        "successful_attack_rate": opt_json(p.mean_successful_attack_rate),
-        "action_effectiveness": opt_json(p.mean_action_effectiveness),
-        "learning_slope": opt_json(p.mean_learning_slope),
-    })
+/// One shared rendering for state, watch and scorecard.
+pub fn scorecard_value(p: &Scorecard, n_intervals: usize, partial: bool) -> serde_json::Value {
+    let mut value = json!(p);
+    value["intervals"] = json!(n_intervals);
+    value["partial"] = json!(partial);
+    value
+}
+
+/// Plant/corpse counts and total food energy across the world.
+pub fn food_summary(sim: &Simulation) -> (u64, u64, f64) {
+    let mut plants = 0u64;
+    let mut corpses = 0u64;
+    let mut energy = 0f64;
+    for f in sim.foods() {
+        match f.kind {
+            types::FoodKind::Plant => plants += 1,
+            types::FoodKind::Corpse => corpses += 1,
+        }
+        energy += f.energy as f64;
+    }
+    (plants, corpses, energy)
 }

@@ -3,18 +3,22 @@
 // live-animation WebSocket.
 
 import type {
+  ApiOrganismGenome,
   ApiOrganismDetail,
   ApiStreamFrame,
+  StreamFrame,
+  StreamControl,
   ApiWorldResponse,
   ApiWorldSnapshot,
   EcoView,
   FindResult,
   GenomeView,
   LineageView,
-  PillarsView,
+  ScorecardView,
   TimeseriesData,
 } from '../../../types';
 import { apiBase, wsBase } from '../constants';
+import { normalizeOrganismDetail, normalizeWorldResponse, normalizeWorldSnapshot, normalizeStreamFrame } from '../../../protocol';
 
 async function request<T>(path: string, method: string, body?: unknown): Promise<T> {
   const response = await fetch(`${apiBase}${path}`, {
@@ -57,31 +61,32 @@ export type NewWorldParams = {
   scale?: [number, number];
   threads?: number;
   report_every?: number;
+  founder_genomes?: ApiOrganismGenome[];
 };
 
 export const worldClient = {
   listWorlds: () => request<string[]>('/worlds', 'GET'),
-  createWorld: (params: NewWorldParams) => request<ApiWorldResponse>('/worlds', 'POST', params),
+  createWorld: (params: NewWorldParams) => request<ApiWorldResponse>('/worlds', 'POST', params).then(normalizeWorldResponse),
   getSnapshot: (name: string) =>
-    request<ApiWorldSnapshot>(`/worlds/${encodeURIComponent(name)}/snapshot`, 'GET'),
+    request<ApiWorldSnapshot>(`/worlds/${encodeURIComponent(name)}/snapshot`, 'GET').then(normalizeWorldSnapshot),
   step: (name: string, count: number) =>
-    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/step`, 'POST', { count }),
+    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/step`, 'POST', { count }).then(normalizeWorldResponse),
   runTo: (name: string, turn: number) =>
-    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/run-to`, 'POST', { turn }),
+    request<ApiWorldResponse>(`/worlds/${encodeURIComponent(name)}/run-to`, 'POST', { turn }).then(normalizeWorldResponse),
   getOrganism: (name: string, id: number) =>
     request<ApiOrganismDetail>(
       `/worlds/${encodeURIComponent(name)}/organism/${id}`,
       'GET',
-    ),
+    ).then(normalizeOrganismDetail),
 
   // --- Research reads (CLI-parity), surfaced in the cockpit panels ----------
-  getPillars: (name: string) =>
-    request<PillarsView>(`/worlds/${encodeURIComponent(name)}/pillars`, 'GET'),
+  getScorecard: (name: string) =>
+    request<ScorecardView>(`/worlds/${encodeURIComponent(name)}/scorecard`, 'GET'),
   getEco: (name: string) => request<EcoView>(`/worlds/${encodeURIComponent(name)}/eco`, 'GET'),
   getLineage: (name: string) =>
     request<LineageView>(`/worlds/${encodeURIComponent(name)}/lineage`, 'GET'),
   getGenome: (name: string) =>
-    request<GenomeView>(`/worlds/${encodeURIComponent(name)}/genome`, 'GET'),
+    request<GenomeView>(`/worlds/${encodeURIComponent(name)}/genome?drift=true`, 'GET'),
   getTimeseries: (name: string, cols?: string[], last?: number) => {
     const params = new URLSearchParams();
     if (cols && cols.length > 0) params.set('cols', cols.join(','));
@@ -104,24 +109,29 @@ export const worldClient = {
 };
 
 export type StreamHandlers = {
-  onFrame: (frame: ApiStreamFrame) => void;
+  onOpen: () => void;
+  onFrame: (frame: StreamFrame) => void;
+  onError: (error: unknown) => void;
   onClose: () => void;
 };
 
-/// Open the live-animation WebSocket for `name` at `tps` ticks/second (0 = as
-/// fast as possible). Returns the socket; close it to pause (the server persists
-/// the world on disconnect).
+export function sendControl(socket: WebSocket | null, control: StreamControl) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(control));
+}
+
 export function openStream(name: string, tps: number, handlers: StreamHandlers): WebSocket {
   const socket = new WebSocket(
     `${wsBase}/worlds/${encodeURIComponent(name)}/stream?tps=${tps}`,
   );
-  socket.onmessage = (evt) => {
+  socket.onopen = handlers.onOpen;
+  socket.onmessage = (event) => {
     try {
-      handlers.onFrame(JSON.parse(String(evt.data)) as ApiStreamFrame);
+      handlers.onFrame(normalizeStreamFrame(JSON.parse(event.data) as ApiStreamFrame));
     } catch (err) {
-      console.error('stream frame parse error', err);
+      handlers.onError(err);
+      socket.close();
     }
   };
-  socket.onclose = () => handlers.onClose();
+  socket.onclose = handlers.onClose;
   return socket;
 }

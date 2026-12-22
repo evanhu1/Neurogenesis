@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeOrganismDetail, normalizeTickDelta, normalizeWorldSnapshot } from '../../../protocol';
-import { WorldRenderer } from '../../../rendering/WorldRenderer';
+import { applyTickDelta } from '../../../rendering/delta';
+import type { WorldRenderer } from '../../../rendering/WorldRenderer';
 import type {
+  FounderEntry,
   LiveMetricsData,
   OrganismState,
   WorldOrganismState,
   WorldSnapshot,
 } from '../../../types';
-import { openStream, worldClient } from '../api/worldClient';
+import { openStream, sendControl, worldClient } from '../api/worldClient';
 import { SPEED_LEVELS } from '../constants';
 import { clearPersistedWorldName, loadPersistedWorldName, persistWorldName } from '../storage';
+import { hasFounder, loadFounders, MAX_FOUNDERS, storeFounders } from '../founders';
 import { captureError } from './captureError';
 
 const DEFAULT_SPEED_LEVEL_INDEX = 1;
@@ -61,6 +63,7 @@ export type WorldController = {
   worldName: string | null;
   snapshot: WorldSnapshot | null;
   liveMetrics: LiveMetricsData | null;
+  founderPool: FounderEntry[];
   speciesPopulationHistory: SpeciesPopulationPoint[];
   focusedOrganismId: number | null;
   focusedOrganism: OrganismState | null;
@@ -75,18 +78,23 @@ export type WorldController = {
   revision: number;
   errorText: string | null;
   registerRenderer: (renderer: WorldRenderer | null) => void;
-  createWorld: (seedInput?: string) => Promise<void>;
+  openWorld: (name: string) => Promise<void>;
+  createWorld: (seedInput?: string, seedFromFounders?: boolean) => Promise<void>;
+  saveFounder: () => void;
   toggleRun: () => void;
   setSpeedLevelIndex: (levelIndex: number) => void;
   step: (count: number) => void;
   focusOrganism: (organism: WorldOrganismState) => void;
   focusOrganismById: (id: number) => void;
   defocusOrganism: () => void;
+  deleteFounderEntry: (index: number) => void;
+  clearFounderPool: () => void;
 };
 
 export function useWorld(): WorldController {
   const [snapshot, setSnapshot] = useState<WorldSnapshot | null>(null);
   const [liveMetrics, setLiveMetrics] = useState<LiveMetricsData | null>(null);
+  const [founderPool, setFounderPool] = useState<FounderEntry[]>(loadFounders);
   const [speciesPopulationHistory, setSpeciesPopulationHistory] = useState<SpeciesPopulationPoint[]>(
     [],
   );
@@ -104,6 +112,7 @@ export function useWorld(): WorldController {
   const rendererRef = useRef<WorldRenderer | null>(null);
   const latestSnapshotRef = useRef<WorldSnapshot | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const pausePending = useRef(false);
   const worldNameRef = useRef<string | null>(null);
   const isRunningRef = useRef(false);
   const speedIndexRef = useRef(DEFAULT_SPEED_LEVEL_INDEX);
@@ -154,7 +163,7 @@ export function useWorld(): WorldController {
   // Read the renderer's in-memory snapshot into React overview state (during a
   // live run the renderer, not React, holds the per-tick world).
   const syncFromRenderer = useCallback(() => {
-    const snap = rendererRef.current?.getSnapshot() ?? null;
+    const snap = latestSnapshotRef.current;
     if (!snap) return;
     latestSnapshotRef.current = snap;
     pushOverviewFrom(snap);
@@ -169,31 +178,39 @@ export function useWorld(): WorldController {
     }
   }, [pushOverviewFrom]);
 
-  // Fetch the focused organism's full detail (brain + genome) from the file.
-  // KNOWN LIMITATION: during a live run these reads hit the on-disk world, not
-  // the resident stream sim, so the inspector's brain reflects the last
-  // persisted state and only refreshes on select / step / pause — the canvas
-  // still animates live via deltas.
+  const defocusOrganism = useCallback(() => {
+    focusedOrganismIdRef.current = null;
+    rendererRef.current?.setFocusedOrganismId(null);
+    setFocusedOrganismId(null);
+    setFocusedOrganism(null);
+    setActiveActionNeuronId(null);
+    sendControl(wsRef.current, { type: 'Focus', id: null });
+  }, []);
+
+  // Inspect the live resident world while streaming. A late HTTP response
+  // must not overwrite a newer selection, step or live frame.
   const refreshFocusedDetail = useCallback(async () => {
     const name = worldNameRef.current;
     const id = focusedOrganismIdRef.current;
     if (!name || id == null) return;
+    if (isRunningRef.current) {
+      sendControl(wsRef.current, { type: 'Focus', id });
+      return;
+    }
+    const turn = latestSnapshotRef.current?.turn;
+    const current = () => !isRunningRef.current && worldNameRef.current === name &&
+      focusedOrganismIdRef.current === id && latestSnapshotRef.current?.turn === turn;
     try {
-      const detail = normalizeOrganismDetail(await worldClient.getOrganism(name, id));
-      if (focusedOrganismIdRef.current !== id) return;
+      const detail = await worldClient.getOrganism(name, id);
+      if (!current() || detail.turn !== turn) return;
       setFocusedOrganism(detail.organism);
       setActiveActionNeuronId(detail.active_action_neuron_id);
-    } catch {
-      // Organism gone (died) or transient failure: drop focus quietly.
-      if (focusedOrganismIdRef.current === id) {
-        focusedOrganismIdRef.current = null;
-        rendererRef.current?.setFocusedOrganismId(null);
-        setFocusedOrganismId(null);
-        setFocusedOrganism(null);
-        setActiveActionNeuronId(null);
-      }
+    } catch (err) {
+      if (!current()) return;
+      if ((err as { status?: number }).status === 404) defocusOrganism();
+      else setError(err, 'Failed to inspect the organism');
     }
-  }, []);
+  }, [defocusOrganism, setError]);
 
   const registerRenderer = useCallback((renderer: WorldRenderer | null) => {
     rendererRef.current = renderer;
@@ -207,60 +224,94 @@ export function useWorld(): WorldController {
 
   const startStream = useCallback(
     (name: string, tps: number) => {
+      setErrorText(null);
+      let acknowledged = false;
+      let errored = false;
       const socket = openStream(name, tps, {
+        onOpen: () => {
+          if (wsRef.current !== socket) return;
+          if (pausePending.current) {
+            sendControl(socket, { type: 'Pause' });
+            return;
+          }
+          sendControl(socket, { type: 'Speed', tps: SPEED_LEVELS[speedIndexRef.current] });
+          sendControl(socket, { type: 'Focus', id: focusedOrganismIdRef.current });
+        },
         onFrame: (frame) => {
+          if (wsRef.current !== socket) return;
           const renderer = rendererRef.current;
-          if (!renderer) return;
-          if (frame.type === 'StateSnapshot') {
-            const snap = normalizeWorldSnapshot(frame.data);
-            latestSnapshotRef.current = snap;
-            renderer.setWorld(snap);
-          } else {
-            renderer.applyDelta(normalizeTickDelta(frame.data));
-            latestSnapshotRef.current = renderer.getSnapshot();
+          switch (frame.type) {
+            case 'StateSnapshot':
+              latestSnapshotRef.current = frame.data;
+              renderer?.setWorld(frame.data);
+              syncFromRenderer();
+              break;
+            case 'TickDelta':
+              if (renderer) {
+                renderer.applyDelta(frame.data);
+                latestSnapshotRef.current = renderer.getSnapshot();
+              } else if (latestSnapshotRef.current) {
+                latestSnapshotRef.current = applyTickDelta(latestSnapshotRef.current, frame.data);
+              }
+              break;
+            case 'OrganismDetail':
+              if (frame.data.organism.id === focusedOrganismIdRef.current) {
+                setFocusedOrganism(frame.data.organism);
+                setActiveActionNeuronId(frame.data.active_action_neuron_id);
+              }
+              break;
+            case 'Saved':
+              acknowledged = true;
+              markSaved(frame.data.turn);
+              break;
+            case 'Error':
+              errored = true;
+              setErrorText(frame.data.message);
+              break;
           }
         },
+        onError: (error) => {
+          if (wsRef.current !== socket) return;
+          errored = true;
+          setError(error, 'Unable to apply the live simulation frame');
+        },
         onClose: () => {
-          if (wsRef.current !== socket) return; // superseded by a speed-change reopen
+          if (wsRef.current !== socket) return;
           wsRef.current = null;
           isRunningRef.current = false;
+          pausePending.current = false;
+          setIsStepPending(false);
           setIsRunning(false);
           syncFromRenderer();
-          void refreshFocusedDetail();
+          if (acknowledged) void refreshFocusedDetail();
+          else if (!errored) setErrorText('Stream closed before the server confirmed the save. Check the server and reload the world.');
         },
       });
       wsRef.current = socket;
       isRunningRef.current = true;
       setIsRunning(true);
     },
-    [refreshFocusedDetail, syncFromRenderer],
+    [markSaved, refreshFocusedDetail, setError, syncFromRenderer],
   );
 
   const toggleRun = useCallback(() => {
     const name = worldNameRef.current;
-    if (!name) return;
+    if (!name || isStepPending || pausePending.current) return;
     if (isRunningRef.current) {
-      wsRef.current?.close();
+      pausePending.current = true;
+      setIsStepPending(true);
+      sendControl(wsRef.current, { type: 'Pause' });
     } else {
       startStream(name, SPEED_LEVELS[speedIndexRef.current]);
     }
-  }, [startStream]);
+  }, [isStepPending, startStream]);
 
-  const setSpeedLevelIndex = useCallback(
-    (levelIndex: number) => {
-      const next = Math.max(0, Math.min(SPEED_LEVELS.length - 1, levelIndex));
-      speedIndexRef.current = next;
-      setSpeedLevelIndexState(next);
-      // Re-open the stream at the new rate if we're mid-run.
-      const name = worldNameRef.current;
-      if (isRunningRef.current && name) {
-        const previous = wsRef.current;
-        startStream(name, SPEED_LEVELS[next]);
-        previous?.close(); // its onClose no-ops: wsRef now points at the new socket
-      }
-    },
-    [startStream],
-  );
+  const setSpeedLevelIndex = useCallback((levelIndex: number) => {
+    const next = Math.max(0, Math.min(SPEED_LEVELS.length - 1, levelIndex));
+    speedIndexRef.current = next;
+    setSpeedLevelIndexState(next);
+    sendControl(wsRef.current, { type: 'Speed', tps: SPEED_LEVELS[next] });
+  }, []);
 
   // --- World lifecycle ------------------------------------------------------
 
@@ -269,36 +320,52 @@ export function useWorld(): WorldController {
       worldNameRef.current = name;
       setWorldName(name);
       persistWorldName(name);
-      // reset focus + history for the new world
-      focusedOrganismIdRef.current = null;
-      setFocusedOrganismId(null);
-      setFocusedOrganism(null);
-      setActiveActionNeuronId(null);
+      defocusOrganism();
+      rendererRef.current?.resetCamera();
       setSpeciesPopulationHistory([]);
       commitSnapshot(snap);
     },
-    [commitSnapshot],
+    [commitSnapshot, defocusOrganism],
   );
 
+  const openWorld = useCallback(async (name: string) => {
+    if (!name || isRunningRef.current || isStepPending) return;
+    setIsStepPending(true);
+    try {
+      setErrorText(null);
+      const next = await worldClient.getSnapshot(name);
+      adoptWorld(name, next);
+    } catch (err) {
+      setError(err, 'Failed to open world');
+    } finally {
+      setIsStepPending(false);
+    }
+  }, [adoptWorld, isStepPending, setError]);
+
   const createWorld = useCallback(
-    async (seedInput?: string) => {
+    async (seedInput?: string, seedFromFounders = false) => {
       const { seed, error } = parseSeedInput(seedInput);
       if (error) {
         setErrorText(error);
         return;
       }
-      wsRef.current?.close();
+      if (isRunningRef.current || isStepPending) return;
+      setIsStepPending(true);
       try {
         setErrorText(null);
         const resp = await worldClient.createWorld({
           seed: seed ?? Math.floor(Date.now() / 1000),
+          report_every: 100,
+          founder_genomes: seedFromFounders ? founderPool.map(entry => entry.genome) : undefined,
         });
-        adoptWorld(resp.name, normalizeWorldSnapshot(resp.snapshot));
+        adoptWorld(resp.name, resp.snapshot);
       } catch (err) {
         setError(err, 'Failed to create world');
+      } finally {
+        setIsStepPending(false);
       }
     },
-    [adoptWorld, setError],
+    [adoptWorld, isStepPending, founderPool, setError],
   );
 
   const step = useCallback(
@@ -310,7 +377,7 @@ export function useWorld(): WorldController {
       void (async () => {
         try {
           const resp = await worldClient.step(name, Math.max(1, requested));
-          commitSnapshot(normalizeWorldSnapshot(resp.snapshot));
+          commitSnapshot(resp.snapshot);
           await refreshFocusedDetail();
         } catch (err) {
           setError(err, 'Failed to step world');
@@ -324,35 +391,64 @@ export function useWorld(): WorldController {
 
   // --- Focus ----------------------------------------------------------------
 
-  const focusOrganism = useCallback(
-    (organism: WorldOrganismState) => {
-      focusedOrganismIdRef.current = organism.id;
-      setFocusedOrganismId(organism.id);
-      rendererRef.current?.setFocusedOrganismId(organism.id);
-      void refreshFocusedDetail();
-    },
-    [refreshFocusedDetail],
-  );
-
-  // Focus an organism by id (e.g. clicking a `find`-result row) and pan to it.
   const focusOrganismById = useCallback(
     (id: number) => {
+      if (!latestSnapshotRef.current?.organisms.some((o) => o.id === id)) {
+        setErrorText(`Organism #${id} is no longer alive.`);
+        return;
+      }
+      if (id !== focusedOrganismIdRef.current) {
+        setFocusedOrganism(null);
+        setActiveActionNeuronId(null);
+      }
       focusedOrganismIdRef.current = id;
       setFocusedOrganismId(id);
       rendererRef.current?.setFocusedOrganismId(id);
-      rendererRef.current?.panToOrganism(id);
       void refreshFocusedDetail();
     },
     [refreshFocusedDetail],
   );
 
-  const defocusOrganism = useCallback(() => {
-    focusedOrganismIdRef.current = null;
-    rendererRef.current?.setFocusedOrganismId(null);
-    setFocusedOrganismId(null);
-    setFocusedOrganism(null);
-    setActiveActionNeuronId(null);
-  }, []);
+  const focusOrganism = useCallback(
+    (organism: WorldOrganismState) => focusOrganismById(organism.id),
+    [focusOrganismById],
+  );
+
+  // --- Founders ------------------------------------------------------------
+
+  const updateFounders = useCallback((entries: FounderEntry[]) => {
+    try {
+      storeFounders(entries);
+      setFounderPool(entries);
+      setErrorText(null);
+    } catch (err) {
+      setError(err, 'Could not save founders in this browser');
+    }
+  }, [setError]);
+
+  const saveFounder = useCallback(() => {
+    const current = latestSnapshotRef.current;
+    const name = worldNameRef.current;
+    const selected = focusedOrganism;
+    if (!current || !name || isRunningRef.current || isStepPending ||
+        !selected || selected.id !== focusedOrganismIdRef.current ||
+        !current.organisms.some(o => o.id === selected.id) ||
+        founderPool.length >= MAX_FOUNDERS || hasFounder(founderPool, selected.genome)) return;
+    updateFounders([...founderPool, {
+      genome: selected.genome,
+      organism_id: selected.id,
+      generation: selected.generation,
+      source_turn: current.turn,
+      source_world: name,
+    }]);
+  }, [focusedOrganism, founderPool, isStepPending, updateFounders]);
+
+  const deleteFounderEntry = useCallback(
+    (index: number) => updateFounders(founderPool.filter((_, i) => i !== index)),
+    [founderPool, updateFounders],
+  );
+
+  const clearFounderPool = useCallback(() => updateFounders([]), [updateFounders]);
 
   // --- Effects --------------------------------------------------------------
 
@@ -363,12 +459,11 @@ export function useWorld(): WorldController {
     if (initStartedRef.current) return;
     initStartedRef.current = true;
     void (async () => {
-      const requested = new URLSearchParams(window.location.search).get('world')?.trim();
-      const initialWorld = requested || loadPersistedWorldName();
-      if (initialWorld) {
+      const persisted = loadPersistedWorldName();
+      if (persisted) {
         try {
-          const view = await worldClient.getSnapshot(initialWorld);
-          adoptWorld(initialWorld, normalizeWorldSnapshot(view));
+          const view = await worldClient.getSnapshot(persisted);
+          adoptWorld(persisted, view);
           return;
         } catch {
           clearPersistedWorldName();
@@ -376,10 +471,13 @@ export function useWorld(): WorldController {
       }
       await createWorld();
     })();
-    return () => {
-      wsRef.current?.close();
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => () => {
+    const socket = wsRef.current;
+    wsRef.current = null;
+    socket?.close();
   }, []);
 
   // Sample the renderer's live world into overview/chart state while running.
@@ -394,6 +492,7 @@ export function useWorld(): WorldController {
       worldName,
       snapshot,
       liveMetrics,
+      founderPool,
       speciesPopulationHistory,
       focusedOrganismId,
       focusedOrganism,
@@ -406,18 +505,23 @@ export function useWorld(): WorldController {
       revision,
       errorText,
       registerRenderer,
+      openWorld,
       createWorld,
+      saveFounder,
       toggleRun,
       setSpeedLevelIndex,
       step,
       focusOrganism,
       focusOrganismById,
       defocusOrganism,
+      deleteFounderEntry,
+      clearFounderPool,
     }),
     [
       worldName,
       snapshot,
       liveMetrics,
+      founderPool,
       speciesPopulationHistory,
       focusedOrganismId,
       focusedOrganism,
@@ -429,13 +533,17 @@ export function useWorld(): WorldController {
       revision,
       errorText,
       registerRenderer,
+      openWorld,
       createWorld,
+      saveFounder,
       toggleRun,
       setSpeedLevelIndex,
       step,
       focusOrganism,
       focusOrganismById,
       defocusOrganism,
+      deleteFounderEntry,
+      clearFounderPool,
     ],
   );
 }

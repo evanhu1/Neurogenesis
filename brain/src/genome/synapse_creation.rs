@@ -1,15 +1,6 @@
 use super::sanitization::is_valid_synapse_pair;
 use super::*;
 
-#[derive(Clone, Copy)]
-struct Candidate {
-    priority: f32,
-    innovation: InnovationId,
-    pre: GeneNodeId,
-    post: GeneNodeId,
-    timing: SynapseTiming,
-}
-
 pub(super) fn add_synapse_genes<R: Rng + ?Sized>(
     genome: &mut OrganismGenome,
     add_count: usize,
@@ -19,24 +10,32 @@ pub(super) fn add_synapse_genes<R: Rng + ?Sized>(
         return;
     }
 
-    debug_assert!(genome
-        .brain
-        .edges
-        .windows(2)
-        .all(|w| w[0].innovation < w[1].innovation));
+    // Both call sites (mutate_add_synapse, reconcile_synapse_count) maintain
+    // the edge list sorted by (pre, post) with unique keys, so existing-pair
+    // membership is a binary search instead of building a HashSet.
+    debug_assert!(genome.brain.edges.windows(2).all(|w| {
+        (w[0].pre_neuron_id, w[0].post_neuron_id) < (w[1].pre_neuron_id, w[1].post_neuron_id)
+    }));
 
     if add_count == 1 {
-        let mut best: Option<Candidate> = None;
+        // Common case (one add-synapse mutation per offspring): single-pass
+        // minimum selection, no candidate Vec and no sort.
+        let mut best: Option<(f32, NeuronId, NeuronId)> = None;
         for_each_candidate(genome, rng, |candidate| {
-            if best
-                .as_ref()
-                .is_none_or(|current| candidate_cmp(&candidate, current) == Ordering::Less)
-            {
+            let replace = match best {
+                None => true,
+                Some(current) => candidate_cmp(&candidate, &current) == Ordering::Less,
+            };
+            if replace {
                 best = Some(candidate);
             }
         });
-        if let Some(candidate) = best {
-            insert_or_reenable(genome, candidate, rng);
+        if let Some((_, pre_id, post_id)) = best {
+            genome.brain.edges.push(SynapseGene {
+                pre_neuron_id: pre_id,
+                post_neuron_id: post_id,
+                weight: sample_synapse_weight(INITIAL_SYNAPSE_EXCITATORY_PROBABILITY, rng),
+            });
         }
         return;
     }
@@ -44,7 +43,10 @@ pub(super) fn add_synapse_genes<R: Rng + ?Sized>(
     let mut weighted_candidates = Vec::new();
     for_each_candidate(genome, rng, |candidate| weighted_candidates.push(candidate));
 
-    let selected: &mut [Candidate] = if add_count < weighted_candidates.len() {
+    // Select the `add_count` smallest candidates, then sort only that slice so
+    // the selected set and insertion order match a full sort exactly (the
+    // comparator is a total order over unique (pre, post) pairs).
+    let selected: &mut [(f32, NeuronId, NeuronId)] = if add_count < weighted_candidates.len() {
         let (top, _, _) = weighted_candidates.select_nth_unstable_by(add_count, candidate_cmp);
         top
     } else {
@@ -52,141 +54,74 @@ pub(super) fn add_synapse_genes<R: Rng + ?Sized>(
     };
     selected.sort_unstable_by(candidate_cmp);
 
-    for candidate in selected.iter().copied() {
-        insert_or_reenable(genome, candidate, rng);
+    for &mut (_, pre_id, post_id) in selected {
+        genome.brain.edges.push(SynapseGene {
+            pre_neuron_id: pre_id,
+            post_neuron_id: post_id,
+            weight: sample_synapse_weight(INITIAL_SYNAPSE_EXCITATORY_PROBABILITY, rng),
+        });
     }
 }
 
-fn insert_or_reenable<R: Rng + ?Sized>(
-    genome: &mut OrganismGenome,
-    candidate: Candidate,
-    rng: &mut R,
-) {
-    if super::connection_would_create_cycle(genome, candidate.pre, candidate.post, candidate.timing)
-    {
-        return;
-    }
-    match genome
-        .brain
-        .edges
-        .binary_search_by_key(&candidate.innovation, |edge| edge.innovation)
-    {
-        Ok(index) => {
-            let edge = &mut genome.brain.edges[index];
-            if (edge.pre_node_id, edge.post_node_id, edge.timing)
-                != (candidate.pre, candidate.post, candidate.timing)
-            {
-                // A true innovation collision is not an existing copy of this
-                // connection. Reject it in release rather than re-enabling an
-                // unrelated structural locus.
-                return;
-            }
-            edge.enabled = true;
-        }
-        Err(index) => genome.brain.edges.insert(
-            index,
-            SynapseGene {
-                innovation: candidate.innovation,
-                pre_node_id: candidate.pre,
-                post_node_id: candidate.post,
-                timing: candidate.timing,
-                weight: sample_synapse_weight(INITIAL_SYNAPSE_EXCITATORY_PROBABILITY, rng),
-                plasticity_coefficient: 1.0,
-                enabled: true,
-            },
-        ),
-    }
+fn candidate_cmp(a: &(f32, NeuronId, NeuronId), b: &(f32, NeuronId, NeuronId)) -> Ordering {
+    a.0.total_cmp(&b.0)
+        .then_with(|| a.1.cmp(&b.1))
+        .then_with(|| a.2.cmp(&b.2))
 }
 
-fn candidate_cmp(a: &Candidate, b: &Candidate) -> Ordering {
-    a.priority
-        .total_cmp(&b.priority)
-        .then_with(|| a.innovation.cmp(&b.innovation))
-        .then_with(|| a.pre.cmp(&b.pre))
-        .then_with(|| a.post.cmp(&b.post))
-        .then_with(|| a.timing.cmp(&b.timing))
-}
-
-/// Enumerate every valid missing or disabled structural connection. Disabled
-/// genes retain their innovation identity and can therefore be re-enabled
-/// without manufacturing a second historical marker for the same endpoints.
+/// Enumerates every valid, not-yet-connected (pre, post) pair, drawing one
+/// uniform-without-replacement priority per candidate. With no spatial prior,
+/// every candidate is weighted equally, so the `add_count` smallest priorities
+/// are a uniform random sample of the unconnected pairs.
 fn for_each_candidate<R: Rng + ?Sized>(
     genome: &OrganismGenome,
     rng: &mut R,
-    mut visit: impl FnMut(Candidate),
+    mut visit: impl FnMut((f32, NeuronId, NeuronId)),
 ) {
-    let all_presynaptic = SensoryReceptor::ordered()
-        .filter_map(SensoryReceptor::neuron_id)
-        .map(|id| sensory_gene_node_id(id.0))
-        .chain(genome.brain.hidden_nodes.iter().map(|node| node.id));
+    let num_neurons = genome.topology.num_neurons;
+    let all_presynaptic = (0..SENSORY_COUNT)
+        .map(NeuronId)
+        .chain((0..num_neurons).map(inter_neuron_id));
 
-    for pre in all_presynaptic {
-        for post in post_ids(genome) {
-            consider_candidate(
-                genome,
-                pre,
-                post,
-                SynapseTiming::CurrentTick,
-                rng,
-                &mut visit,
-            );
-        }
-    }
-    for pre in genome.brain.hidden_nodes.iter().map(|node| node.id) {
-        for post in genome.brain.hidden_nodes.iter().map(|node| node.id) {
-            consider_candidate(
-                genome,
-                pre,
-                post,
-                SynapseTiming::PreviousTick,
-                rng,
-                &mut visit,
-            );
+    // Candidates are enumerated in strictly ascending (pre, post) order and the
+    // edge list is sorted by the same key, so existing-pair membership is a
+    // single forward merge cursor instead of a binary search per pair.
+    let edges = &genome.brain.edges;
+    let mut cursor = 0usize;
+
+    for pre_id in all_presynaptic {
+        for post_id in post_ids(num_neurons) {
+            // By construction every enumerated pair is valid: pre IDs are
+            // exactly the sensory + enabled-inter ranges, post IDs the
+            // enabled-inter + action ranges, and inter self-edges are
+            // permitted (see `is_valid_synapse_pair`), so no release-mode
+            // filtering is needed in this O((S+N)·(N+A)) loop.
+            debug_assert!(is_valid_synapse_pair(pre_id, post_id, num_neurons));
+            while cursor < edges.len()
+                && (edges[cursor].pre_neuron_id, edges[cursor].post_neuron_id) < (pre_id, post_id)
+            {
+                cursor += 1;
+            }
+            if cursor < edges.len()
+                && (edges[cursor].pre_neuron_id, edges[cursor].post_neuron_id) == (pre_id, post_id)
+            {
+                cursor += 1;
+                continue;
+            }
+            let priority = uniform_priority(rng);
+            visit((priority, pre_id, post_id));
         }
     }
 }
 
-fn consider_candidate<R: Rng + ?Sized>(
-    genome: &OrganismGenome,
-    pre: GeneNodeId,
-    post: GeneNodeId,
-    timing: SynapseTiming,
-    rng: &mut R,
-    visit: &mut impl FnMut(Candidate),
-) {
-    if super::connection_would_create_cycle(genome, pre, post, timing) {
-        return;
-    }
-    debug_assert!(is_valid_synapse_pair(genome, pre, post, timing));
-    let innovation = connection_innovation_id(pre, post, timing);
-    let existing = genome
-        .brain
-        .edges
-        .binary_search_by_key(&innovation, |edge| edge.innovation)
-        .ok()
-        .map(|index| &genome.brain.edges[index]);
-    if let Some(edge) = existing {
-        // Same identity but different structural triple is a hash collision.
-        if (edge.pre_node_id, edge.post_node_id, edge.timing) != (pre, post, timing) || edge.enabled
-        {
-            return;
-        }
-    }
-    visit(Candidate {
-        priority: uniform_priority(rng),
-        innovation,
-        pre,
-        post,
-        timing,
-    });
+pub(super) fn sample_lognormal_weight<R: Rng + ?Sized>(rng: &mut R) -> f32 {
+    sample_synapse_weight(0.5, rng)
 }
 
-fn post_ids(genome: &OrganismGenome) -> impl Iterator<Item = GeneNodeId> + '_ {
-    genome.brain.hidden_nodes.iter().map(|node| node.id).chain(
-        Symbol::ALL
-            .into_iter()
-            .map(|symbol| action_gene_node_id(symbol.index())),
-    )
+fn post_ids(num_neurons: u32) -> impl Iterator<Item = NeuronId> {
+    let inter = (0..num_neurons).map(inter_neuron_id);
+    let actions = (0..ACTION_COUNT).map(action_neuron_id);
+    inter.chain(actions)
 }
 
 fn uniform_priority<R: Rng + ?Sized>(rng: &mut R) -> f32 {
@@ -194,10 +129,7 @@ fn uniform_priority<R: Rng + ?Sized>(rng: &mut R) -> f32 {
     -u.ln()
 }
 
-pub(super) fn sample_synapse_weight<R: Rng + ?Sized>(
-    excitatory_probability: f32,
-    rng: &mut R,
-) -> f32 {
+fn sample_synapse_weight<R: Rng + ?Sized>(excitatory_probability: f32, rng: &mut R) -> f32 {
     let z = standard_normal(rng);
     let magnitude = (SYNAPSE_WEIGHT_LOG_NORMAL_MU + SYNAPSE_WEIGHT_LOG_NORMAL_SIGMA * z)
         .exp()

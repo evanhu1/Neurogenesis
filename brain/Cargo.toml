@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 default = []
-profiling = []
+profiling = ["types/profiling"]
 instrumentation = ["types/instrumentation"]
 
 [dependencies]

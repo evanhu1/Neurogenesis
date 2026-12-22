@@ -1,103 +1,260 @@
-use crate::learning::{
-    accumulate_synaptic_eligibilities, apply_three_factor_learning, ActionLearningSignal,
-    EligibilityNormalization, EligibilityRequest, ThreeFactorLearningRequest,
-};
+use crate::fast_tanh;
+use crate::BrainScratch;
+
 #[cfg(feature = "profiling")]
 use crate::profiling::{self, BrainStage};
-use crate::topology::refresh_output_synapse_starts_and_count;
-use crate::BrainScratch;
+use crate::topology::{
+    action_array_index, constrain_weight, inter_index, refresh_action_synapse_starts_and_count,
+    ACTION_COUNT,
+};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
-use types::{BrainState, OrganismState};
+use types::{BrainState, OrganismState, SynapseEdge};
 
+const PLASTIC_WEIGHT_DECAY: f32 = 0.001;
 const SYNAPSE_PRUNE_INTERVAL_TICKS: u64 = 10;
 const PRUNE_ELIGIBILITY_MULTIPLIER: f32 = 2.0;
-const WORLD_REWARD_SCALE: f32 = 5.0;
+/// EMA rate for the per-neuron mean activation used to center pending
+/// coactivations (covariance rule). ~20-tick window; tight enough that the
+/// mean tracks real drift between biomes, loose enough to smooth
+/// tick-to-tick jitter.
+const ACTIVATION_MEAN_ALPHA: f32 = 0.05;
 
-/// Stage the same local sensitivities used by symbolic task ecologies while
-/// the world still owns the frozen previous-tick recurrent/action sources.
-/// The signed outcome is unavailable until commit, so the common learner
-/// applies the third factor later in `apply_runtime_weight_updates`.
-pub fn accumulate_runtime_eligibilities(
-    organism: &mut OrganismState,
-    scratch: &mut BrainScratch,
-    selected: types::Symbol,
-    leaky_neurons_enabled: bool,
-) {
-    let effective_eta = organism.genome.plasticity.initial_learning_rate.max(0.0)
+struct PlasticityStepParams {
+    eta: f32,
+    eligibility_retention: f32,
+    max_weight_delta_per_tick: f32,
+    should_prune: bool,
+    weight_prune_threshold: f32,
+}
+
+/// Squashed action-neuron logit used as the post-side "activation" for the
+/// covariance rule on inter→action edges. Bounding it with the same tanh the
+/// inter layer uses keeps action-edge pending magnitudes comparable to
+/// inter-edge pending instead of scaling with an unbounded logit.
+fn action_activation(logit: f32) -> f32 {
+    fast_tanh(logit)
+}
+
+pub fn compute_pending_coactivations(organism: &mut OrganismState, scratch: &mut BrainScratch) {
+    // Effective learning rate this tick — the same product the consumer
+    // (`apply_runtime_weight_updates`) gates on. Age increments between this
+    // producer (intents phase) and the consumer (post-commit), so the maturity
+    // gate is evaluated at the post-increment age `age_turns + 1` the consumer
+    // will observe; both sides of one tick then agree, including on the
+    // maturity-boundary tick. When the product is zero (e.g. a juvenile
+    // lineage that evolved juvenile_eta_scale == 0) every pending coactivation
+    // would be discarded unconditionally, so skip the covariance pass; the
+    // activation means keep updating so their semantics are unchanged across
+    // the juvenile/mature boundary.
+    let effective_eta = organism.genome.plasticity.hebb_eta_gain.max(0.0)
         * learning_rate_scale_at_age(&organism.genome, organism.age_turns + 1);
-    if effective_eta == 0.0 {
-        return;
-    }
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
-    let value_prediction = organism.brain.reward_prediction;
-    accumulate_synaptic_eligibilities(
-        &mut organism.brain,
-        scratch,
-        EligibilityRequest {
-            action_signal: ActionLearningSignal::RewardPredictionError { selected },
-            value_prediction,
-            normalization: EligibilityNormalization::None,
-            leaky_neurons_enabled,
-            eligibility_retention: organism.genome.plasticity.eligibility_retention,
-        },
-    );
+    let brain = &mut organism.brain;
+
+    // The mean buffers are sized once at expression time; neurons are never
+    // added or removed after birth (runtime pruning removes only synapses).
+    debug_assert_eq!(brain.sensory_mean_activation.len(), brain.sensory.len());
+    debug_assert_eq!(brain.inter_mean_activation.len(), brain.inter.len());
+    debug_assert_eq!(brain.action_mean_activation.len(), brain.action.len());
+
+    // Bootstrap uninitialized means to the current activation so the
+    // covariance term `(activation - mean) * (post - post_mean)` starts at
+    // zero instead of pretending the neuron spent its entire juvenile period
+    // firing at zero. Critical when juvenile_eta_scale > 1 and the critical
+    // period is doing most of the learning.
+    bootstrap_means(brain);
     #[cfg(feature = "profiling")]
-    profiling::record_brain_stage(BrainStage::PlasticityInterTuning, stage_started.elapsed());
+    profiling::record_brain_stage(BrainStage::PlasticitySetup, stage_started.elapsed());
+
+    if effective_eta > 0.0 {
+        // Snapshot current-tick inter activations: the inter loop mutates
+        // `brain.inter` while reading other inter activations. The means need
+        // no snapshot — they are disjoint struct fields, and they are not
+        // mutated until `update_activation_means` runs after both loops, so
+        // direct borrows yield the pre-update values ("surprise relative to
+        // prior expectation").
+        scratch.inter_activations.clear();
+        scratch
+            .inter_activations
+            .extend(brain.inter.iter().map(|inter| inter.neuron.activation));
+        // Snapshot squashed action logits the same way: the action edges read
+        // them while the sensory/inter loops below mutate their synapses.
+        let mut action_activations = [0.0_f32; ACTION_COUNT];
+        for (slot, action) in action_activations.iter_mut().zip(brain.action.iter()) {
+            *slot = action_activation(action.logit);
+        }
+        let sensory_means = &brain.sensory_mean_activation;
+        let inter_means = &brain.inter_mean_activation;
+        let action_means = &brain.action_mean_activation;
+
+        #[cfg(feature = "profiling")]
+        let stage_started = Instant::now();
+        for (sensory_idx, sensory) in brain.sensory.iter_mut().enumerate() {
+            let pre_signal = sensory.neuron.activation;
+            // Length equality with the sensory layer is asserted above.
+            let pre_mean = sensory_means[sensory_idx];
+            compute_pending_edge_coactivations(
+                &mut sensory.synapses,
+                sensory.action_synapse_start,
+                pre_signal,
+                pre_mean,
+                pre_signal,
+                &scratch.inter_activations,
+                inter_means,
+                &action_activations,
+                action_means,
+            );
+        }
+        #[cfg(feature = "profiling")]
+        profiling::record_brain_stage(BrainStage::PlasticitySensoryTuning, stage_started.elapsed());
+
+        #[cfg(feature = "profiling")]
+        let stage_started = Instant::now();
+        // The scratch is always prepared by `evaluate_brain` immediately
+        // before this pass: `prepare_inter_buffers` fills `prev_inter` to the
+        // inter layer length, and `inter_activations` was just filled above
+        // from the same layer. Fail fast instead of silently skipping the
+        // inter→inter pass on a misprepared scratch.
+        debug_assert_eq!(scratch.prev_inter.len(), brain.inter.len());
+        for (pre_idx, inter) in brain.inter.iter_mut().enumerate() {
+            let pre_prev = scratch.prev_inter[pre_idx];
+            let pre_current = scratch.inter_activations[pre_idx];
+            let pre_mean = inter_means[pre_idx];
+            compute_pending_edge_coactivations(
+                &mut inter.synapses,
+                inter.action_synapse_start,
+                pre_prev,
+                pre_mean,
+                pre_current,
+                &scratch.inter_activations,
+                inter_means,
+                &action_activations,
+                action_means,
+            );
+        }
+        #[cfg(feature = "profiling")]
+        profiling::record_brain_stage(BrainStage::PlasticityInterTuning, stage_started.elapsed());
+    }
+
+    // Fold this tick's activations into the running means. Deferred until
+    // after pending is computed so pending reflects the prior expectation.
+    update_activation_means(brain);
+}
+
+// The mean buffers are allocated at the layer lengths in `express_genome`, so
+// the zips below cover every neuron. All means bootstrap together on the
+// brain's first compute pass (neurons are never added or removed after
+// birth), so a single flag covers the whole brain.
+fn bootstrap_means(brain: &mut BrainState) {
+    if brain.means_initialized {
+        return;
+    }
+    for (mean, sensory) in brain
+        .sensory_mean_activation
+        .iter_mut()
+        .zip(brain.sensory.iter())
+    {
+        *mean = sensory.neuron.activation;
+    }
+    for (mean, inter) in brain
+        .inter_mean_activation
+        .iter_mut()
+        .zip(brain.inter.iter())
+    {
+        *mean = inter.neuron.activation;
+    }
+    for (mean, action) in brain
+        .action_mean_activation
+        .iter_mut()
+        .zip(brain.action.iter())
+    {
+        *mean = action_activation(action.logit);
+    }
+    brain.means_initialized = true;
+}
+
+fn update_activation_means(brain: &mut BrainState) {
+    let retention = 1.0 - ACTIVATION_MEAN_ALPHA;
+    for (mean, sensory) in brain
+        .sensory_mean_activation
+        .iter_mut()
+        .zip(brain.sensory.iter())
+    {
+        *mean = retention * *mean + ACTIVATION_MEAN_ALPHA * sensory.neuron.activation;
+    }
+    for (mean, inter) in brain
+        .inter_mean_activation
+        .iter_mut()
+        .zip(brain.inter.iter())
+    {
+        *mean = retention * *mean + ACTIVATION_MEAN_ALPHA * inter.neuron.activation;
+    }
+    for (mean, action) in brain
+        .action_mean_activation
+        .iter_mut()
+        .zip(brain.action.iter())
+    {
+        *mean = retention * *mean + ACTIVATION_MEAN_ALPHA * action_activation(action.logit);
+    }
+}
+
+fn should_prune_synapses(age_turns: u64, age_of_maturity: u32) -> bool {
+    let maturity_ticks = u64::from(age_of_maturity);
+    age_turns >= maturity_ticks && age_turns.is_multiple_of(SYNAPSE_PRUNE_INTERVAL_TICKS)
 }
 
 pub fn apply_runtime_weight_updates(organism: &mut OrganismState) {
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
 
-    let eta =
-        organism.genome.plasticity.initial_learning_rate.max(0.0) * learning_rate_scale(organism);
-    if eta == 0.0 {
-        return;
-    }
-    let normalized_reward = ((organism.energy as f32 - organism.energy_at_last_sensing as f32)
-        / WORLD_REWARD_SCALE)
-        .clamp(-1.0, 1.0);
-    let prediction_error = normalized_reward - organism.brain.reward_prediction;
-    apply_three_factor_learning(
-        &mut organism.brain,
-        ThreeFactorLearningRequest {
-            action_signal: ActionLearningSignal::RewardPredictionError {
-                selected: organism.last_action_symbol,
-            },
-            reward_prediction_error: prediction_error,
-            learning_rate: eta,
-            eligibility_retention: organism.genome.plasticity.eligibility_retention,
-            fast_weight_retention: organism.genome.plasticity.fast_weight_retention,
-            max_weight_delta: organism.genome.plasticity.max_weight_delta_per_tick,
-            hidden_categorical_feedback: false,
-            predictive_coding: false,
-        },
-    );
+    let params = PlasticityStepParams::from_organism(organism);
 
-    if should_prune_synapses(
-        organism.age_turns,
-        organism.genome.lifecycle.plasticity_maturity_ticks,
-    ) {
-        prune_low_weight_synapses(
-            &mut organism.brain,
-            organism.genome.plasticity.synapse_prune_threshold.max(0.0),
-        );
+    #[cfg(feature = "profiling")]
+    profiling::record_brain_stage(BrainStage::PlasticitySetup, stage_started.elapsed());
+
+    if params.eta == 0.0 {
+        return;
     }
 
     #[cfg(feature = "profiling")]
+    let stage_started = Instant::now();
+    for sensory in &mut organism.brain.sensory {
+        apply_edge_weight_update_and_fold_pending(&mut sensory.synapses, &params);
+    }
+    #[cfg(feature = "profiling")]
+    profiling::record_brain_stage(BrainStage::PlasticitySensoryTuning, stage_started.elapsed());
+
+    #[cfg(feature = "profiling")]
+    let stage_started = Instant::now();
+    for inter in &mut organism.brain.inter {
+        apply_edge_weight_update_and_fold_pending(&mut inter.synapses, &params);
+    }
+    #[cfg(feature = "profiling")]
     profiling::record_brain_stage(BrainStage::PlasticityInterTuning, stage_started.elapsed());
+
+    if params.should_prune {
+        #[cfg(feature = "profiling")]
+        let stage_started = Instant::now();
+        prune_low_weight_synapses(&mut organism.brain, params.weight_prune_threshold);
+        #[cfg(feature = "profiling")]
+        profiling::record_brain_stage(BrainStage::PlasticityPrune, stage_started.elapsed());
+    }
 }
 
-/// Maturity-dependent learning-rate scale at the organism's current age.
-pub fn learning_rate_scale(organism: &OrganismState) -> f32 {
+/// Maturity-dependent learning-rate scale at the organism's current age: 1
+/// once mature, otherwise the genome's (non-negative) juvenile eta scale.
+/// Consumers run after `increment_age_for_survivors`, while the producer
+/// (`compute_pending_coactivations`) calls `learning_rate_scale_at_age` with
+/// `age_turns + 1` to evaluate the same post-increment age.
+pub(crate) fn learning_rate_scale(organism: &OrganismState) -> f32 {
     learning_rate_scale_at_age(&organism.genome, organism.age_turns)
 }
 
 fn learning_rate_scale_at_age(genome: &types::OrganismGenome, age_turns: u64) -> f32 {
-    let is_mature = age_turns >= u64::from(genome.lifecycle.plasticity_maturity_ticks);
+    let is_mature = age_turns >= u64::from(genome.lifecycle.age_of_maturity);
     if is_mature {
         1.0
     } else {
@@ -105,31 +262,121 @@ fn learning_rate_scale_at_age(genome: &types::OrganismGenome, age_turns: u64) ->
     }
 }
 
-fn should_prune_synapses(age_turns: u64, plasticity_maturity_ticks: u32) -> bool {
-    let maturity_ticks = u64::from(plasticity_maturity_ticks);
-    age_turns >= maturity_ticks && age_turns.is_multiple_of(SYNAPSE_PRUNE_INTERVAL_TICKS)
+impl PlasticityStepParams {
+    fn from_organism(organism: &OrganismState) -> Self {
+        let eta = organism.genome.plasticity.hebb_eta_gain.max(0.0) * learning_rate_scale(organism);
+
+        Self {
+            eta,
+            eligibility_retention: organism
+                .genome
+                .plasticity
+                .eligibility_retention
+                .clamp(0.0, 1.0),
+            max_weight_delta_per_tick: organism
+                .genome
+                .plasticity
+                .max_weight_delta_per_tick
+                .max(0.0),
+            should_prune: should_prune_synapses(
+                organism.age_turns,
+                organism.genome.lifecycle.age_of_maturity,
+            ),
+            weight_prune_threshold: organism.genome.plasticity.synapse_prune_threshold.max(0.0),
+        }
+    }
 }
 
-fn prune_low_weight_synapses(brain: &mut BrainState, threshold: f32) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn compute_pending_edge_coactivations(
+    edges: &mut [SynapseEdge],
+    action_synapse_start: usize,
+    inter_pre_signal: f32,
+    inter_pre_mean: f32,
+    action_pre_signal: f32,
+    inter_activations: &[f32],
+    inter_means: &[f32],
+    action_activations: &[f32],
+    action_means: &[f32],
+) {
+    // Edges stay sorted by post ID (asserted where the cache is refreshed in
+    // `refresh_action_synapse_starts_and_count`), so the cached split index
+    // separates the inter-targeting prefix from the action-targeting suffix.
+    let (inter_edges, action_edges) = edges.split_at_mut(action_synapse_start);
+
+    // Covariance rule on inter-targeting edges:
+    //     pending = (pre - pre̅) * (post - post̅)
+    // Centering both sides prevents neurons that are always firing at a
+    // non-zero baseline from hoarding eligibility on every tick — the signal
+    // is the deviation from recent average, not the raw activation.
+    let pre_dev = inter_pre_signal - inter_pre_mean;
+    let inter_len = inter_activations.len();
+    debug_assert_eq!(inter_means.len(), inter_len);
+    for edge in inter_edges {
+        let Some(idx) = inter_index(edge.post_neuron_id, inter_len) else {
+            continue;
+        };
+        let post_activation = inter_activations[idx];
+        let post_mean = inter_means[idx];
+        edge.pending_coactivation = pre_dev * (post_activation - post_mean);
+    }
+
+    // Same centered covariance rule on inter→action edges: the action neuron
+    // has no recurrent state, so its squashed logit (`action_activations`)
+    // stands in for the post activation, centered by its own running mean.
+    // The pre side uses the current activation (`action_pre_signal`) because
+    // action logits are accumulated from current-tick inter activations.
+    let action_pre_dev = action_pre_signal - inter_pre_mean;
+    for edge in action_edges {
+        let Some(idx) = action_array_index(edge.post_neuron_id) else {
+            continue;
+        };
+        edge.pending_coactivation = action_pre_dev * (action_activations[idx] - action_means[idx]);
+    }
+}
+
+fn apply_edge_weight_update_and_fold_pending(
+    edges: &mut [SynapseEdge],
+    params: &PlasticityStepParams,
+) {
+    for edge in edges {
+        // Ungated covariance-rule update: the eligibility trace is a decaying
+        // sum of centered coactivations, scaled by the maturity-gated learning
+        // rate, with a small passive decay toward zero.
+        let uncapped_delta = params.eta * edge.eligibility - PLASTIC_WEIGHT_DECAY * edge.weight;
+        let capped_delta = uncapped_delta.clamp(
+            -params.max_weight_delta_per_tick,
+            params.max_weight_delta_per_tick,
+        );
+        let updated_weight = edge.weight + capped_delta;
+        edge.weight = constrain_weight(updated_weight);
+        // Additive accumulation (decaying sum) instead of EMA — preserves
+        // transient signal from zero-mean coactivations.
+        edge.eligibility =
+            params.eligibility_retention * edge.eligibility + edge.pending_coactivation;
+        edge.pending_coactivation = 0.0;
+    }
+}
+
+fn prune_low_weight_synapses(brain: &mut BrainState, threshold: f32) {
     let mut pruned_any = false;
-    let mut prune_group = |edges: &mut Vec<types::SynapseEdge>| {
+
+    let mut prune_group = |edges: &mut Vec<SynapseEdge>| {
         let before = edges.len();
         edges.retain(|synapse| {
             synapse.weight.abs() >= threshold
-                || synapse.eligibility.abs() >= PRUNE_ELIGIBILITY_MULTIPLIER * threshold
+                || synapse.eligibility.abs() >= (PRUNE_ELIGIBILITY_MULTIPLIER * threshold)
         });
         pruned_any |= edges.len() != before;
     };
     for sensory in &mut brain.sensory {
         prune_group(&mut sensory.synapses);
     }
-    for hidden in &mut brain.inter {
-        prune_group(&mut hidden.synapses);
+    for inter in &mut brain.inter {
+        prune_group(&mut inter.synapses);
     }
-    prune_group(&mut brain.recurrent_synapses);
-    prune_group(&mut brain.action_feedback_synapses);
+
     if pruned_any {
-        refresh_output_synapse_starts_and_count(brain);
+        refresh_action_synapse_starts_and_count(brain);
     }
-    pruned_any
 }

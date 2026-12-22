@@ -1,105 +1,168 @@
-//! Derive [`IntervalMetrics`] (the per-reporting-interval timeseries rows
-//! consumed by reports and the live CLI) from raw fact rows.
-//!
-//! Every behavioral metric is derived from action-time
-//! [`BehaviorIntervalRow`]s. Intervals are closed-open windows
-//! `(start_tick, end_tick]`; the last may be partial. Lifetime rows are kept
-//! separately for lifecycle/cohort analysis and never stand in for tail
-//! behavior.
-//!
-//! This is the pure, storage-agnostic computation: callers pass row slices
-//! (the eval harness from a loaded Parquet dataset, the CLI from its live
-//! in-memory ledger output).
+//! Observed ecological events in (previous boundary, tick]. Counters include
+//! every active organism, including founders and organisms still alive.
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::num::NonZeroU64;
+use types::{ActionRecord, ActionType, FoodKind};
 
-use crate::schema::BehaviorIntervalRow;
-use serde::Serialize;
+pub const SURVIVAL_AGE: usize = 100;
 
-/// One row per reporting interval — the primary timeseries format consumed by
-/// reports, comparisons, and the CSV export. Every rate uses actions taken
-/// during that interval as the denominator, including actions from organisms
-/// still alive at its boundary.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+pub struct Counts {
+    pub organism_turns: u64,
+    pub plant_meals: u64,
+    pub prey_meals: u64,
+    pub carrion_meals: u64,
+    pub prey_opportunities: u64,
+    pub attacks_in_reach: u64,
+    pub kills: u64,
+    pub births: u64,
+    pub deaths: u64,
+    pub survival_eligible: u64,
+    pub survived: u64,
+}
+
+impl Counts {
+    pub(crate) fn add(&mut self, other: &Self) {
+        self.organism_turns += other.organism_turns;
+        self.plant_meals += other.plant_meals;
+        self.prey_meals += other.prey_meals;
+        self.carrion_meals += other.carrion_meals;
+        self.prey_opportunities += other.prey_opportunities;
+        self.attacks_in_reach += other.attacks_in_reach;
+        self.kills += other.kills;
+        self.births += other.births;
+        self.deaths += other.deaths;
+        self.survival_eligible += other.survival_eligible;
+        self.survived += other.survived;
+    }
+
+    pub fn outcomes(self) -> Outcomes {
+        let rate = |n: u64, d: u64| (d != 0).then(|| n as f64 / d as f64);
+        Outcomes {
+            plant_consumption_rate: rate(self.plant_meals, self.organism_turns),
+            prey_consumption_rate: rate(self.prey_meals, self.organism_turns),
+            carrion_consumption_rate: rate(self.carrion_meals, self.organism_turns),
+            attack_opportunity_rate: rate(self.attacks_in_reach, self.prey_opportunities),
+            offspring_survival_rate: rate(self.survived, self.survival_eligible),
+            counts: self,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Outcomes {
+    pub counts: Counts,
+    pub plant_consumption_rate: Option<f64>,
+    pub prey_consumption_rate: Option<f64>,
+    pub carrion_consumption_rate: Option<f64>,
+    pub attack_opportunity_rate: Option<f64>,
+    pub offspring_survival_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct IntervalMetrics {
-    /// Exclusive start boundary of the raw action-time interval.
-    pub start_tick: u64,
     pub tick: u64,
-    /// Living population (viability context, not a competence score).
+    /// Living descendants at the end of the interval.
     pub pop: u32,
-    /// Successful contingent actions / total actions. Idling and spinning
-    /// self-penalise because they inflate the denominator without succeeding.
-    pub action_effectiveness: Option<f64>,
-    /// Successful attack-energy transfers / total actions.
-    pub successful_attack_rate: Option<f64>,
-    /// Action-time success-vs-age slope within this interval. This remains an
-    /// observational learning diagnostic, not a causal plasticity assay.
-    pub learning_slope: Option<f64>,
+    #[serde(flatten)]
+    pub outcomes: Outcomes,
 }
 
-pub fn derive_interval_metrics(rows: &[BehaviorIntervalRow]) -> Vec<IntervalMetrics> {
-    rows.iter().map(IntervalAccumulator::from_row).collect()
-}
-
-struct IntervalAccumulator {
-    start_tick: u64,
-    end_tick: u64,
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Interval {
+    tick: u64,
     pop: u32,
-    total_actions: u64,
-    contingent_actions: u64,
-    failed_actions: u64,
-    successful_attacks: u64,
-    learning_samples: u64,
-    learning_within_numerator: f64,
-    learning_within_denominator: f64,
+    counts: Counts,
 }
 
-impl IntervalAccumulator {
-    fn from_row(row: &BehaviorIntervalRow) -> IntervalMetrics {
+#[derive(Debug, Serialize, Deserialize)]
+struct Cohort {
+    born: u64,
+    living: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct IntervalSeries {
+    report_every: NonZeroU64,
+    closed: Vec<Interval>,
+    open: Interval,
+    // One entry per birth turn, including empty turns. A cohort is reported
+    // once, at the end of its 100th turn of life, even across saves.
+    cohorts: VecDeque<Cohort>,
+}
+
+impl IntervalSeries {
+    pub fn new(report_every: u64) -> Self {
         Self {
-            start_tick: row.start_tick,
-            end_tick: row.end_tick,
-            pop: row.population,
-            total_actions: row.total_actions,
-            contingent_actions: row.contingent_actions,
-            failed_actions: row.failed_actions,
-            successful_attacks: row.successful_attacks,
-            learning_samples: row.learning_samples,
-            learning_within_numerator: row.learning_within_numerator,
-            learning_within_denominator: row.learning_within_denominator,
-        }
-        .finalize()
-    }
-
-    fn finalize(self) -> IntervalMetrics {
-        let total = self.total_actions;
-        let rate = |num: u64| (total > 0).then(|| num as f64 / total as f64);
-
-        let action_effectiveness =
-            rate(self.contingent_actions.saturating_sub(self.failed_actions));
-        let successful_attack_rate = rate(self.successful_attacks);
-        let learning_slope = action_time_learning_slope(
-            self.learning_samples,
-            self.learning_within_numerator,
-            self.learning_within_denominator,
-        );
-
-        IntervalMetrics {
-            start_tick: self.start_tick,
-            tick: self.end_tick,
-            pop: self.pop,
-            action_effectiveness,
-            successful_attack_rate,
-            learning_slope,
+            report_every: NonZeroU64::new(report_every).expect("report cadence must be positive"),
+            closed: Vec::new(),
+            open: Interval::default(),
+            cohorts: VecDeque::with_capacity(SURVIVAL_AGE),
         }
     }
-}
 
-fn action_time_learning_slope(
-    samples: u64,
-    within_numerator: f64,
-    within_denominator: f64,
-) -> Option<f64> {
-    if samples < 30 || within_denominator <= 0.0 {
-        return None;
+    pub fn report_every(&self) -> u64 {
+        self.report_every.get()
     }
-    Some(within_numerator / within_denominator)
+
+    pub(crate) fn record_action(&mut self, record: &ActionRecord) {
+        let c = &mut self.open.counts;
+        c.organism_turns += 1;
+        if record.prey_in_reach {
+            c.prey_opportunities += 1;
+            c.attacks_in_reach += u64::from(record.selected_action == ActionType::Attack);
+        }
+        match record.meal {
+            Some(FoodKind::Plant) => c.plant_meals += 1,
+            Some(FoodKind::Corpse) if record.selected_action == ActionType::Attack => {
+                c.prey_meals += 1
+            }
+            Some(FoodKind::Corpse) => c.carrion_meals += 1,
+            None => {}
+        }
+    }
+
+    pub(crate) fn record_death(&mut self, tick: u64, birth: Option<u64>) {
+        self.open.counts.deaths += 1;
+        if let Some(born) = birth {
+            let age = tick - born;
+            if age <= self.cohorts.len() as u64 {
+                let index = self.cohorts.len() - age as usize;
+                self.cohorts[index].living -= 1;
+            }
+        }
+    }
+
+    pub(crate) fn finish_tick(&mut self, tick: u64, descendants: u32, births: u64, kills: u64) {
+        let c = &mut self.open.counts;
+        c.births += births;
+        c.kills += kills;
+        if self.cohorts.len() == SURVIVAL_AGE {
+            let cohort = self.cohorts.pop_front().unwrap();
+            c.survival_eligible += cohort.born;
+            c.survived += cohort.living;
+        }
+        self.cohorts.push_back(Cohort {
+            born: births,
+            living: births,
+        });
+        self.open.pop = descendants;
+        self.open.tick = tick;
+        if tick.is_multiple_of(self.report_every.get()) {
+            self.closed.push(std::mem::take(&mut self.open));
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<IntervalMetrics> {
+        self.closed
+            .iter()
+            .chain((self.open.tick > 0).then_some(&self.open))
+            .map(|row| IntervalMetrics {
+                tick: row.tick,
+                pop: row.pop,
+                outcomes: row.counts.outcomes(),
+            })
+            .collect()
+    }
 }

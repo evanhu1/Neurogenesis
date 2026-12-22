@@ -1,31 +1,117 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-pub use types::{SeedGenomeConfig, WorldConfig};
 
-/// Repository-relative path to the one canonical world/evolution environment.
 pub const CANONICAL_WORLD_CONFIG_PATH: &str = "config/world.toml";
-pub const CANONICAL_SEED_GENOME_CONFIG_PATH: &str = "config/seed_genome.toml";
+const DEFAULT_WORLD_CONFIG_REL_PATH: &str = "world.toml";
 const DEFAULT_SEED_GENOME_CONFIG_REL_PATH: &str = "seed_genome.toml";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct LifecycleDefaults {
+    pub passive_metabolism_cost_per_unit: f32,
+    pub body_mass_metabolic_cost_coeff: f32,
+    pub action_temperature: f32,
+    pub intent_parallel_threads: u32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct FoodRegrowthDefaults {
+    pub interval: u32,
+    pub jitter: u32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct TerrainDefaults {
+    pub terrain_noise_scale: f32,
+    pub terrain_threshold: f32,
+    pub spike_density: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct EvolutionDefaults {
+    pub global_mutation_rate_modifier: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct FlagsDefaults {
+    pub meta_mutation_enabled: bool,
+    pub runtime_plasticity_enabled: bool,
+    pub force_random_actions: bool,
+    pub consume_on_kill: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct WorldConfigDefaults {
+    pub lifecycle: LifecycleDefaults,
+    pub food_regrowth: FoodRegrowthDefaults,
+    pub terrain: TerrainDefaults,
+    pub evolution: EvolutionDefaults,
+    pub flags: FlagsDefaults,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct SeedGenomeConfigDefaults {
+    pub max_organism_age: u32,
     pub juvenile_eta_scale: f32,
-    pub fast_weight_retention: f32,
-    pub action_temperature_scale: f32,
     pub max_weight_delta_per_tick: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct TerrainGenerationPolicy {
     pub terrain_seed_mix: u64,
+    pub spike_seed_mix: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct FoodEcologyPolicy {
+    pub fertility_seed_mix: u64,
+    pub fertility_jitter_seed_mix: u64,
+    pub fertility_noise_scale: f64,
+    pub fertility_threshold: f64,
+    pub fertility_jitter_strength: f64,
+}
+
+// Bounds shared by seed validation, founder validation and offspring mutation.
+pub const MIN_BODY_MASS: u32 = 100;
+pub const MAX_BODY_MASS: u32 = 1100;
+pub const FOVEA_HALF_ANGLE_DEG: f32 = 30.0;
+
+pub fn world_config_defaults() -> WorldConfigDefaults {
+    WorldConfigDefaults {
+        lifecycle: LifecycleDefaults {
+            passive_metabolism_cost_per_unit: 0.005,
+            body_mass_metabolic_cost_coeff: 1.0,
+            action_temperature: 0.5,
+            intent_parallel_threads: 8,
+        },
+        food_regrowth: FoodRegrowthDefaults {
+            interval: 10,
+            jitter: 2,
+        },
+        terrain: TerrainDefaults {
+            terrain_noise_scale: 0.02,
+            terrain_threshold: 0.86,
+            spike_density: 0.05,
+        },
+        evolution: EvolutionDefaults {
+            global_mutation_rate_modifier: 1.0,
+        },
+        flags: FlagsDefaults {
+            meta_mutation_enabled: true,
+            runtime_plasticity_enabled: true,
+            force_random_actions: false,
+            consume_on_kill: false,
+        },
+    }
 }
 
 pub fn seed_genome_config_defaults() -> SeedGenomeConfigDefaults {
     SeedGenomeConfigDefaults {
+        // Finite lifespan cap matching the mutation clamp in world-sim
+        // (`MAX_MUTATED_MAX_ORGANISM_AGE` = 100_000); seeds are no longer
+        // immortal.
+        max_organism_age: 100_000,
         juvenile_eta_scale: 2.0,
-        fast_weight_retention: 1.0,
-        action_temperature_scale: 1.0,
         max_weight_delta_per_tick: 0.05,
     }
 }
@@ -33,6 +119,171 @@ pub fn seed_genome_config_defaults() -> SeedGenomeConfigDefaults {
 pub fn terrain_generation_policy() -> TerrainGenerationPolicy {
     TerrainGenerationPolicy {
         terrain_seed_mix: 0xA5A5_A5A5_u64,
+        spike_seed_mix: 0xCBBB_9D5D_C105_9ED8,
+    }
+}
+
+pub fn food_ecology_policy() -> FoodEcologyPolicy {
+    FoodEcologyPolicy {
+        fertility_seed_mix: 0x6A09_E667_F3BC_C909,
+        fertility_jitter_seed_mix: 0x510E_527F_9B05_688C,
+        fertility_noise_scale: 0.012,
+        fertility_threshold: 0.6,
+        fertility_jitter_strength: 1.0,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SeedGenomeConfig {
+    pub num_neurons: u32,
+    pub num_synapses: u32,
+    pub vision_distance: u32,
+    pub recurrent_inputs: bool,
+    pub age_of_maturity: u32,
+    pub body_mass: u32,
+    #[serde(default = "default_max_organism_age")]
+    pub max_organism_age: u32,
+    pub hebb_eta_gain: f32,
+    #[serde(default = "default_juvenile_eta_scale")]
+    pub juvenile_eta_scale: f32,
+    pub eligibility_retention: f32,
+    #[serde(default = "default_max_weight_delta_per_tick")]
+    pub max_weight_delta_per_tick: f32,
+    pub synapse_prune_threshold: f32,
+    pub mutation_rate_age_of_maturity: f32,
+    pub mutation_rate_body_mass: f32,
+    pub mutation_rate_max_organism_age: f32,
+    pub mutation_rate_vision_distance: f32,
+    pub mutation_rate_recurrent_inputs: f32,
+    #[serde(default)]
+    pub mutation_rate_hebb_eta_gain: f32,
+    #[serde(default)]
+    pub mutation_rate_juvenile_eta_scale: f32,
+    pub mutation_rate_inter_bias: f32,
+    pub mutation_rate_inter_update_rate: f32,
+    pub mutation_rate_eligibility_retention: f32,
+    pub mutation_rate_synapse_prune_threshold: f32,
+    #[serde(default)]
+    pub mutation_rate_synapse_weight_perturbation: f32,
+    #[serde(default)]
+    pub mutation_rate_add_synapse: f32,
+    #[serde(default)]
+    pub mutation_rate_remove_synapse: f32,
+    #[serde(default)]
+    pub mutation_rate_remove_neuron: f32,
+    #[serde(default)]
+    pub mutation_rate_add_neuron_split_edge: f32,
+    #[serde(default)]
+    pub mutation_rate_max_weight_delta_per_tick: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorldConfig {
+    pub world_width: u32,
+    pub vision_fov_deg: f32,
+    pub interaction_fov_deg: f32,
+    pub num_organisms: u32,
+    pub food_energy: f32,
+    #[serde(default = "default_passive_metabolism_cost_per_unit")]
+    pub passive_metabolism_cost_per_unit: f32,
+    #[serde(default = "default_body_mass_metabolic_cost_coeff")]
+    pub body_mass_metabolic_cost_coeff: f32,
+    pub move_action_energy_cost: f32,
+    #[serde(default = "default_action_temperature")]
+    pub action_temperature: f32,
+    #[serde(default = "default_intent_parallel_threads")]
+    pub intent_parallel_threads: u32,
+    #[serde(default = "default_food_regrowth_interval")]
+    pub food_regrowth_interval: u32,
+    #[serde(default = "default_food_regrowth_jitter")]
+    pub food_regrowth_jitter: u32,
+    #[serde(default = "default_food_fertility_threshold")]
+    pub food_fertility_threshold: f32,
+    #[serde(default = "default_food_fertility_jitter_strength")]
+    pub food_fertility_jitter_strength: f32,
+    #[serde(default = "default_terrain_noise_scale")]
+    pub terrain_noise_scale: f32,
+    #[serde(default = "default_terrain_threshold")]
+    pub terrain_threshold: f32,
+    #[serde(default = "default_spike_density")]
+    pub spike_density: f32,
+    #[serde(default = "default_global_mutation_rate_modifier")]
+    pub global_mutation_rate_modifier: f32,
+    #[serde(default = "default_meta_mutation_enabled")]
+    pub meta_mutation_enabled: bool,
+    #[serde(default = "default_runtime_plasticity_enabled")]
+    pub runtime_plasticity_enabled: bool,
+    #[serde(default = "default_force_random_actions")]
+    pub force_random_actions: bool,
+    pub consume_on_kill: bool,
+    pub seed_genome_config: SeedGenomeConfig,
+}
+
+impl WorldConfig {
+    /// Canonical performance fixture used by benchmarks, examples, and profiling.
+    /// Callers may override `intent_parallel_threads` after construction.
+    pub fn perf_fixture() -> Self {
+        default_world_config()
+    }
+
+    /// Canonical test fixture used by unit tests — small world, all mutation rates zeroed.
+    pub fn test_fixture() -> Self {
+        Self {
+            world_width: 10,
+            vision_fov_deg: 170.0,
+            interaction_fov_deg: 90.0,
+            num_organisms: 10,
+            food_energy: 10.0,
+            passive_metabolism_cost_per_unit: 0.005,
+            body_mass_metabolic_cost_coeff: 1.0,
+            move_action_energy_cost: 1.0,
+            action_temperature: 0.5,
+            intent_parallel_threads: 8,
+            food_regrowth_interval: 10,
+            food_regrowth_jitter: 2,
+            food_fertility_threshold: 0.6,
+            food_fertility_jitter_strength: 1.0,
+            terrain_noise_scale: 0.02,
+            terrain_threshold: 1.0,
+            spike_density: 0.0,
+            global_mutation_rate_modifier: 1.0,
+            meta_mutation_enabled: true,
+            runtime_plasticity_enabled: true,
+            force_random_actions: false,
+            consume_on_kill: false,
+            seed_genome_config: SeedGenomeConfig {
+                num_neurons: 1,
+                num_synapses: 0,
+                vision_distance: 2,
+                recurrent_inputs: false,
+                age_of_maturity: 0,
+                body_mass: 300,
+                max_organism_age: 500,
+                hebb_eta_gain: 0.0,
+                juvenile_eta_scale: 0.5,
+                eligibility_retention: 0.9,
+                max_weight_delta_per_tick: 0.05,
+                synapse_prune_threshold: 0.01,
+                mutation_rate_age_of_maturity: 0.0,
+                mutation_rate_body_mass: 0.0,
+                mutation_rate_max_organism_age: 0.0,
+                mutation_rate_vision_distance: 0.0,
+                mutation_rate_recurrent_inputs: 0.0,
+                mutation_rate_hebb_eta_gain: 0.0,
+                mutation_rate_juvenile_eta_scale: 0.0,
+                mutation_rate_inter_bias: 0.0,
+                mutation_rate_inter_update_rate: 0.0,
+                mutation_rate_eligibility_retention: 0.0,
+                mutation_rate_synapse_prune_threshold: 0.0,
+                mutation_rate_synapse_weight_perturbation: 0.0,
+                mutation_rate_add_synapse: 0.0,
+                mutation_rate_remove_synapse: 0.0,
+                mutation_rate_remove_neuron: 0.0,
+                mutation_rate_add_neuron_split_edge: 0.0,
+                mutation_rate_max_weight_delta_per_tick: 0.0,
+            },
+        }
     }
 }
 
@@ -42,7 +293,9 @@ struct WorldConfigToml {
     world: WorldGeometryToml,
     population: WorldPopulationToml,
     lifecycle: WorldLifecycleToml,
+    food: WorldFoodToml,
     terrain: WorldTerrainToml,
+    evolution: WorldEvolutionToml,
     flags: WorldFlagsToml,
 }
 
@@ -50,6 +303,8 @@ struct WorldConfigToml {
 #[serde(deny_unknown_fields)]
 struct WorldGeometryToml {
     world_width: u32,
+    vision_fov_deg: f32,
+    interaction_fov_deg: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -61,47 +316,95 @@ struct WorldPopulationToml {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldLifecycleToml {
-    starting_energy: u32,
-    attack_energy_transfer: u32,
-    attack_attempt_cost: u32,
+    #[serde(default = "default_passive_metabolism_cost_per_unit")]
+    passive_metabolism_cost_per_unit: f32,
+    #[serde(default = "default_body_mass_metabolic_cost_coeff")]
+    body_mass_metabolic_cost_coeff: f32,
+    move_action_energy_cost: f32,
+    #[serde(default = "default_action_temperature")]
     action_temperature: f32,
+    #[serde(default = "default_intent_parallel_threads")]
     intent_parallel_threads: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WorldFoodToml {
+    food_energy: f32,
+    #[serde(default = "default_food_regrowth_interval")]
+    food_regrowth_interval: u32,
+    #[serde(default = "default_food_regrowth_jitter")]
+    food_regrowth_jitter: u32,
+    #[serde(default = "default_food_fertility_threshold")]
+    food_fertility_threshold: f32,
+    #[serde(default = "default_food_fertility_jitter_strength")]
+    food_fertility_jitter_strength: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WorldTerrainToml {
+    #[serde(default = "default_terrain_noise_scale")]
     terrain_noise_scale: f32,
+    #[serde(default = "default_terrain_threshold")]
     terrain_threshold: f32,
+    #[serde(default = "default_spike_density")]
+    spike_density: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorldEvolutionToml {
+    #[serde(default = "default_global_mutation_rate_modifier")]
+    global_mutation_rate_modifier: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldFlagsToml {
+    #[serde(default = "default_meta_mutation_enabled")]
+    meta_mutation_enabled: bool,
+    #[serde(default = "default_runtime_plasticity_enabled")]
     runtime_plasticity_enabled: bool,
-    leaky_neurons_enabled: bool,
-    predation_enabled: bool,
+    #[serde(default = "default_force_random_actions")]
     force_random_actions: bool,
+    #[serde(default)]
+    consume_on_kill: bool,
 }
 
 impl WorldConfigToml {
     fn into_runtime(self, seed_genome_config: SeedGenomeConfig) -> WorldConfig {
         WorldConfig {
             world_width: self.world.world_width,
+            vision_fov_deg: self.world.vision_fov_deg,
+            interaction_fov_deg: self.world.interaction_fov_deg,
             num_organisms: self.population.num_organisms,
-            starting_energy: self.lifecycle.starting_energy,
-            attack_energy_transfer: self.lifecycle.attack_energy_transfer,
-            attack_attempt_cost: self.lifecycle.attack_attempt_cost,
+            food_energy: self.food.food_energy,
+            passive_metabolism_cost_per_unit: self.lifecycle.passive_metabolism_cost_per_unit,
+            body_mass_metabolic_cost_coeff: self.lifecycle.body_mass_metabolic_cost_coeff,
+            move_action_energy_cost: self.lifecycle.move_action_energy_cost,
             action_temperature: self.lifecycle.action_temperature,
             intent_parallel_threads: self.lifecycle.intent_parallel_threads,
+            food_regrowth_interval: self.food.food_regrowth_interval,
+            food_regrowth_jitter: self.food.food_regrowth_jitter,
+            food_fertility_threshold: self.food.food_fertility_threshold,
+            food_fertility_jitter_strength: self.food.food_fertility_jitter_strength,
             terrain_noise_scale: self.terrain.terrain_noise_scale,
             terrain_threshold: self.terrain.terrain_threshold,
+            spike_density: self.terrain.spike_density,
+            global_mutation_rate_modifier: self.evolution.global_mutation_rate_modifier,
+            meta_mutation_enabled: self.flags.meta_mutation_enabled,
             runtime_plasticity_enabled: self.flags.runtime_plasticity_enabled,
-            leaky_neurons_enabled: self.flags.leaky_neurons_enabled,
-            predation_enabled: self.flags.predation_enabled,
             force_random_actions: self.flags.force_random_actions,
+            consume_on_kill: self.flags.consume_on_kill,
             seed_genome_config,
         }
+    }
+}
+
+impl Default for WorldConfig {
+    fn default() -> Self {
+        default_world_config()
     }
 }
 
@@ -123,10 +426,7 @@ pub fn default_world_config() -> WorldConfig {
 }
 
 pub fn default_world_config_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("config must live in the workspace root")
-        .join(CANONICAL_WORLD_CONFIG_PATH)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_WORLD_CONFIG_REL_PATH)
 }
 
 pub fn load_default_world_config() -> Result<WorldConfig> {
@@ -148,32 +448,41 @@ pub fn load_world_config_from_path(path: &Path) -> Result<WorldConfig> {
         .with_context(|| format!("failed to parse world config from {}", path.display()))
 }
 
-pub fn load_seed_genome_config_from_path(path: &Path) -> Result<SeedGenomeConfig> {
-    let raw = std::fs::read_to_string(path)
-        .with_context(|| format!("failed to read seed genome config from {}", path.display()))?;
-    toml::from_str(&raw)
-        .context("seed genome config TOML failed schema deserialization")
-        .with_context(|| format!("failed to parse seed genome config from {}", path.display()))
-}
-
 pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
-    if config.world_width == 0 {
-        return Err("world_width must be greater than zero".to_owned());
+    if !(config.vision_fov_deg > 2.0 * FOVEA_HALF_ANGLE_DEG && config.vision_fov_deg <= 180.0) {
+        return Err(
+            "vision_fov_deg must be wider than the central field and at most 180 degrees".into(),
+        );
+    }
+    if !(config.interaction_fov_deg > 0.0 && config.interaction_fov_deg <= config.vision_fov_deg) {
+        return Err("interaction_fov_deg must be positive and within the visual field".into());
+    }
+    if config.world_width < 2 {
+        return Err("world_width must be at least two body strides".to_owned());
+    }
+    // World counts and sampling budgets use u32. Check the volume before
+    // converting the width to floating-point coordinates.
+    if config.world_width.checked_pow(3).is_none() {
+        return Err("world_width cubed must fit into u32".into());
     }
     if config.num_organisms == 0 {
         return Err("num_organisms must be greater than zero".to_owned());
     }
-    if config.starting_energy == 0 {
-        return Err("starting_energy must be greater than zero".to_owned());
+    if !config.food_energy.is_finite() || config.food_energy <= 0.0 {
+        return Err("food_energy must be greater than zero".to_owned());
     }
-    if config.attack_energy_transfer == 0 {
-        return Err("attack_energy_transfer must be greater than zero".to_owned());
+    if !config.passive_metabolism_cost_per_unit.is_finite()
+        || config.passive_metabolism_cost_per_unit < 0.0
+    {
+        return Err("passive_metabolism_cost_per_unit must be finite and >= 0".to_owned());
     }
-    if config.attack_attempt_cost == 0 {
-        return Err("attack_attempt_cost must be greater than zero".to_owned());
+    if !config.body_mass_metabolic_cost_coeff.is_finite()
+        || config.body_mass_metabolic_cost_coeff < 0.0
+    {
+        return Err("body_mass_metabolic_cost_coeff must be finite and >= 0".to_owned());
     }
-    if config.attack_energy_transfer <= config.attack_attempt_cost {
-        return Err("attack_energy_transfer must be greater than attack_attempt_cost".to_owned());
+    if !config.move_action_energy_cost.is_finite() || config.move_action_energy_cost < 0.0 {
+        return Err("move_action_energy_cost must be >= 0".to_owned());
     }
     if !config.action_temperature.is_finite() || config.action_temperature <= 0.0 {
         return Err("action_temperature must be finite and greater than zero".to_owned());
@@ -181,48 +490,136 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
     if config.intent_parallel_threads == 0 {
         return Err("intent_parallel_threads must be greater than zero".to_owned());
     }
-    if config.terrain_noise_scale <= 0.0 {
+    if config.food_regrowth_interval == 0 {
+        return Err("food_regrowth_interval must be greater than zero".to_owned());
+    }
+    if !(0.0..=1.0).contains(&config.food_fertility_threshold) {
+        return Err("food_fertility_threshold must be in [0.0, 1.0]".to_owned());
+    }
+    if !config.food_fertility_jitter_strength.is_finite()
+        || config.food_fertility_jitter_strength < 1.0
+    {
+        return Err("food_fertility_jitter_strength must be finite and >= 1".to_owned());
+    }
+    if !config.terrain_noise_scale.is_finite() || config.terrain_noise_scale <= 0.0 {
         return Err("terrain_noise_scale must be greater than zero".to_owned());
     }
     if !(0.0..=1.0).contains(&config.terrain_threshold) {
         return Err("terrain_threshold must be in [0.0, 1.0]".to_owned());
     }
-    if !config.seed_genome_config.juvenile_eta_scale.is_finite()
-        || config.seed_genome_config.juvenile_eta_scale < 0.0
-    {
-        return Err("seed_genome_config.juvenile_eta_scale must be finite and >= 0".to_owned());
+    if !(0.0..=1.0).contains(&config.spike_density) {
+        return Err("spike_density must be in [0.0, 1.0]".to_owned());
     }
-    if !config.seed_genome_config.initial_learning_rate.is_finite()
-        || config.seed_genome_config.initial_learning_rate < 0.0
+    if !config.global_mutation_rate_modifier.is_finite()
+        || config.global_mutation_rate_modifier < 0.0
     {
-        return Err("seed_genome_config.initial_learning_rate must be finite and >= 0".to_owned());
+        return Err("global_mutation_rate_modifier must be finite and >= 0".to_owned());
     }
-    if !config.seed_genome_config.fast_weight_retention.is_finite()
-        || !(0.0..=1.0).contains(&config.seed_genome_config.fast_weight_retention)
-    {
-        return Err(
-            "seed_genome_config.fast_weight_retention must be finite and in [0, 1]".to_owned(),
-        );
+    let seed = &config.seed_genome_config;
+    for (name, value) in [
+        ("hebb_eta_gain", seed.hebb_eta_gain),
+        ("juvenile_eta_scale", seed.juvenile_eta_scale),
+        ("max_weight_delta_per_tick", seed.max_weight_delta_per_tick),
+        ("synapse_prune_threshold", seed.synapse_prune_threshold),
+    ] {
+        if !value.is_finite() || value < 0.0 {
+            return Err(format!("seed_genome_config.{name} must be finite and >= 0"));
+        }
     }
-    if !config
-        .seed_genome_config
-        .action_temperature_scale
-        .is_finite()
-        || config.seed_genome_config.action_temperature_scale <= 0.0
-    {
-        return Err(
-            "seed_genome_config.action_temperature_scale must be finite and positive".to_owned(),
-        );
+    if !(seed.hebb_eta_gain * seed.juvenile_eta_scale).is_finite() {
+        return Err("juvenile learning rate must be finite".into());
     }
-    if !config
-        .seed_genome_config
-        .max_weight_delta_per_tick
-        .is_finite()
-        || config.seed_genome_config.max_weight_delta_per_tick < 0.0
-    {
-        return Err(
-            "seed_genome_config.max_weight_delta_per_tick must be finite and >= 0".to_owned(),
-        );
+    if !(0.0..=1.0).contains(&seed.eligibility_retention) {
+        return Err("seed_genome_config.eligibility_retention must be in [0, 1]".into());
+    }
+    if seed.max_organism_age == 0 {
+        return Err("seed_genome_config.max_organism_age must be positive".into());
+    }
+    if !(MIN_BODY_MASS..=MAX_BODY_MASS).contains(&seed.body_mass) {
+        return Err(format!(
+            "seed_genome_config.body_mass must be in [{MIN_BODY_MASS}, {MAX_BODY_MASS}]"
+        ));
+    }
+    if !(1..=10).contains(&seed.vision_distance) {
+        return Err("seed_genome_config.vision_distance must be in [1, 10]".to_owned());
     }
     Ok(())
+}
+
+fn default_juvenile_eta_scale() -> f32 {
+    seed_genome_config_defaults().juvenile_eta_scale
+}
+
+fn default_max_weight_delta_per_tick() -> f32 {
+    seed_genome_config_defaults().max_weight_delta_per_tick
+}
+
+fn default_max_organism_age() -> u32 {
+    seed_genome_config_defaults().max_organism_age
+}
+
+fn default_food_regrowth_interval() -> u32 {
+    world_config_defaults().food_regrowth.interval
+}
+
+fn default_food_regrowth_jitter() -> u32 {
+    world_config_defaults().food_regrowth.jitter
+}
+
+fn default_food_fertility_threshold() -> f32 {
+    food_ecology_policy().fertility_threshold as f32
+}
+
+fn default_food_fertility_jitter_strength() -> f32 {
+    food_ecology_policy().fertility_jitter_strength as f32
+}
+
+fn default_passive_metabolism_cost_per_unit() -> f32 {
+    world_config_defaults()
+        .lifecycle
+        .passive_metabolism_cost_per_unit
+}
+
+fn default_body_mass_metabolic_cost_coeff() -> f32 {
+    world_config_defaults()
+        .lifecycle
+        .body_mass_metabolic_cost_coeff
+}
+
+fn default_terrain_noise_scale() -> f32 {
+    world_config_defaults().terrain.terrain_noise_scale
+}
+
+fn default_terrain_threshold() -> f32 {
+    world_config_defaults().terrain.terrain_threshold
+}
+
+fn default_spike_density() -> f32 {
+    world_config_defaults().terrain.spike_density
+}
+
+fn default_action_temperature() -> f32 {
+    world_config_defaults().lifecycle.action_temperature
+}
+
+fn default_intent_parallel_threads() -> u32 {
+    world_config_defaults().lifecycle.intent_parallel_threads
+}
+
+fn default_global_mutation_rate_modifier() -> f32 {
+    world_config_defaults()
+        .evolution
+        .global_mutation_rate_modifier
+}
+
+fn default_meta_mutation_enabled() -> bool {
+    world_config_defaults().flags.meta_mutation_enabled
+}
+
+fn default_runtime_plasticity_enabled() -> bool {
+    world_config_defaults().flags.runtime_plasticity_enabled
+}
+
+fn default_force_random_actions() -> bool {
+    world_config_defaults().flags.force_random_actions
 }

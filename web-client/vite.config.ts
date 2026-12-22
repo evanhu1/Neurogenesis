@@ -13,6 +13,18 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('/node_modules/') || !id.endsWith('.js')) return;
+          if (id.endsWith('/three/build/three.core.js')) return 'three-core';
+          if (id.includes('/three/')) return 'three-renderer';
+          return 'vendor';
+        },
+      },
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -1,29 +1,23 @@
-//! cli — task-ecology research CLI for the NeuroGenesis engine.
-//!
-//! Task ecology is the evolution mode. The lower-level stateless,
-//! world-as-file simulator remains available under the explicit `world`
-//! namespace. Output is JSON by default; `--text` overrides per call.
-//!
-//! See docs/cli.md (usage) and docs/cli-stateless-spec.md + SPEC.md.
+//! Stateless world-as-file interface for the artificial-life simulation.
+//! See docs/cli.md for the file and metric sidecar lifecycle.
 
 mod dashboards;
-mod ecology;
 mod sweep;
 mod tui;
 
 use anyhow::{anyhow, bail, Result};
 use serde_json::json;
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use views::output::Format;
 use views::{
-    advance, build_world, load_sidecar, load_world, resolve_metrics_path, save_sidecar, save_world,
-    sibling_metrics_path, start_recording, take_format, NewWorldParams, ReadCtx, Recorder,
+    advance, build_world, destination_metrics, load_checkpoint, resolve_metrics_path,
+    save_checkpoint, start_recording, take_format, NewWorldParams, ReadCtx, Recorder,
 };
 use world_sim::Simulation;
 
 pub(crate) const DEFAULT_CONFIG: &str = config::CANONICAL_WORLD_CONFIG_PATH;
-/// Default reporting-interval width (matches the eval; override at `new`).
+/// Matches the server's default. Override with `new --report-every`.
 pub(crate) const REPORT_EVERY: u64 = 10_000;
 /// Default directory for generated research runs. Override with `--out-dir`.
 const DEFAULT_OUT_DIR: &str = "artifacts/research/runs";
@@ -54,9 +48,11 @@ fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
         "turn"
+            | "scorecard"
             | "pillars"
             | "state"
             | "eco"
+            | "food"
             | "lineage"
             | "genome"
             | "timeseries"
@@ -69,39 +65,16 @@ fn is_read_only(cmd: &str) -> bool {
     )
 }
 
-fn print_help(out: &mut impl Write) -> Result<()> {
-    writeln!(
-        out,
-        "cli — deterministic task-ecology research CLI. JSON output by default.\n\
-         \n\
-         TASK ECOLOGY\n\
-         \x20 cli ecology next-token ...    English text acquisition environment\n\
-         \x20 cli ecology symbolic ...      English symbolic-compute environment\n\
-         \x20 cli ecology analyze RESULT... compare persisted runs\n\
-         \n\
-         RUN OPTIONS\n\
-         \x20 --seed N --population N --generations N [--workers N]\n\
-         \x20 add `plan` after a task name to inspect work without running\n\
-         \n\
-         WORLD SIMULATOR\n\
-         \x20 cli world <command> ...       explicit stateless world-as-file tools\n\
-         \x20 cli world help                list simulator commands\n\
-         \n\
-         Full reference: docs/cli.md."
-    )
-    .map_err(Into::into)
-}
-
 fn print_world_help(out: &mut impl Write) -> Result<()> {
     writeln!(
         out,
-        "cli world — stateless world-as-file simulator.\n\
+        "cli — continuous 3D ecology simulator. JSON by default.\n\
          \n\
          WORLD I/O\n\
          \x20 --in <world.bin>     input world (required except by `new`)\n\
          \x20 --out <world.bin>    output world (mutating commands default to --in)\n\
          \x20 --metrics <path>     metric sidecar (defaults beside the world)\n\
-         \x20 --no-metrics         disable metric-sidecar loading and persistence\n\
+         \x20 --no-metrics         skip metrics and invalidate stale output history\n\
          \n\
          MUTATING\n\
          \x20 new [--config P] [--seed N] [--seed-genome-snapshot P] [--set k=v]... [--scale W,POP] [--threads K] [--report-every R] --out WORLD\n\
@@ -109,10 +82,10 @@ fn print_world_help(out: &mut impl Write) -> Result<()> {
          \x20 run-to T --in WORLD [--out WORLD]\n\
          \x20 watch T [--every E] --in WORLD [--out WORLD]\n\
          \x20 bench [N] --in WORLD\n\
-         \x20 sweep --grid k=v,v... --seeds N,N --to T [--out-dir D]\n\
+         \x20 sweep (alias ecology) --grid k=v,v... --seeds N,N --to T [--out-dir D]\n\
          \n\
          READ-ONLY\n\
-         \x20 turn | state | pillars | eco | lineage | genome --in WORLD\n\
+         \x20 turn | state | scorecard | eco | food | lineage | genome --in WORLD\n\
          \x20 timeseries | inspect | top | hist | find | brain | decide --in WORLD\n\
          \x20 query --in WORLD\n\
          \n\
@@ -137,65 +110,15 @@ fn main() {
 /// command, then persists the world + sidecar for mutating commands.
 fn run() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    let first = argv.first().map(String::as_str).unwrap_or("");
-    if first.is_empty() || first == "help" || first == "--help" || first == "-h" {
-        let mut out = io::stdout().lock();
-        print_help(&mut out)?;
-        return Ok(());
-    }
-
-    if first == "world" {
-        return run_world_mode(&argv[1..]);
-    }
-    if matches!(
-        first,
-        "new"
-            | "step"
-            | "run-to"
-            | "watch"
-            | "bench"
-            | "sweep"
-            | "turn"
-            | "state"
-            | "pillars"
-            | "eco"
-            | "lineage"
-            | "genome"
-            | "timeseries"
-            | "inspect"
-            | "top"
-            | "hist"
-            | "find"
-            | "brain"
-            | "decide"
-            | "query"
-            | "tui"
-    ) {
-        bail!("`{first}` is a world-simulator command; use `cli world {first} ...`");
-    }
-    if first == "ecology" {
-        return run_ecology_mode(&argv[1..]);
-    }
-    bail!("unknown command `{first}`; expected `ecology` or `world`")
-}
-
-fn run_ecology_mode(argv: &[String]) -> Result<()> {
-    let mut out_dir = DEFAULT_OUT_DIR.to_string();
-    let mut rest = Vec::with_capacity(argv.len());
-    let mut index = 0;
-    while index < argv.len() {
-        if argv[index] == "--out-dir" {
-            out_dir = argv
-                .get(index + 1)
-                .ok_or_else(|| anyhow!("--out-dir needs a path"))?
-                .clone();
-            index += 2;
-        } else {
-            rest.push(argv[index].as_str());
-            index += 1;
+    match argv.first().map(String::as_str) {
+        Some("world") => run_world_mode(&argv[1..]),
+        Some("ecology") => {
+            let mut sweep = argv;
+            sweep[0] = "sweep".into();
+            run_world_mode(&sweep)
         }
+        _ => run_world_mode(&argv),
     }
-    ecology::run_cli(&rest, &out_dir, &mut io::stdout().lock())
 }
 
 fn run_world_mode(argv: &[String]) -> Result<()> {
@@ -248,6 +171,10 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
     }
     let cmd_args: Vec<&str> = rest.iter().map(String::as_str).collect();
 
+    if no_metrics && metrics_flag.is_some() {
+        bail!("--no-metrics and --metrics cannot be combined");
+    }
+
     // Run modes that own their world(s) and emit a result file, not --in/--out.
     if cmd == "sweep" {
         let mut out = io::stdout().lock();
@@ -257,7 +184,7 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
     // TUI, as opposed to the agent-facing one-shot commands below. `--in` is a
     // global flag (already pulled above), so hand it through explicitly.
     if cmd == "tui" {
-        return tui::run_tui_cli(&cmd_args, in_path.as_deref());
+        return tui::run_tui_cli(&cmd_args, in_path.as_deref(), metrics_flag, no_metrics);
     }
 
     let mut app = App {
@@ -270,98 +197,44 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
     let mut out = io::stdout().lock();
     let mutating = is_mutating(cmd);
 
-    if cmd == "new" {
-        // Constructor: build the world from config + overrides; mint a sidecar
-        // unless suppressed. Persisted below.
+    let destination = if cmd == "new" {
+        let dest = out_path.ok_or_else(|| anyhow!("`new` needs --out <world.bin>"))?;
         build_world_cli(&mut app, &cmd_args, &mut out)?;
         if !no_metrics {
             app.start_recording()?;
         }
+        let metrics = resolve_metrics_path(&dest, metrics_flag.as_deref(), no_metrics);
+        Some((dest, metrics))
     } else {
-        let world_path = in_path
-            .clone()
-            .ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
-        let sim = load_world(&world_path)?;
+        let source = in_path.ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
+        let metrics = resolve_metrics_path(&source, metrics_flag.as_deref(), no_metrics);
+        let (sim, recorder) = load_checkpoint(&source, metrics.as_deref())?;
         app.scaled = sim.experiment_scaled();
         app.sim = Some(sim);
-
-        // The metric sidecar follows the world: explicit --metrics, else the
-        // `<world>.metrics` sibling if present. Mutating commands without an
-        // existing sidecar mint a fresh one (back-registering live organisms)
-        // so recording is on by default; --no-metrics opts out.
-        let metrics_path = resolve_metrics_path(&world_path, metrics_flag.as_deref(), no_metrics);
-        if let Some(mp) = metrics_path.as_ref() {
-            if Path::new(mp).exists() {
-                let (report_every, recorder) = load_sidecar(mp)?;
-                app.report_every = report_every;
-                let world_turn = app.sim.as_ref().map(|s| s.turn()).unwrap_or(0);
-                let sidecar_last = recorder.recorded_through_turn;
-                if sidecar_last > world_turn {
-                    bail!(
-                        "metric sidecar is ahead of its world: covers ticks <= {sidecar_last} but world is at turn {world_turn}"
-                    );
-                }
-                if sidecar_last < world_turn {
-                    if mutating {
-                        eprintln!(
-                            "{}",
-                            json!({ "warning": format!(
-                                "metric sidecar is stale: covers ticks <= {sidecar_last} but world is at turn {world_turn}; \
-                                 restarting recording at the current turn before mutation"
-                            ) })
-                        );
-                        app.start_recording()?;
-                    } else {
-                        eprintln!(
-                            "{}",
-                            json!({ "warning": format!(
-                                "metric sidecar is stale: covers ticks <= {sidecar_last} but world is at turn {world_turn}; \
-                                 history-based reads use the recorded span only"
-                            ) })
-                        );
-                        app.recorder = Some(recorder);
-                    }
-                } else {
-                    app.recorder = Some(recorder);
-                }
-            } else if mutating {
-                app.start_recording()?;
-            }
+        if let Some(rec) = recorder {
+            app.report_every = rec.intervals.report_every();
+            app.recorder = Some(rec);
+        } else if mutating && !no_metrics {
+            app.start_recording()?;
         }
-
+        let destination = if mutating {
+            let dest = out_path.unwrap_or_else(|| source.clone());
+            let metrics = destination_metrics(&source, metrics.as_deref(), &dest)?;
+            Some((dest, metrics))
+        } else {
+            None
+        };
         app.run_oneshot(cmd, &cmd_args, &mut out)?;
-        out.flush()?;
+        destination
+    };
 
-        if mutating {
-            let dest = out_path.clone().unwrap_or_else(|| world_path.clone());
-            save_world(app.sim.as_ref().expect("world loaded"), &dest)?;
-            if let Some(rec) = app.recorder.as_ref() {
-                // The sidecar follows the WRITTEN world. On a fork (--out != --in)
-                // it lands beside the fork, so the source world's sidecar is never
-                // overwritten with a higher turn count (which would desync it).
-                let sidecar_dest = if dest != world_path {
-                    sibling_metrics_path(&dest)
-                } else {
-                    metrics_path
-                        .clone()
-                        .expect("recorder present implies a metrics path")
-                };
-                save_sidecar(app.report_every, rec, &sidecar_dest)?;
-            }
-        }
-        return Ok(());
-    }
-
-    // `new` persistence (world + minted sidecar).
     out.flush()?;
-    let dest = out_path
-        .clone()
-        .ok_or_else(|| anyhow!("`new` needs --out <world.bin>"))?;
-    save_world(app.sim.as_ref().expect("world built"), &dest)?;
-    if let Some(rec) = app.recorder.as_ref() {
-        let mp = resolve_metrics_path(&dest, metrics_flag.as_deref(), no_metrics)
-            .expect("recorder present implies metrics enabled");
-        save_sidecar(app.report_every, rec, &mp)?;
+    if let Some((dest, metrics)) = destination {
+        save_checkpoint(
+            app.sim.as_ref().expect("world loaded"),
+            &dest,
+            app.recorder.as_ref().zip(metrics.as_deref()),
+        )?;
     }
     Ok(())
 }
@@ -452,9 +325,10 @@ impl App {
         let ctx = self.read_ctx()?;
         match cmd {
             "turn" => views::turn(&ctx, args, out),
-            "pillars" => views::pillars(&ctx, args, out),
+            "scorecard" | "pillars" => views::scorecard(&ctx, args, out),
             "state" => views::state(&ctx, args, out),
             "eco" => views::eco(&ctx, args, out),
+            "food" => views::food(&ctx, args, out),
             "lineage" => views::lineage(&ctx, args, out),
             "genome" => views::genome(&ctx, args, out),
             "timeseries" => views::timeseries(&ctx, args, out),
@@ -660,8 +534,8 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
                     .ok_or_else(|| anyhow!("--scale wants WIDTH,POP (e.g. 60,300)"))?;
                 let w: u32 = w.trim().parse().map_err(|_| anyhow!("bad --scale width"))?;
                 let p: u32 = p.trim().parse().map_err(|_| anyhow!("bad --scale pop"))?;
-                if w == 0 || p == 0 {
-                    bail!("--scale width and pop must be >= 1");
+                if w < 2 || p == 0 {
+                    bail!("--scale requires width >= 2 and pop >= 1");
                 }
                 scale = Some((w, p));
                 i += 2;
@@ -672,7 +546,7 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
                     .ok_or_else(|| anyhow!("--set needs key=value"))?;
                 let (k, v) = kv
                     .split_once('=')
-                    .ok_or_else(|| anyhow!("--set wants key=value (e.g. initial_energy=250)"))?;
+                    .ok_or_else(|| anyhow!("--set wants key=value (e.g. food_energy=24)"))?;
                 sets.push((k.trim().to_string(), v.trim().to_string()));
                 i += 2;
             }
@@ -689,7 +563,7 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
     } else {
         Vec::new()
     };
-    let built = build_world(&NewWorldParams {
+    let built = build_world(NewWorldParams {
         config_path: config_path.clone(),
         seed,
         report_every,
@@ -710,6 +584,8 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
                 "report_every": report_every,
                 "threads": sim.config().intent_parallel_threads,
                 "world_width": sim.config().world_width,
+                "dimensions": 3,
+                "food_energy": sim.config().food_energy,
                 "num_organisms": sim.config().num_organisms,
                 "overrides": sets.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
                 "turn": 0,

@@ -1,31 +1,17 @@
-//! Shared metric computation for the NeuroGenesis engine.
-//!
-//! This crate owns the single source of truth for every derived evolution
-//! signal: the per-organism lifetime [`Ledger`], the per-reporting-interval
-//! [`IntervalMetrics`], and the [`PillarScores`] competence axes. The stateless
-//! world CLI and world views consume these shared derivations.
-//!
-//! Layering:
-//! - [`schema`] — the raw fact vocabulary (row structs, origin enum, the
-//!   histogram-shape constants).
-//! - [`ledger`] — accumulates raw facts per organism, producing
-//!   [`OrganismLifetimeRow`]s at death.
-//! - [`ingest`] — drives the ledger from live simulation tick data; shared by
-//!   the eval orchestration and the CLI recorder.
-//! - [`intervals`] — derives timeseries from compact action-time interval rows.
-//! - [`pillars`] — scores a timeseries window into competence axes.
-//! - [`stats`] — small numeric helpers shared across the above.
+//! Shared ecology statistics for the CLI, server and parameter sweeps.
+//! The ledger tracks living individuals. Reporting windows pool events
+//! observed during the window and cohorts that reached their follow-up date.
 
 pub mod ingest;
 pub mod intervals;
 pub mod ledger;
-pub mod pillars;
 pub mod schema;
+pub mod scorecard;
 pub mod stats;
 
 pub use ingest::{ingest_tick, register_existing, register_founders};
-pub use intervals::{derive_interval_metrics, IntervalMetrics};
+pub use intervals::{Counts, IntervalMetrics, IntervalSeries, Outcomes, SURVIVAL_AGE};
 pub use ledger::{Ledger, OrganismEntry};
-pub use pillars::{compute_pillar_scores, PillarCoverage, PillarScores};
-pub use schema::{BehaviorIntervalRow, OrganismLifetimeRow, TickSummaryRow};
+pub use schema::{OrganismLifetimeRow, OrganismOrigin, DESCENDANT_CODE};
+pub use scorecard::{compute_scorecard, Scorecard};
 pub use stats::{mean_f64, mean_option, mean_round_u32};

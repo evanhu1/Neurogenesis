@@ -3,14 +3,70 @@
 This is the concise decision ledger. Detailed evidence is linked from each
 entry; bulk outputs live under `artifacts/research/runs/` and are not tracked.
 
-## Current direction (2026-09-04)
+## Continuous 3D ecology (2026-12-22)
 
-[Execution synthesis, 2026-09-05](archive/reports/2026-09-05-execution-synthesis.md)
-connects the current results to the next decisions.
+The [engineering audit](archive/reports/continuous-3d-audit.md) describes the
+first continuous 3D build. The [cone comparison](archive/experiments/continuous-3d-simplified.md)
+records 60 runs after simplifying reproduction, making recurrence heritable
+and replacing the old metrics. The [project guide](../README.md) describes
+the active simulator.
+
+## Historical symbolic work (2026-09-09)
+
+[Coverage before connectome scaling](archive/reports/2026-09-09-coverage-before-connectome-scaling.md)
+is the current working paper. Broad demonstrations support causal acquisition
+of one two-letter operation per lifetime in a generic history/readout control.
+Vocabulary, general reversal across lengths, evolved discovery and anatomical
+advantage remain unestablished. Next: matched per-operation positive controls and
+instruction-dependent symbol interactions, using small experiments.
+
+[Interactive learning demo](demos/README.md): an offline replay of one recorded
+lifetime, showing training predictions, the learning curve, and autonomous
+queries under correct, misleading, and absent demonstrations.
 
 The [revised brief](BRIEF.md) supersedes the interpretations below where they
 conflict. First establish causal acquisition with autonomous answers; then
 composition, retained co-evolutionary progress, and justified scaling.
+
+- [Paired coverage confirmation](archive/experiments/2026-09-09-paired-coverage-confirmation.md):
+  identical queries and 512 demo presentations; 4/16/64/256 distinct demos produce
+  0/1/30/210 complete answers out of256. All eight lifetime gates pass.
+- [Causal acquisition under broad coverage](archive/experiments/2026-09-09-coverage-causal-acquisition.md):
+  correct 211/256, absent0, misleading bound8, misleading opposite205;
+  deterministic replay and learner-visible trace pairing pass. One operation per
+  lifetime, frozen engineered history basis; S1 not passed.
+- [Coverage discovery curve](archive/experiments/2026-09-09-demonstration-coverage-curve.md):
+  fixed copy110/128 and reverse88/128 with256 demos, versus zero with4;
+  unpaired queries motivated the confirmation above.
+- [Architecture controls](archive/experiments/2026-09-09-coverage-architecture-controls.md):
+  reversal four banks97/128, three banks0, all three motif constructions0.
+  Initial batch overran160M work cap; separately budgeted missing cell completed.
+- [Length transfer](archive/experiments/2026-09-09-history-length-transfer.md):
+  fresh length-three lifetimes; four-bank copying78/128, reversal0; six-bank
+  reversal4/128. Rescue fails. Last cell exceeded work budget by1.16%.
+- [Confidence diagnostic](archive/experiments/2026-09-09-bounded-readout-confidence.md):
+  low-temperature and matched-update controls fail reversal rescue; stop sweep.
+- [Interleaved vocabulary screen](archive/experiments/2026-09-09-interleaved-vocabulary-screen.md):
+  schema17 protocol verified; direct4/128, nonlinear constructions1/1/0 out of128.
+  Lower per-operation exposure and missing matched positive controls limit diagnosis.
+- [Context-gated readout](archive/experiments/2026-09-09-context-gated-readout.md):
+  persistent11/64, fast5/64, learning-off0; both competence/improvement gates fail.
+- [Temporal readout screen](archive/experiments/2026-09-09-temporal-readout-screen.md):
+  generic history plus diverse demos gives a small lead, motivating the coverage curve.
+- [Cognitive execution screen](archive/experiments/2026-09-09-cognitive-execution-screen.md):
+  passage scores do not certify ordered execution; symbolic motif cells all fail.
+- [Cognitive routing controls](archive/experiments/2026-09-09-cognitive-routing-controls.md):
+  multiple hidden-error channels help passage prediction; original grouping,
+  context time constant and inhibition show no specific advantage.
+
+- [Connectome controller start, 2026-09-09](archive/reports/2026-09-09-connectome-controller-start.md):
+  user authorizes a fly-based architecture study with minimal compute. [Boundary
+  extraction and feasibility](archive/experiments/2026-09-09-mushroom-body-feasibility.md)
+  inventories 4,503 candidate neurons; the first motif's fixed decoder fails.
+  [Adaptive readout probe](archive/experiments/2026-09-09-mushroom-body-readout-probe.md)
+  finds a 17–28-point hidden-learning benefit on a fresh four-passage panel.
+  This is a hand-specified motif and passage-learning control, not imported
+  biological dynamics, autonomous symbolic execution, or a scaling result.
 
 - [Measurement audit](archive/reports/2026-09-04-measurement-audit.md): symbolic
   metric/feedback confounds, cipher information ceiling, and forge evaluator

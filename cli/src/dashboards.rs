@@ -9,7 +9,7 @@ use anyhow::{anyhow, Result};
 use serde_json::json;
 use std::io::Write;
 use views::output::{opt, Format};
-use views::take_format;
+use views::{food_summary, take_format};
 
 impl App {
     pub(crate) fn watch(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
@@ -61,39 +61,45 @@ impl App {
     /// Emit one compact metrics row for `watch` (text or one JSON object/line).
     fn emit_watch_row(&self, fmt: Format, out: &mut impl Write) -> Result<()> {
         let ctx = self.read_ctx()?;
-        let pillars = ctx.live_pillars();
+        let scorecard = ctx.live_scorecard();
         let sim = ctx.sim;
         let turn = sim.turn();
         let pop = sim.organisms().len() as u64;
+        let descendants = sim.organisms().iter().filter(|o| o.generation > 0).count() as u64;
+        let (plants, corpses, food_energy) = food_summary(sim);
 
         if fmt.is_json() {
             let mut v = json!({
                 "turn": turn,
                 "population": pop,
+                "descendants": descendants,
+                "food": { "plants": plants, "corpses": corpses, "total_energy": food_energy },
             });
-            if let Some((p, _, partial)) = pillars {
-                v["metrics"] = json!({
-                    "action_effectiveness": p.mean_action_effectiveness,
-                    "successful_attack_rate": p.mean_successful_attack_rate,
-                    "learning_slope": p.mean_learning_slope,
-                    "partial": partial,
-                });
+            if let Some((p, n, partial)) = scorecard {
+                v["metrics"] = views::scorecard_value(&p, n, partial);
             }
             return writeln!(out, "{v}").map_err(Into::into);
         }
 
-        if let Some((p, _, partial)) = pillars {
+        let food = plants + corpses;
+        if let Some((p, _, partial)) = scorecard {
             writeln!(
                 out,
-                "t={turn:<8} pop={pop:<6} attack={} eff={} slope={}{}",
-                opt(p.mean_successful_attack_rate, 4),
-                opt(p.mean_action_effectiveness, 4),
-                opt(p.mean_learning_slope, 6),
+                "t={turn:<8} pop={pop:<6} desc={descendants:<6} food={food:<6} \
+                 plant={} prey={} carrion={} survival={}{}",
+                opt(p.outcomes.plant_consumption_rate, 4),
+                opt(p.outcomes.prey_consumption_rate, 4),
+                opt(p.outcomes.carrion_consumption_rate, 4),
+                opt(p.outcomes.offspring_survival_rate, 4),
                 if partial { " [PARTIAL]" } else { "" },
             )
             .map_err(Into::into)
         } else {
-            writeln!(out, "t={turn:<8} pop={pop:<6}").map_err(Into::into)
+            writeln!(
+                out,
+                "t={turn:<8} pop={pop:<6} desc={descendants:<6} food={food:<6} energy={food_energy:.0}"
+            )
+            .map_err(Into::into)
         }
     }
 }

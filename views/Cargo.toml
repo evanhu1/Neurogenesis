@@ -9,8 +9,11 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ciborium.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 toml.workspace = true
 config = { path = "../config" }
+brain = { path = "../brain" }
 world-sim = { path = "../world-sim", features = ["instrumentation"] }
 types = { path = "../types", features = ["instrumentation"] }
 metrics = { path = "../metrics" }

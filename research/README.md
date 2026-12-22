@@ -7,14 +7,16 @@ under `artifacts/research/` and are intentionally ignored by Git.
 ## Layout
 
 - [`INDEX.md`](INDEX.md): decision ledger and experiment index.
-- [`BRIEF.md`](BRIEF.md): current research objective and exact success gate.
+- [`BRIEF.md`](BRIEF.md) preserves the earlier symbolic research brief.
 - `proposed/`: preregistered experiments that have not run.
 - `archive/experiments/`: completed and historical experiment records.
 - `archive/reports/`: historical designs and audits.
 - `templates/experiment.md`: experiment record template.
 
-Historical ecology, survival, arena, and crossplay records remain archived as
-decision history. They do not describe the current evaluator.
+The continuous 3D ecology uses world files, ecological scorecards and matched
+seed sweeps. See the [CLI guide](../docs/cli.md) for the current interface.
+The symbolic research brief, scripts and original task contracts are preserved
+as historical records.
 
 ## Artifact layout
 
@@ -27,7 +29,7 @@ artifacts/research/runs/
   diagnostics/<diagnostic-slug>/
 ```
 
-## Current lifecycle
+## Historical symbolic research lifecycle
 
 ```text
 preregister -> plan -> run -> analyze -> conclude/archive
@@ -49,7 +51,7 @@ preregister -> plan -> run -> analyze -> conclude/archive
    move the record to `archive/experiments/`, move artifacts to `completed/`,
    and update `INDEX.md`.
 
-## Active task-library contract
+## Historical task-library contract
 
 - Shared input/output alphabet: `a` through `z`, `space`, and `end`; each task
   enables only its declared subset.

@@ -1,22 +1,43 @@
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
+use std::collections::BTreeMap;
 use thiserror::Error;
 #[cfg(feature = "instrumentation")]
 use types::ActionRecord;
 use types::{
-    MetricsSnapshot, Occupant, OrganismGenome, OrganismId, OrganismState, TerrainCell, TerrainType,
-    WorldConfig, WorldSnapshot,
+    FoodState, MetricsSnapshot, OrganismGenome, OrganismId, OrganismState, TerrainBody, Vec3,
+    VisualProperties, WorldConfig, WorldSnapshot, ORGANISM_RADIUS,
 };
 
-mod grid;
-#[cfg(feature = "profiling")]
-#[path = "../profiling/profiling.rs"]
-pub mod profiling;
+use brain::genome;
+use space::{Body, Space};
+
+const TERRAIN_COLOR_JITTER: f32 = 0.15;
+const PLANT_COLOR_JITTER: f32 = 0.15;
+
+pub(crate) fn jitter_visual_rgb_uniform(
+    base: VisualProperties,
+    rng: &mut ChaCha8Rng,
+    strength: f32,
+) -> VisualProperties {
+    use rand::Rng;
+    VisualProperties {
+        r: base.r + rng.random_range(-strength..=strength),
+        g: base.g + rng.random_range(-strength..=strength),
+        b: base.b + rng.random_range(-strength..=strength),
+        opacity: base.opacity,
+        shape: base.shape,
+    }
+    .clamped()
+}
+
+mod metabolism;
 mod sensing;
+mod space;
+#[cfg(feature = "profiling")]
+pub use types::profiling;
 mod spawn;
 mod turn;
-
-pub use turn::{AttackEvent, AttackOutcome};
 
 #[cfg(test)]
 mod tests;
@@ -31,53 +52,27 @@ pub enum SimError {
     Serialization(String),
 }
 
-fn validate_runtime_config(config: &WorldConfig) -> Result<(), SimError> {
-    config::validate_world_config(config).map_err(SimError::InvalidConfig)?;
-    if config.seed_genome_config.num_neurons > brain::genome::MAX_INTER_NEURONS {
-        return Err(SimError::InvalidConfig(format!(
-            "seed_genome_config.num_neurons must be <= {} to fit the runtime neuron-ID space",
-            brain::genome::MAX_INTER_NEURONS
-        )));
-    }
-    Ok(())
-}
-
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Simulation {
     config: WorldConfig,
-    /// Experiment provenance only. `true` means the CLI's non-canonical
-    /// `--scale WIDTH,POP` shortcut constructed this world. Persisting the bit
-    /// prevents later one-shot reads from accidentally presenting a scaled
-    /// run as canonical.
-    #[serde(default)]
     experiment_scaled: bool,
     turn: u64,
     seed: u64,
     rng: ChaCha8Rng,
     founder_genome_pool: Vec<OrganismGenome>,
-    /// Evaluation-only diagnostic: when set, attacks cannot affect organisms
-    /// sourced from the same founder-genome entry (`species_id % pool_count`).
-    /// This is deliberately not world configuration or organism-observable
-    /// state; it isolates friendly fire as a predation failure mechanism.
-    #[serde(default)]
-    cross_pool_predation_pool_count: Option<usize>,
-    #[serde(default)]
-    #[serde(skip)]
-    pub(crate) attack_events_last_turn: Vec<turn::AttackEvent>,
     next_organism_id: u64,
+    next_food_id: u64,
     organisms: Vec<OrganismState>,
-    occupancy: Vec<Option<Occupant>>,
-    terrain_map: Vec<bool>,
-    /// Wire-format terrain cells, sorted by (q, r). Terrain is immutable after
-    /// world generation, so this is built once per reset and cloned per
-    /// snapshot instead of being rebuilt and re-sorted on every call.
-    terrain_cells: Vec<TerrainCell>,
-    // Instrumentation-only and not behavior-affecting. Persist the most recent
-    // records so one-shot CLI `decide`/`inspect` reads remain useful after a
-    // mutating command saves and exits.
+    foods: Vec<FoodState>,
+    terrain: Vec<TerrainBody>,
+    // A plant site is either growing here or represented by one live plant.
+    // Store just the exact coordinates of dormant sites until they're due.
+    food_regrowth_schedule: BTreeMap<u64, Vec<Vec3>>,
+    #[serde(skip)]
+    space: Space,
     #[cfg(feature = "instrumentation")]
     #[serde(default)]
-    action_records: Vec<Option<ActionRecord>>,
+    action_records: Vec<ActionRecord>,
     /// Per-simulation rayon pool. Using a dedicated pool avoids the shared-pool
     /// bottleneck when many seed simulations run concurrently in the evaluation
     /// harness — each sim's `par_iter_mut` work actually runs in parallel on
@@ -102,13 +97,13 @@ impl Clone for Simulation {
             seed: self.seed,
             rng: self.rng.clone(),
             founder_genome_pool: self.founder_genome_pool.clone(),
-            cross_pool_predation_pool_count: self.cross_pool_predation_pool_count,
-            attack_events_last_turn: Vec::new(),
             next_organism_id: self.next_organism_id,
+            next_food_id: self.next_food_id,
             organisms: self.organisms.clone(),
-            occupancy: self.occupancy.clone(),
-            terrain_map: self.terrain_map.clone(),
-            terrain_cells: self.terrain_cells.clone(),
+            foods: self.foods.clone(),
+            terrain: self.terrain.clone(),
+            space: self.space.clone(),
+            food_regrowth_schedule: self.food_regrowth_schedule.clone(),
             #[cfg(feature = "instrumentation")]
             action_records: self.action_records.clone(),
             // Deliberately NOT cloned: each simulation gets a dedicated rayon
@@ -133,23 +128,30 @@ impl Simulation {
         seed: u64,
         founder_genome_pool: Vec<OrganismGenome>,
     ) -> Result<Self, SimError> {
-        validate_runtime_config(&config)?;
+        config::validate_world_config(&config).map_err(SimError::InvalidConfig)?;
+        if !genome::valid_seed_rates(&config.seed_genome_config) {
+            return Err(SimError::InvalidConfig(
+                "seed mutation rates must be in [0, 1]".into(),
+            ));
+        }
+        if !founder_genome_pool.iter().all(genome::valid_traits) {
+            return Err(SimError::InvalidConfig("invalid founder traits".into()));
+        }
 
-        let capacity = grid::world_capacity(config.world_width);
         let mut sim = Self {
-            config,
             experiment_scaled: false,
+            config,
             turn: 0,
             seed,
             rng: ChaCha8Rng::seed_from_u64(seed),
             founder_genome_pool: Vec::new(),
-            cross_pool_predation_pool_count: None,
-            attack_events_last_turn: Vec::new(),
             next_organism_id: 0,
+            next_food_id: 0,
             organisms: Vec::new(),
-            occupancy: vec![None; capacity],
-            terrain_cells: Vec::new(),
-            terrain_map: Vec::new(),
+            foods: Vec::new(),
+            terrain: Vec::new(),
+            space: Space::default(),
+            food_regrowth_schedule: BTreeMap::new(),
             #[cfg(feature = "instrumentation")]
             action_records: Vec::new(),
             cached_thread_pool: std::sync::OnceLock::new(),
@@ -165,10 +167,6 @@ impl Simulation {
         &self.config
     }
 
-    pub fn habitable_cell_count(&self) -> usize {
-        self.terrain_map.iter().filter(|&&blocked| !blocked).count()
-    }
-
     pub fn experiment_scaled(&self) -> bool {
         self.experiment_scaled
     }
@@ -177,31 +175,16 @@ impl Simulation {
         self.experiment_scaled = scaled;
     }
 
-    pub fn set_cross_pool_predation_pool_count(&mut self, pool_count: Option<usize>) {
-        self.cross_pool_predation_pool_count = pool_count.filter(|&count| count > 0);
+    pub fn terrain(&self) -> &[TerrainBody] {
+        &self.terrain
     }
 
-    pub fn attack_events_last_turn(&self) -> &[turn::AttackEvent] {
-        &self.attack_events_last_turn
+    pub fn regrowing_plants(&self) -> usize {
+        self.food_regrowth_schedule.values().map(Vec::len).sum()
     }
 
-    fn build_terrain_cells(&mut self) {
-        let width = self.config.world_width as usize;
-        let capacity = width * width;
-        self.terrain_cells.clear();
-        for idx in 0..capacity {
-            let q = (idx % width) as i32;
-            let r = (idx / width) as i32;
-            if self.terrain_map[idx] {
-                self.terrain_cells.push(TerrainCell {
-                    q,
-                    r,
-                    terrain_type: TerrainType::Mountain,
-                    visual: types::terrain_visual(TerrainType::Mountain),
-                });
-            }
-        }
-        self.terrain_cells.sort_by_key(|cell| (cell.q, cell.r));
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
 
     pub fn turn(&self) -> u64 {
@@ -215,16 +198,19 @@ impl Simulation {
             .organisms
             .windows(2)
             .all(|window| window[0].id < window[1].id));
+        debug_assert!(self
+            .foods
+            .windows(2)
+            .all(|window| window[0].id < window[1].id));
         let organisms = self.organisms.clone();
-        // Terrain is immutable after world generation; clone the cached
-        // sorted cell list instead of rebuilding it per snapshot.
-        let terrain = self.terrain_cells.clone();
-
+        let foods = self.foods.clone();
+        let terrain = self.terrain.clone();
         WorldSnapshot {
             turn: self.turn,
             rng_seed: self.seed,
             config: self.config.clone(),
             organisms,
+            foods,
             terrain,
             metrics: self.metrics.clone(),
         }
@@ -243,28 +229,26 @@ impl Simulation {
         self.seed = seed.unwrap_or(self.seed);
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
         self.turn = 0;
-        // Founder genomes may come from evaluation snapshots produced under a
-        // different configuration; sanitize at intake so expression
-        // never sees e.g. num_neurons above MAX_INTER_NEURONS or misaligned
-        // brain vectors. Sanitization uses a dedicated RNG stream derived from
-        // the seed — never the world-generation stream — so a malformed pool
-        // entry that draws during repair cannot shift terrain or spawn layout
-        // for the same config + seed. Well-formed genomes pass through
-        // unchanged either way.
+        // Use a separate, deterministic RNG for repairing founder genomes.
+        // Repair must never shift the terrain or population placement stream.
         const FOUNDER_SANITIZE_RNG_MIX: u64 = 0xC4A5_3C5D_2BBF_3A91;
         let mut sanitize_rng = ChaCha8Rng::seed_from_u64(self.seed ^ FOUNDER_SANITIZE_RNG_MIX);
         for genome in &mut founder_genome_pool {
-            brain::genome::align_genome_vectors(genome, &mut sanitize_rng);
+            genome::align_genome_vectors(genome, &mut sanitize_rng);
         }
         self.founder_genome_pool = founder_genome_pool;
         self.next_organism_id = 0;
+        self.next_food_id = 0;
         self.organisms.clear();
-        self.occupancy.fill(None);
+        self.foods.clear();
+        self.terrain.clear();
+        self.space = Space::new(&self.config);
+        self.food_regrowth_schedule.clear();
         #[cfg(feature = "instrumentation")]
         self.action_records.clear();
         self.metrics = MetricsSnapshot::default();
         self.initialize_terrain();
-        self.build_terrain_cells();
+        self.seed_initial_food_supply();
         self.spawn_initial_population();
         self.refresh_population_metrics();
     }
@@ -279,10 +263,8 @@ impl Simulation {
     /// Round-trips deterministically: `save` then [`Simulation::load`] yields a
     /// world that advances byte-identically to the original (the RNG state and
     /// all id counters are persisted exactly). Transient/parallelism fields
-    /// (`turn_scratch` and `cached_thread_pool`) are not written.
-    /// Instrumentation action records are observational only
-    /// but are persisted so post-save CLI inspection describes the last
-    /// executed tick.
+    /// (`turn_scratch`, `cached_thread_pool`, derived spatial index)
+    /// are not written. The index is rebuilt on load.
     pub fn save<W: std::io::Write>(&self, writer: W) -> Result<(), SimError> {
         ciborium::into_writer(self, writer).map_err(|e| SimError::Serialization(e.to_string()))
     }
@@ -292,9 +274,9 @@ impl Simulation {
     /// a corrupt or incompatible blob fails loudly rather than ticking into
     /// undefined behavior.
     pub fn load<R: std::io::Read>(reader: R) -> Result<Self, SimError> {
-        let sim: Self =
+        let mut sim: Self =
             ciborium::from_reader(reader).map_err(|e| SimError::Serialization(e.to_string()))?;
-        sim.validate_state()?;
+        sim.space = sim.validated_space()?;
         Ok(sim)
     }
 
@@ -311,13 +293,27 @@ impl Simulation {
         &self.organisms
     }
 
+    pub fn foods(&self) -> &[FoodState] {
+        &self.foods
+    }
+
     pub fn metrics(&self) -> &MetricsSnapshot {
         &self.metrics
     }
 
     #[cfg(feature = "instrumentation")]
-    pub fn action_records(&self) -> &[Option<ActionRecord>] {
+    pub fn action_records(&self) -> &[ActionRecord] {
         &self.action_records
+    }
+
+    /// Commit may remove an organism and compact the population. Records
+    /// remain in decision order for the ledger, so look up by identity.
+    #[cfg(feature = "instrumentation")]
+    pub fn action_record(&self, id: OrganismId) -> Option<&ActionRecord> {
+        self.action_records
+            .binary_search_by_key(&id, |record| record.organism_id)
+            .ok()
+            .map(|index| &self.action_records[index])
     }
 
     #[cfg(feature = "instrumentation")]
@@ -326,41 +322,84 @@ impl Simulation {
     }
 
     #[cfg(feature = "instrumentation")]
-    pub(crate) fn mark_action_succeeded(&mut self, organism_idx: usize, action: types::ActionType) {
-        if let Some(Some(record)) = self.action_records.get_mut(organism_idx) {
-            record.failed_action_mask &= !action.command_bit();
-            record.action_failed = record.failed_action_mask != 0;
+    pub(crate) fn mark_action_succeeded(&mut self, organism_idx: usize) {
+        if let Some(record) = self.action_records.get_mut(organism_idx) {
+            record.action_failed = false;
         }
     }
 
     /// Patch the current tick's record with the post-commit cumulative
-    /// successful-attack count.
+    /// consumption counts so a consumption is visible in the same tick's
+    /// record (the record is built during the intent phase, before commit).
+    /// All three counters are patched together so `plant + prey == total`
+    /// holds on the record, not just on the organism.
     #[cfg(feature = "instrumentation")]
-    pub(crate) fn record_successful_attacks(
+    pub(crate) fn record_consumption_counts(
         &mut self,
         organism_idx: usize,
-        successful_attacks: u64,
+        kind: types::FoodKind,
+        total: u64,
+        plant: u64,
+        prey: u64,
     ) {
-        if let Some(Some(record)) = self.action_records.get_mut(organism_idx) {
-            record.successful_attacks_count = successful_attacks;
+        if let Some(record) = self.action_records.get_mut(organism_idx) {
+            record.meal = Some(kind);
+            record.consumptions_count = total;
+            record.plant_consumptions_count = plant;
+            record.prey_consumptions_count = prey;
         }
     }
 
-    pub fn validate_state(&self) -> Result<(), SimError> {
-        validate_runtime_config(&self.config)?;
+    fn add_organism(&mut self, organism: OrganismState) {
+        debug_assert!(!self.space.blocked(organism.position, ORGANISM_RADIUS));
+        self.space.insert(Body::organism(&organism));
+        self.organisms.push(organism);
+    }
 
-        let expected_capacity = grid::world_capacity(self.config.world_width);
-        for (name, len) in [
-            ("occupancy", self.occupancy.len()),
-            ("terrain_map", self.terrain_map.len()),
-        ] {
-            if len != expected_capacity {
-                return Err(SimError::InvalidState(format!(
-                    "{} length {} does not match expected capacity {}",
-                    name, len, expected_capacity
-                )));
+    fn debug_assert_consistent_state(&self) {
+        debug_assert_eq!(
+            self.space.len,
+            self.organisms.len() + self.foods.len() + self.terrain.len()
+        );
+        debug_assert!(self
+            .organisms
+            .windows(2)
+            .all(|pair| pair[0].id < pair[1].id));
+        debug_assert!(self.foods.windows(2).all(|pair| pair[0].id < pair[1].id));
+    }
+
+    pub fn validate_state(&self) -> Result<(), SimError> {
+        if self.space != self.validated_space()? {
+            return Err(SimError::InvalidState("stale spatial index".into()));
+        }
+        Ok(())
+    }
+
+    /// Use exactly the same geometry on load, validation, and live insertion.
+    fn validated_space(&self) -> Result<Space, SimError> {
+        config::validate_world_config(&self.config).map_err(SimError::InvalidConfig)?;
+        if !genome::valid_seed_rates(&self.config.seed_genome_config)
+            || !self.founder_genome_pool.iter().all(genome::valid_traits)
+        {
+            return Err(SimError::InvalidState("invalid founding population".into()));
+        }
+        let mut space = Space::new(&self.config);
+        let bound = Vec3::splat(space.width);
+        let canonical = |p: Vec3| p.cmpge(Vec3::ZERO).all() && p.cmplt(bound).all();
+        for (i, t) in self.terrain.iter().enumerate() {
+            if !(canonical(t.position) && t.radius > 0.0 && t.radius <= space.width * 0.5) {
+                return Err(SimError::InvalidState(format!("invalid terrain body {i}")));
+            }
+            space.insert(Body::terrain(i, t));
+        }
+        for (turn, sites) in &self.food_regrowth_schedule {
+            if *turn < self.turn || sites.iter().any(|&p| !canonical(p)) {
+                return Err(SimError::InvalidState(
+                    "invalid plant regrowth schedule".into(),
+                ));
             }
         }
+
         if !self
             .organisms
             .windows(2)
@@ -371,35 +410,55 @@ impl Simulation {
             ));
         }
 
-        let width = self.config.world_width as i32;
-        let mut expected_occupancy = vec![None; expected_capacity];
-        for (idx, blocked) in self.terrain_map.iter().copied().enumerate() {
-            if blocked {
-                expected_occupancy[idx] = Some(Occupant::Wall);
-            }
+        if !self
+            .foods
+            .windows(2)
+            .all(|window| window[0].id < window[1].id)
+        {
+            return Err(SimError::InvalidState(
+                "foods must be sorted by ascending id".to_owned(),
+            ));
         }
 
         for organism in &self.organisms {
-            if organism.q < 0 || organism.r < 0 || organism.q >= width || organism.r >= width {
+            if !canonical(organism.position)
+                || !organism.facing.0.is_normalized()
+                || !organism.energy.is_finite()
+                || !organism.health.is_finite()
+                || !organism.max_health.is_finite()
+                || !organism.energy_at_last_sensing.is_finite()
+                || !organism.base_metabolic_cost.is_finite()
+                || organism.health <= 0.0
+                || organism.health > organism.max_health
+                || space.blocked(organism.position, types::ORGANISM_RADIUS)
+            {
                 return Err(SimError::InvalidState(format!(
-                    "organism {:?} uses non-canonical coordinates ({}, {})",
-                    organism.id, organism.q, organism.r
+                    "invalid or overlapping organism {:?}",
+                    organism.id
                 )));
             }
-            let idx = organism.r as usize * width as usize + organism.q as usize;
-            if expected_occupancy[idx].is_some() {
+            space.insert(Body::organism(organism));
+            if !brain::valid_brain_layout(&organism.brain)
+                || !genome::valid_genome(&organism.genome)
+            {
                 return Err(SimError::InvalidState(format!(
-                    "duplicate occupancy at ({}, {})",
-                    organism.q, organism.r
+                    "invalid brain or genome for {:?}",
+                    organism.id
                 )));
             }
-            expected_occupancy[idx] = Some(Occupant::Organism(organism.id));
         }
-
-        if self.occupancy != expected_occupancy {
-            return Err(SimError::InvalidState(
-                "occupancy vector does not match organism positions".to_owned(),
-            ));
+        for f in &self.foods {
+            if !canonical(f.position)
+                || !f.energy.is_finite()
+                || f.energy <= 0.0
+                || space.blocked(f.position, types::FOOD_RADIUS)
+            {
+                return Err(SimError::InvalidState(format!(
+                    "invalid or overlapping food {:?}",
+                    f.id
+                )));
+            }
+            space.insert(Body::food(f));
         }
 
         let max_organism_id = self.organisms.iter().map(|o| o.id.0).max().unwrap_or(0);
@@ -407,6 +466,14 @@ impl Simulation {
             return Err(SimError::InvalidState(format!(
                 "next_organism_id {} must be greater than max organism id {}",
                 self.next_organism_id, max_organism_id
+            )));
+        }
+
+        let max_food_id = self.foods.iter().map(|f| f.id.0).max().unwrap_or(0);
+        if !self.foods.is_empty() && self.next_food_id <= max_food_id {
+            return Err(SimError::InvalidState(format!(
+                "next_food_id {} must be greater than max food id {}",
+                self.next_food_id, max_food_id
             )));
         }
 
@@ -418,6 +485,6 @@ impl Simulation {
             )));
         }
 
-        Ok(())
+        Ok(space)
     }
 }

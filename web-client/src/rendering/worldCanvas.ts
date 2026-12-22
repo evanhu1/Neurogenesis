@@ -1,725 +1,238 @@
-import type { FacingDirection, WorldOrganismState, WorldSnapshot } from '../types';
+// Geometry is in units of the physical collision radius. The simulation and
+// renderer use the same body frame (+X nose, +Y dorsal, +Z right).
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const SQRT_3 = Math.sqrt(3);
-// Natural-world palette: grassland earth with subtle per-cell tonal variation
-// and gray rock mountains.
-const EARTH_VARIANTS = ['#b9c98f', '#b1c287', '#c1cf98', '#aabd80'];
-const MOUNTAIN_VARIANTS = ['#a39d8f', '#998f7f', '#aaa496'];
-const BASE_HEX_SIZE_AT_900PX = 8;
-const BASE_HEX_MIN_SIZE_PX = 6;
-const BASE_HEX_REFERENCE_CANVAS_PX = 900;
-// Offscreen layers are rendered at higher resolution so they stay crisp when zoomed.
-const LAYER_RESOLUTION_SCALE = 4;
-const GRID_STROKE_COLOR = 'rgba(86, 98, 55, 0.22)';
-const WALL_STROKE_COLOR = 'rgba(74, 68, 58, 0.4)';
-const GRID_STROKE_WIDTH = 0.18;
-const HIGH_DETAIL_MIN_SCREEN_HEX_PX = 15;
-const HEX_VERTEX_OFFSETS = Array.from({ length: 6 }, (_, index) => {
-  const angle = (Math.PI / 180) * (60 * index - 30);
-  return {
-    x: Math.cos(angle),
-    y: Math.sin(angle),
-  };
-});
-const HEX_DIAGONAL_UNIT_X = 0.5;
-const HEX_DIAGONAL_UNIT_Y = SQRT_3 / 2;
-const FACING_UNIT_VECTORS: Record<FacingDirection, { x: number; y: number }> = {
-  East: { x: 1, y: 0 },
-  NorthEast: { x: HEX_DIAGONAL_UNIT_X, y: -HEX_DIAGONAL_UNIT_Y },
-  NorthWest: { x: -HEX_DIAGONAL_UNIT_X, y: -HEX_DIAGONAL_UNIT_Y },
-  West: { x: -1, y: 0 },
-  SouthWest: { x: -HEX_DIAGONAL_UNIT_X, y: HEX_DIAGONAL_UNIT_Y },
-  SouthEast: { x: HEX_DIAGONAL_UNIT_X, y: HEX_DIAGONAL_UNIT_Y },
-};
-const ORGANISM_RADIUS_SCALE = 0.26;
-const ORGANISM_MIN_RADIUS_PX = 1.2;
-const ORGANISM_PICK_RADIUS_SCALE = 0.42;
-const ORGANISM_FORWARD_SCALE = 1.5;
-const ORGANISM_TAIL_LENGTH_SCALE = 0.95;
-const ORGANISM_SIDE_SPAN_SCALE = 1.0;
-const ORGANISM_CENTER_OFFSET_SCALE = 0.12;
-const FOCUSED_ORGANISM_STROKE_SCALE = 0.05;
-const FOCUSED_ORGANISM_MIN_STROKE_PX = 0.5;
-const ORGANISM_STROKE_SCALE = 0.012;
-const ORGANISM_MIN_STROKE_PX = 0.18;
-// Dark strokes keep pale genome colors legible against the light terrain.
-const FOCUSED_ORGANISM_STROKE_COLOR = '#16190f';
-const ORGANISM_STROKE_COLOR = 'rgba(35, 41, 24, 0.55)';
-
-const TERRAIN_NONE = 0;
-const TERRAIN_WALL = 1;
-
-type HexLayout = {
-  size: number;
-  originX: number;
-  originY: number;
-  worldWidth: number;
-};
-
-export type WorldViewport = {
-  zoom: number;
-  panX: number;
-  panY: number;
-};
-
+type Geometry = THREE.BufferGeometry;
+type XYZ = [number, number, number];
 export type RenderVisibility = {
   organisms: boolean;
+  plants: boolean;
+  terrain: boolean;
+  vision: boolean;
 };
 
-type LayerCache = {
-  surface: HTMLCanvasElement | null;
-  width: number;
-  height: number;
-  worldWidth: number;
-};
+const white = new THREE.Color(0xffffff);
 
-type TerrainLayerCache = LayerCache & { terrainSeed: number };
-type OrganismLayerCache = LayerCache & {
-  organisms: WorldSnapshot['organisms'] | null;
-  focusedOrganismId: number | null;
-};
-
-type TerrainMaskCache = {
-  worldWidth: number;
-  terrainSeed: number;
-  mask: Uint8Array;
-};
-
-type LayoutGeometryCache = {
-  width: number;
-  height: number;
-  worldWidth: number;
-  layout: HexLayout;
-  centerXs: Float32Array;
-  centerYs: Float32Array;
-};
-
-type HexSprite = {
-  surface: HTMLCanvasElement;
-  anchorX: number;
-  anchorY: number;
-};
-
-export type WorldRenderCache = {
-  terrain: TerrainLayerCache;
-  organisms: OrganismLayerCache;
-  terrainMask: TerrainMaskCache | null;
-  geometry: LayoutGeometryCache | null;
-  hexSprites: Map<string, HexSprite>;
-};
-
-export function createWorldRenderCache(): WorldRenderCache {
-  return {
-    terrain: { surface: null, width: 0, height: 0, worldWidth: 0, terrainSeed: Number.NaN },
-    organisms: {
-      surface: null,
-      width: 0,
-      height: 0,
-      worldWidth: 0,
-      organisms: null,
-      focusedOrganismId: null,
-    },
-    terrainMask: null,
-    geometry: null,
-    hexSprites: new Map(),
-  };
-}
-
-function clampByte(value: number) {
-  return Math.round(Math.max(0, Math.min(1, value)) * 255);
-}
-
-function visualToCss(visual: { r: number; g: number; b: number }, alpha = 1) {
-  const rgb = `${clampByte(visual.r)}, ${clampByte(visual.g)}, ${clampByte(visual.b)}`;
-  return alpha >= 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${Math.max(0, alpha)})`;
-}
-
-function toWorldSpace(
-  xPx: number,
-  yPx: number,
-  canvasWidth: number,
-  canvasHeight: number,
-  viewport: WorldViewport,
-) {
-  return {
-    x: (xPx - canvasWidth / 2 - viewport.panX) / viewport.zoom + canvasWidth / 2,
-    y: (yPx - canvasHeight / 2 - viewport.panY) / viewport.zoom + canvasHeight / 2,
-  };
-}
-
-function computeWorldDimensionFactors(worldWidth: number) {
-  return {
-    widthFactor: SQRT_3 * (1.5 * Math.max(0, worldWidth - 1) + 1),
-    heightFactor: 1.5 * Math.max(0, worldWidth - 1) + 2,
-  };
-}
-
-export function computeBaseHexSize(
-  canvasWidth: number,
-  canvasHeight: number,
-  worldWidth: number,
-): number {
-  const minCanvasDimension = Math.max(1, Math.min(canvasWidth, canvasHeight));
-  const scaledSize = (minCanvasDimension / BASE_HEX_REFERENCE_CANVAS_PX) * BASE_HEX_SIZE_AT_900PX;
-  if (!Number.isFinite(worldWidth) || worldWidth <= 0) {
-    return Math.max(BASE_HEX_MIN_SIZE_PX, scaledSize);
+// Bake individual parts into one geometry per instance batch. Vertex colors
+// give the body a light belly and the leaves and spines contrasting tips.
+function tint(geometry: Geometry, lower: number, upper = lower): Geometry {
+  const positions = geometry.getAttribute('position');
+  const colors = new Float32Array(positions.count * 3);
+  const base = new THREE.Color(lower);
+  const tip = new THREE.Color(upper);
+  const color = new THREE.Color();
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  for (let i = 0; i < positions.count; i++) {
+    const amount = (positions.getY(i) - min.y) / (max.y - min.y || 1);
+    color.lerpColors(base, tip, amount).toArray(colors, i * 3);
   }
-
-  const { widthFactor, heightFactor } = computeWorldDimensionFactors(worldWidth);
-  const fitLimitedSize = Math.min(canvasWidth / widthFactor, canvasHeight / heightFactor);
-  if (!Number.isFinite(fitLimitedSize) || fitLimitedSize <= 0) {
-    return Math.max(BASE_HEX_MIN_SIZE_PX, scaledSize);
-  }
-
-  const minimumSize = Math.min(BASE_HEX_MIN_SIZE_PX, fitLimitedSize);
-  return Math.max(minimumSize, Math.min(scaledSize, fitLimitedSize));
-}
-
-export function computeWorldFitZoom(
-  canvasWidth: number,
-  canvasHeight: number,
-  worldWidth: number,
-): number {
-  if (!Number.isFinite(worldWidth) || worldWidth <= 0) return 1;
-  const size = computeBaseHexSize(canvasWidth, canvasHeight, worldWidth);
-  if (!Number.isFinite(size) || size <= 0) return 1;
-  const { widthFactor, heightFactor } = computeWorldDimensionFactors(worldWidth);
-  const worldPixelWidth = widthFactor * size;
-  const worldPixelHeight = heightFactor * size;
-  if (worldPixelWidth <= 0 || worldPixelHeight <= 0) return 1;
-  const fitZoom = Math.min(canvasWidth / worldPixelWidth, canvasHeight / worldPixelHeight);
-  if (!Number.isFinite(fitZoom) || fitZoom <= 0) return 1;
-  return Math.min(1, fitZoom);
-}
-
-export function buildHexLayout(
-  canvasWidth: number,
-  canvasHeight: number,
-  worldWidth: number,
-): HexLayout {
-  const { widthFactor, heightFactor } = computeWorldDimensionFactors(worldWidth);
-  const size = computeBaseHexSize(canvasWidth, canvasHeight, worldWidth);
-
-  return {
-    size,
-    worldWidth,
-    originX: (canvasWidth - widthFactor * size) / 2 + (SQRT_3 / 2) * size,
-    originY: (canvasHeight - heightFactor * size) / 2 + size,
-  };
-}
-
-export function hexCenter(layout: HexLayout, q: number, r: number) {
-  return {
-    x: layout.originX + layout.size * SQRT_3 * (q + r / 2),
-    y: layout.originY + layout.size * 1.5 * r,
-  };
-}
-
-function traceHex(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
-  for (let index = 0; index < HEX_VERTEX_OFFSETS.length; index += 1) {
-    const vertex = HEX_VERTEX_OFFSETS[index];
-    const x = cx + size * vertex.x;
-    const y = cy + size * vertex.y;
-    if (index === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  ctx.closePath();
-}
-
-function cellIndex(worldWidth: number, q: number, r: number) {
-  return r * worldWidth + q;
-}
-
-// Deterministic per-cell tone pick; gives the terrain an organic, mottled look
-// while keeping the variant count small enough to batch fills and cache sprites.
-// Hashes q and r independently — hashing the linear index correlates along rows
-// and produces visible diagonal striping.
-function cellVariant(index: number, worldWidth: number, variantCount: number) {
-  const q = index % worldWidth;
-  const r = (index / worldWidth) | 0;
-  let hash = (Math.imul(q + 1, 0x9e3779b1) ^ Math.imul(r + 1, 0x85ebca77)) >>> 0;
-  hash = Math.imul(hash ^ (hash >>> 15), 0x27d4eb2f) >>> 0;
-  return ((hash ^ (hash >>> 13)) >>> 0) % variantCount;
-}
-
-function getLayoutGeometry(
-  cache: WorldRenderCache,
-  width: number,
-  height: number,
-  worldWidth: number,
-): LayoutGeometryCache {
-  const cached = cache.geometry;
-  if (cached && cached.width === width && cached.height === height && cached.worldWidth === worldWidth) {
-    return cached;
-  }
-
-  const layout = buildHexLayout(width, height, worldWidth);
-  const cellCount = worldWidth * worldWidth;
-  const centerXs = new Float32Array(cellCount);
-  const centerYs = new Float32Array(cellCount);
-  const rowStepX = layout.size * SQRT_3;
-  const rowStepY = layout.size * 1.5;
-
-  let index = 0;
-  for (let r = 0; r < worldWidth; r += 1) {
-    const rowX = layout.originX + rowStepX * (r / 2);
-    const rowY = layout.originY + rowStepY * r;
-    for (let q = 0; q < worldWidth; q += 1) {
-      centerXs[index] = rowX + rowStepX * q;
-      centerYs[index] = rowY;
-      index += 1;
-    }
-  }
-
-  const geometry = { width, height, worldWidth, layout, centerXs, centerYs };
-  cache.geometry = geometry;
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
 }
 
-function getTerrainMask(cache: WorldRenderCache, snapshot: WorldSnapshot): Uint8Array {
-  const worldWidth = snapshot.config.world_width;
-  const terrainSeed = snapshot.rng_seed;
-  const cached = cache.terrainMask;
-  if (cached && cached.worldWidth === worldWidth && cached.terrainSeed === terrainSeed) {
-    return cached.mask;
-  }
-
-  const mask = new Uint8Array(worldWidth * worldWidth);
-  for (const cell of snapshot.terrain) {
-    mask[cellIndex(worldWidth, cell.q, cell.r)] = TERRAIN_WALL;
-  }
-  cache.terrainMask = { worldWidth, terrainSeed, mask };
-  return mask;
+function join(parts: Geometry[]): Geometry {
+  const shapes = parts.map((part) => {
+    const g = part.index ? part.toNonIndexed() : part;
+    g.deleteAttribute('uv');
+    return g;
+  });
+  const result = mergeGeometries(shapes);
+  for (const part of shapes) part.dispose();
+  return result;
 }
 
-function getHexSprite(
-  cache: WorldRenderCache,
-  canvas: HTMLCanvasElement,
-  size: number,
-  fillColor: string,
-  strokeColor: string,
-  lineWidth: number,
-): HexSprite | null {
-  const key = `${size}|${fillColor}|${strokeColor}|${lineWidth}`;
-  const cachedSprite = cache.hexSprites.get(key);
-  if (cachedSprite) {
-    return cachedSprite;
-  }
-
-  const padding = Math.max(2, Math.ceil(lineWidth * 2));
-  const surface = canvas.ownerDocument.createElement('canvas');
-  surface.width = Math.max(1, Math.ceil(SQRT_3 * size + padding * 2));
-  surface.height = Math.max(1, Math.ceil(size * 2 + padding * 2));
-  const context = surface.getContext('2d');
-  if (!context) return null;
-
-  const anchorX = surface.width / 2;
-  const anchorY = surface.height / 2;
-  context.beginPath();
-  traceHex(context, anchorX, anchorY, size);
-  context.fillStyle = fillColor;
-  context.fill();
-  if (lineWidth > 0) {
-    context.strokeStyle = strokeColor;
-    context.lineWidth = lineWidth;
-    context.stroke();
-  }
-
-  const sprite = { surface, anchorX, anchorY };
-  cache.hexSprites.set(key, sprite);
-  return sprite;
+function ovoid(size: XYZ, center: XYZ, color: number, segments = 8) {
+  const shape = new THREE.SphereGeometry(1, segments, Math.max(4, segments / 2));
+  return tint(shape.scale(...size).translate(...center), color);
 }
 
-function drawHexSpriteAt(
-  ctx: CanvasRenderingContext2D,
-  sprite: HexSprite,
-  centerX: number,
-  centerY: number,
-) {
-  ctx.drawImage(sprite.surface, centerX - sprite.anchorX, centerY - sprite.anchorY);
-}
-
-function drawOrganism(
-  ctx: CanvasRenderingContext2D,
-  org: WorldOrganismState,
-  centerX: number,
-  centerY: number,
-  hexSize: number,
-  isFocused: boolean,
-) {
-  const radius = Math.max(ORGANISM_MIN_RADIUS_PX, hexSize * ORGANISM_RADIUS_SCALE);
-  const { x: ux, y: uy } = FACING_UNIT_VECTORS[org.facing];
-  const anchorX = centerX - ux * radius * ORGANISM_CENTER_OFFSET_SCALE;
-  const anchorY = centerY - uy * radius * ORGANISM_CENTER_OFFSET_SCALE;
-
-  // Triangle pointing in facing direction.
-  const tipX = anchorX + ux * radius * ORGANISM_FORWARD_SCALE;
-  const tipY = anchorY + uy * radius * ORGANISM_FORWARD_SCALE;
-  const backX = anchorX - ux * radius * ORGANISM_TAIL_LENGTH_SCALE;
-  const backY = anchorY - uy * radius * ORGANISM_TAIL_LENGTH_SCALE;
-  const perpX = -uy * radius * ORGANISM_SIDE_SPAN_SCALE;
-  const perpY = ux * radius * ORGANISM_SIDE_SPAN_SCALE;
-
-  const traceBody = () => {
-    ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(backX + perpX, backY + perpY);
-    ctx.lineTo(backX - perpX, backY - perpY);
-    ctx.closePath();
-  };
-
-  traceBody();
-  ctx.fillStyle = visualToCss(org.visual);
-  ctx.fill();
-  ctx.lineWidth = isFocused
-    ? Math.max(FOCUSED_ORGANISM_MIN_STROKE_PX, hexSize * FOCUSED_ORGANISM_STROKE_SCALE)
-    : Math.max(ORGANISM_MIN_STROKE_PX, hexSize * ORGANISM_STROKE_SCALE);
-  ctx.strokeStyle = isFocused ? FOCUSED_ORGANISM_STROKE_COLOR : ORGANISM_STROKE_COLOR;
-  ctx.stroke();
-}
-
-type VisibleHexRange = {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-  rStart: number;
-  rEnd: number;
-};
-
-function computeVisibleHexRange(
-  layout: HexLayout,
-  canvasWidth: number,
-  canvasHeight: number,
-  viewport: WorldViewport,
-): VisibleHexRange {
-  const topLeft = toWorldSpace(0, 0, canvasWidth, canvasHeight, viewport);
-  const bottomRight = toWorldSpace(canvasWidth, canvasHeight, canvasWidth, canvasHeight, viewport);
-  const minX = Math.min(topLeft.x, bottomRight.x) - layout.size * 2;
-  const maxX = Math.max(topLeft.x, bottomRight.x) + layout.size * 2;
-  const minY = Math.min(topLeft.y, bottomRight.y) - layout.size * 2;
-  const maxY = Math.max(topLeft.y, bottomRight.y) + layout.size * 2;
-  return {
-    minX,
-    maxX,
-    minY,
-    maxY,
-    rStart: Math.max(0, Math.floor((minY - layout.originY) / (1.5 * layout.size) - 1)),
-    rEnd: Math.min(
-      layout.worldWidth - 1,
-      Math.ceil((maxY - layout.originY) / (1.5 * layout.size) + 1),
-    ),
-  };
-}
-
-function forEachVisibleCell(
-  geometry: LayoutGeometryCache,
-  range: VisibleHexRange,
-  callback: (index: number, centerX: number, centerY: number) => void,
-) {
-  const { layout } = geometry;
-  const size = layout.size;
-  const worldWidth = layout.worldWidth;
-  for (let r = range.rStart; r <= range.rEnd; r += 1) {
-    const qMinEstimate = (range.minX - layout.originX) / (SQRT_3 * size) - r / 2 - 1;
-    const qMaxEstimate = (range.maxX - layout.originX) / (SQRT_3 * size) - r / 2 + 1;
-    const qStart = Math.max(0, Math.floor(qMinEstimate));
-    const qEnd = Math.min(worldWidth - 1, Math.ceil(qMaxEstimate));
-    for (let q = qStart; q <= qEnd; q += 1) {
-      const index = cellIndex(worldWidth, q, r);
-      callback(index, geometry.centerXs[index], geometry.centerYs[index]);
-    }
+export function organismBody() {
+  const body = new THREE.SphereGeometry(1, 14, 10).rotateZ(-Math.PI / 2);
+  const pos = body.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const width = 0.57 + 0.24 * x;
+    pos.setXYZ(i, 0.12 + x * 0.81, pos.getY(i) * width, pos.getZ(i) * width);
   }
-}
-
-function getLayerDimensions(canvas: HTMLCanvasElement) {
-  return {
-    width: Math.max(1, Math.round(canvas.width * LAYER_RESOLUTION_SCALE)),
-    height: Math.max(1, Math.round(canvas.height * LAYER_RESOLUTION_SCALE)),
-  };
-}
-
-function ensureLayerSurface(
-  existingSurface: HTMLCanvasElement | null,
-  canvas: HTMLCanvasElement,
-  width: number,
-  height: number,
-) {
-  const surface = existingSurface ?? canvas.ownerDocument.createElement('canvas');
-  if (surface.width !== width) {
-    surface.width = width;
-  }
-  if (surface.height !== height) {
-    surface.height = height;
-  }
-  return surface;
-}
-
-function renderTerrainLayer(
-  ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
-  cache: WorldRenderCache,
-  width: number,
-  height: number,
-  snapshot: WorldSnapshot,
-) {
-  ctx.clearRect(0, 0, width, height);
-  const geometry = getLayoutGeometry(cache, width, height, snapshot.config.world_width);
-  const size = geometry.layout.size;
-  // No cell strokes in the zoomed-out layer: sub-pixel strokes alias into
-  // visible moiré banding when the supersampled layer is scaled down.
-  const earthHexes = EARTH_VARIANTS.map((color) =>
-    getHexSprite(cache, canvas, size, color, GRID_STROKE_COLOR, 0),
-  );
-  const wallHexes = MOUNTAIN_VARIANTS.map((color) =>
-    getHexSprite(cache, canvas, size, color, WALL_STROKE_COLOR, 0),
-  );
-  if (earthHexes.some((sprite) => !sprite) || wallHexes.some((sprite) => !sprite)) {
-    return;
-  }
-
-  const terrainMask = getTerrainMask(cache, snapshot);
-  for (let index = 0; index < geometry.centerXs.length; index += 1) {
-    const sprite = earthHexes[cellVariant(index, geometry.worldWidth, EARTH_VARIANTS.length)] as HexSprite;
-    drawHexSpriteAt(ctx, sprite, geometry.centerXs[index], geometry.centerYs[index]);
-  }
-  for (let index = 0; index < geometry.centerXs.length; index += 1) {
-    if (terrainMask[index] === TERRAIN_NONE) continue;
-    const sprite = wallHexes[
-      cellVariant(index, geometry.worldWidth, MOUNTAIN_VARIANTS.length)
-    ] as HexSprite;
-    drawHexSpriteAt(ctx, sprite, geometry.centerXs[index], geometry.centerYs[index]);
-  }
-}
-
-function renderOrganismLayer(
-  ctx: CanvasRenderingContext2D,
-  cache: WorldRenderCache,
-  width: number,
-  height: number,
-  snapshot: WorldSnapshot,
-  focusedOrganismId: number | null,
-) {
-  ctx.clearRect(0, 0, width, height);
-  const geometry = getLayoutGeometry(cache, width, height, snapshot.config.world_width);
-  for (const org of snapshot.organisms) {
-    const index = cellIndex(geometry.worldWidth, org.q, org.r);
-    drawOrganism(
-      ctx,
-      org,
-      geometry.centerXs[index],
-      geometry.centerYs[index],
-      geometry.layout.size,
-      org.id === focusedOrganismId,
+  body.computeVertexNormals();
+  const parts: Geometry[] = [tint(body, 0xffffff, 0xc4dcee)];
+  for (const side of [-1, 1]) {
+    // Twin tail lobes and swept pectorals, all inside the unit envelope.
+    parts.push(
+      tint(new THREE.OctahedronGeometry(1).scale(0.34, 0.06, 0.15)
+        .rotateY(side * 0.58).translate(-0.66, 0.01, 0.14 * side), 0x88aac1, 0xf7ffff),
+      tint(new THREE.OctahedronGeometry(1).scale(0.41, 0.065, 0.19)
+        .rotateY(side * 0.83).translate(-0.12, -0.14, side * 0.55), 0x86b1be, 0xffffff),
     );
   }
+  parts.push(tint(new THREE.OctahedronGeometry().scale(0.26, 0.27, 0.10)
+    .rotateZ(0.54).translate(-0.14, 0.43, 0), 0x82a2ba, 0xffffff));
+  return join(parts);
 }
 
-function getTerrainLayer(
-  cache: WorldRenderCache,
-  canvas: HTMLCanvasElement,
-  snapshot: WorldSnapshot,
-) {
-  const { width, height } = getLayerDimensions(canvas);
-  const worldWidth = snapshot.config.world_width;
-  const terrainSeed = snapshot.rng_seed;
-  const cached = cache.terrain;
-  if (
-    cached.surface != null &&
-    cached.width === width &&
-    cached.height === height &&
-    cached.worldWidth === worldWidth &&
-    cached.terrainSeed === terrainSeed
-  ) {
-    return cached.surface;
+export function organismEyes() {
+  const parts: Geometry[] = [];
+  for (const side of [-1, 1]) {
+    parts.push(
+      ovoid([0.17, 0.18, 0.17], [0.55, 0.18, 0.43 * side], 0xfff9da),
+      ovoid([0.132, 0.142, 0.12], [0.62, 0.20, 0.5 * side], 0x061728),
+      ovoid([0.047, 0.047, 0.047], [0.69, 0.263, 0.57 * side], 0xffffff, 5),
+    );
   }
-
-  const surface = ensureLayerSurface(cached.surface, canvas, width, height);
-  const context = surface.getContext('2d');
-  if (!context) return null;
-
-  renderTerrainLayer(context, canvas, cache, width, height, snapshot);
-  cache.terrain = { surface, width, height, worldWidth, terrainSeed };
-  return surface;
+  return join(parts);
 }
 
-function getOrganismLayer(
-  cache: WorldRenderCache,
-  canvas: HTMLCanvasElement,
-  snapshot: WorldSnapshot,
-  focusedOrganismId: number | null,
-) {
-  const { width, height } = getLayerDimensions(canvas);
-  const worldWidth = snapshot.config.world_width;
-  const cached = cache.organisms;
-  if (
-    cached.surface != null &&
-    cached.width === width &&
-    cached.height === height &&
-    cached.worldWidth === worldWidth &&
-    cached.organisms === snapshot.organisms &&
-    cached.focusedOrganismId === focusedOrganismId
+export function sprout() {
+  const parts = [tint(new THREE.IcosahedronGeometry(0.35), 0xb6ef91, 0xffffcf)];
+  for (let i = 0; i < 5; i++) {
+    const angle = i * (2 * Math.PI / 5);
+    const leaf = new THREE.OctahedronGeometry()
+      .scale(0.33, 0.55, 0.18)
+      .translate(0, 0.40, 0);
+    parts.push(tint(leaf, 0x388275, 0xe6ffc2)
+      .rotateX(i % 2 === 0 ? 1.17 : 1.94)
+      .rotateY(angle));
+  }
+  return join(parts);
+}
+
+export function remains() {
+  return join([
+    tint(new THREE.IcosahedronGeometry(0.78), 0x995836, 0xffdf9a),
+    tint(new THREE.OctahedronGeometry().scale(0.80, 0.95, 0.79), 0xc26a28, 0xfff2ca),
+  ]);
+}
+
+export function outcrop() {
+  // Keep the outline close to the actual solid sphere. Flat normals reveal
+  // overlapping surfaces and give the large rocks a distinct silhouette.
+  const g = new THREE.IcosahedronGeometry(1, 2);
+  const vertices = g.getAttribute('position');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < vertices.count; i++) {
+    v.fromBufferAttribute(vertices, i);
+    v.multiplyScalar(0.975 + 0.025 * Math.cos(v.x * 12 + v.y * 8 - v.z * 5));
+    vertices.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return tint(g, 0x15233a, 0x536b88);
+}
+
+export function urchin() {
+  const parts = [tint(new THREE.IcosahedronGeometry(0.42), 0x5e213f, 0xe65758)];
+  const vertices = new THREE.IcosahedronGeometry(1).getAttribute('position');
+  const seen = new Set<string>();
+  const v = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < vertices.count; i++) {
+    v.fromBufferAttribute(vertices, i);
+    const key = v.toArray().join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const spike = tint(new THREE.ConeGeometry(0.155, 0.84, 5, 1, true), 0x8a2548, 0xff9869);
+    spike.translate(0, 0.58, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v));
+    parts.push(spike);
+  }
+  return join(parts);
+}
+
+export class Batch {
+  private mesh: THREE.InstancedMesh;
+  private count = 0;
+  constructor(
+    private scene: THREE.Scene,
+    private geometry: Geometry,
+    private material: THREE.Material,
   ) {
-    return cached.surface;
+    this.mesh = this.allocate(128);
   }
 
-  const surface = ensureLayerSurface(cached.surface, canvas, width, height);
-  const context = surface.getContext('2d');
-  if (!context) return null;
+  private allocate(capacity: number) {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false; // Visibility is resolved per instance.
+    mesh.count = 0;
+    this.scene.add(mesh);
+    return mesh;
+  }
 
-  renderOrganismLayer(context, cache, width, height, snapshot, focusedOrganismId);
-  cache.organisms = {
-    surface,
-    width,
-    height,
-    worldWidth,
-    organisms: snapshot.organisms,
-    focusedOrganismId,
+  begin(capacity: number) {
+    if (capacity > this.mesh.instanceMatrix.count) {
+      this.scene.remove(this.mesh);
+      this.mesh.dispose();
+      this.mesh = this.allocate(THREE.MathUtils.ceilPowerOfTwo(capacity));
+    }
+    this.count = 0;
+  }
+
+  add(matrix: THREE.Matrix4, color = white) {
+    this.mesh.setMatrixAt(this.count, matrix);
+    this.mesh.setColorAt(this.count, color);
+    this.count++;
+  }
+
+  end() {
+    this.mesh.count = this.count;
+    this.mesh.visible = this.count > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  dispose() {
+    this.scene.remove(this.mesh);
+    this.mesh.dispose();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+// Surface of a spherical sector in body coordinates. The meridians run
+// along sector boundaries, halfway between adjacent peripheral receptors.
+export function visionCap(halfAngle: number, fovea: number) {
+  const outer = THREE.MathUtils.degToRad(halfAngle);
+  const inner = THREE.MathUtils.degToRad(fovea);
+  const cap = new THREE.Group();
+  const vertex = (theta: number, phi: number) => new THREE.Vector3(
+    Math.cos(theta), Math.sin(theta) * Math.sin(phi), Math.sin(theta) * Math.cos(phi),
+  );
+  const line = (points: THREE.Vector3[], opacity: number) => {
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({
+      color: 0x87fff4, transparent: true, opacity, depthWrite: false,
+    });
+    cap.add(new THREE.Line(geometry, material));
   };
-  return surface;
+  for (const theta of [outer, inner]) {
+    line(Array.from({ length: 97 }, (_, i) => vertex(theta, Math.PI * i / 48)), 0.8);
+  }
+  for (let i = 0; i < 8; i++) {
+    const phi = Math.PI * (i + 0.5) / 4;
+    line(Array.from({ length: 25 }, (_, j) => vertex(inner + (outer - inner) * j / 24, phi)), 0.45);
+    line([new THREE.Vector3(), vertex(outer, phi)], 0.23);
+  }
+  // Cross-sections in the local yaw and pitch planes show the continuous
+  // field of view through the centre of the fovea.
+  for (const phi of [0, Math.PI / 2]) {
+    line(Array.from({ length: 65 }, (_, i) => vertex(outer * (i / 32 - 1), phi)), 0.55);
+  }
+  line([new THREE.Vector3(), vertex(0, 0)], 0.84);
+  // The polar axis of SphereGeometry is +Y, rotate to the organism's +X.
+  const shell = new THREE.SphereGeometry(1, 64, 32, 0, Math.PI * 2, 0, outer);
+  shell.rotateZ(-Math.PI / 2);
+  cap.add(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({
+    color: 0x58f6da, transparent: true, opacity: 0.063, side: THREE.DoubleSide, depthWrite: false,
+  })));
+  return cap;
 }
 
-function renderVisibleTerrain(
-  ctx: CanvasRenderingContext2D,
-  cache: WorldRenderCache,
-  snapshot: WorldSnapshot,
-  width: number,
-  height: number,
-  viewport: WorldViewport,
-) {
-  const geometry = getLayoutGeometry(cache, width, height, snapshot.config.world_width);
-  const range = computeVisibleHexRange(geometry.layout, width, height, viewport);
-  const terrainMask = getTerrainMask(cache, snapshot);
-  const size = geometry.layout.size;
-
-  for (let variant = 0; variant < EARTH_VARIANTS.length; variant += 1) {
-    ctx.beginPath();
-    forEachVisibleCell(geometry, range, (index, centerX, centerY) => {
-      if (cellVariant(index, geometry.worldWidth, EARTH_VARIANTS.length) !== variant) return;
-      traceHex(ctx, centerX, centerY, size);
-    });
-    ctx.fillStyle = EARTH_VARIANTS[variant];
-    ctx.fill();
-  }
-
-  ctx.beginPath();
-  forEachVisibleCell(geometry, range, (_index, centerX, centerY) => {
-    traceHex(ctx, centerX, centerY, size);
+export function disposeObject(group: THREE.Object3D) {
+  group.removeFromParent();
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+      child.geometry.dispose();
+      child.material.dispose();
+    }
   });
-  ctx.strokeStyle = GRID_STROKE_COLOR;
-  ctx.lineWidth = GRID_STROKE_WIDTH;
-  ctx.stroke();
-
-  for (let variant = 0; variant < MOUNTAIN_VARIANTS.length; variant += 1) {
-    ctx.beginPath();
-    forEachVisibleCell(geometry, range, (index, centerX, centerY) => {
-      if (terrainMask[index] !== TERRAIN_WALL) return;
-      if (cellVariant(index, geometry.worldWidth, MOUNTAIN_VARIANTS.length) !== variant) return;
-      traceHex(ctx, centerX, centerY, size);
-    });
-    ctx.fillStyle = MOUNTAIN_VARIANTS[variant];
-    ctx.fill();
-    ctx.strokeStyle = WALL_STROKE_COLOR;
-    ctx.lineWidth = GRID_STROKE_WIDTH;
-    ctx.stroke();
-  }
-}
-
-function renderVisibleOrganisms(
-  ctx: CanvasRenderingContext2D,
-  cache: WorldRenderCache,
-  snapshot: WorldSnapshot,
-  focusedOrganismId: number | null,
-  width: number,
-  height: number,
-  viewport: WorldViewport,
-) {
-  const geometry = getLayoutGeometry(cache, width, height, snapshot.config.world_width);
-  const range = computeVisibleHexRange(geometry.layout, width, height, viewport);
-  const pad = geometry.layout.size;
-
-  for (const org of snapshot.organisms) {
-    const index = cellIndex(geometry.worldWidth, org.q, org.r);
-    const centerX = geometry.centerXs[index];
-    const centerY = geometry.centerYs[index];
-    if (
-      centerX < range.minX - pad ||
-      centerX > range.maxX + pad ||
-      centerY < range.minY - pad ||
-      centerY > range.maxY + pad
-    ) {
-      continue;
-    }
-    drawOrganism(ctx, org, centerX, centerY, geometry.layout.size, org.id === focusedOrganismId);
-  }
-}
-
-export function renderWorld(
-  ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
-  snapshot: WorldSnapshot | null,
-  focusedOrganismId: number | null,
-  viewport: WorldViewport,
-  visibility: RenderVisibility,
-  cache: WorldRenderCache,
-) {
-  const width = canvas.width;
-  const height = canvas.height;
-  ctx.clearRect(0, 0, width, height);
-
-  if (!snapshot) {
-    return;
-  }
-
-  const geometry = getLayoutGeometry(cache, width, height, snapshot.config.world_width);
-  const renderHighDetail = geometry.layout.size * viewport.zoom >= HIGH_DETAIL_MIN_SCREEN_HEX_PX;
-
-  ctx.save();
-  ctx.translate(width / 2 + viewport.panX, height / 2 + viewport.panY);
-  ctx.scale(viewport.zoom, viewport.zoom);
-  ctx.translate(-width / 2, -height / 2);
-  if (renderHighDetail) {
-    renderVisibleTerrain(ctx, cache, snapshot, width, height, viewport);
-    if (visibility.organisms) {
-      renderVisibleOrganisms(ctx, cache, snapshot, focusedOrganismId, width, height, viewport);
-    }
-  } else {
-    const terrainLayer = getTerrainLayer(cache, canvas, snapshot);
-    if (terrainLayer) {
-      ctx.drawImage(terrainLayer, 0, 0, width, height);
-      if (visibility.organisms) {
-        const organismLayer = getOrganismLayer(cache, canvas, snapshot, focusedOrganismId);
-        if (organismLayer) ctx.drawImage(organismLayer, 0, 0, width, height);
-      }
-    }
-  }
-
-  ctx.restore();
-}
-
-export function pickOrganismAtCanvasPoint(
-  snapshot: WorldSnapshot,
-  canvasWidth: number,
-  canvasHeight: number,
-  xPx: number,
-  yPx: number,
-  viewport: WorldViewport,
-): WorldOrganismState | null {
-  const layout = buildHexLayout(canvasWidth, canvasHeight, snapshot.config.world_width);
-  const point = toWorldSpace(xPx, yPx, canvasWidth, canvasHeight, viewport);
-
-  let best: { organism: WorldOrganismState; distance: number } | null = null;
-  for (const organism of snapshot.organisms) {
-    const center = hexCenter(layout, organism.q, organism.r);
-    const distance = Math.hypot(center.x - point.x, center.y - point.y);
-    if (distance > layout.size * ORGANISM_PICK_RADIUS_SCALE) continue;
-    if (!best || distance < best.distance) {
-      best = { organism, distance };
-    }
-  }
-
-  return best?.organism ?? null;
 }

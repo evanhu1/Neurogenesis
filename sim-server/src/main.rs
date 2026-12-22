@@ -16,9 +16,12 @@ use axum::{Json, Router};
 use clap::Parser;
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use sim_server::protocol::{ApiError, OrganismDetail, StreamFrame, WorldSnapshotView};
+use sim_server::protocol::{
+    ApiError, OrganismDetail, StreamControl, StreamFrame, TickDeltaView, WorldSnapshotView,
+};
+use std::collections::HashSet;
 use std::path::{Path as FsPath, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tower_http::cors::CorsLayer;
 use tracing::{error, info, warn};
@@ -27,14 +30,43 @@ use uuid::Uuid;
 use views::{ReadCtx, Recorder};
 use world_sim::{SimError, Simulation};
 
-/// Reporting-interval width minted for freshly-created worlds and assumed for
-/// worlds whose sidecar is absent. Matches the cli / eval default.
+/// Default report interval for new worlds and worlds missing a sidecar.
+/// Matches the CLI default.
 const DEFAULT_REPORT_EVERY: u64 = 10_000;
 
 #[derive(Clone)]
 struct AppState {
     world_root: Arc<PathBuf>,
     founder_genome_pool: Arc<Vec<OrganismGenome>>,
+    writers: Arc<Mutex<HashSet<String>>>,
+}
+
+// Keep the lease until the blocking save finishes, even if the browser goes
+// away. Two simultaneous streams must never rewind one another's world.
+struct Writer {
+    name: String,
+    writers: Arc<Mutex<HashSet<String>>>,
+}
+
+impl AppState {
+    fn writer(&self, name: &str) -> Result<Writer, AppError> {
+        valid_world_name(name)?;
+        if !self.writers.lock().unwrap().insert(name.to_owned()) {
+            return Err(AppError::Conflict(format!(
+                "world `{name}` is already running or saving"
+            )));
+        }
+        Ok(Writer {
+            name: name.to_owned(),
+            writers: self.writers.clone(),
+        })
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.writers.lock().unwrap().remove(&self.name);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -80,19 +112,15 @@ fn load_bundle(root: &FsPath, name: &str) -> Result<Loaded, AppError> {
     valid_world_name(name)?;
     let path = world_bin_path(root, name);
     if !path.exists() {
-        return Err(AppError::NotFound(format!("world `{name}` not found")));
+        return Err(AppError::NotFound(format!("world '{name}' not found")));
     }
-    let path_str = path.to_string_lossy();
-    let sim = views::load_world(&path_str)
-        .map_err(|e| AppError::BadRequest(format!("loading world `{name}`: {e}")))?;
-    let sidecar = views::sibling_metrics_path(&path_str);
-    let (report_every, recorder) = if FsPath::new(&sidecar).exists() {
-        let (report_every, recorder) = views::load_sidecar(&sidecar)
-            .map_err(|e| AppError::Internal(format!("loading metrics for `{name}`: {e}")))?;
-        (report_every, Some(recorder))
-    } else {
-        (DEFAULT_REPORT_EVERY, None)
-    };
+    let world = path.to_string_lossy();
+    let metrics = views::sibling_metrics_path(&world);
+    let (sim, recorder) = views::load_checkpoint(&world, Some(&metrics))
+        .map_err(|e| AppError::BadRequest(format!("loading world '{name}': {e:#}")))?;
+    let report_every = recorder
+        .as_ref()
+        .map_or(DEFAULT_REPORT_EVERY, |rec| rec.intervals.report_every());
     Ok(Loaded {
         sim,
         recorder,
@@ -100,23 +128,25 @@ fn load_bundle(root: &FsPath, name: &str) -> Result<Loaded, AppError> {
     })
 }
 
+fn load_for_update(root: &FsPath, name: &str) -> Result<Loaded, AppError> {
+    let mut loaded = load_bundle(root, name)?;
+    if loaded.recorder.is_none() {
+        loaded.recorder = Some(views::start_recording(&loaded.sim, loaded.report_every));
+    }
+    Ok(loaded)
+}
+
 fn save_bundle(
     root: &FsPath,
     name: &str,
     sim: &Simulation,
     recorder: Option<&Recorder>,
-    report_every: u64,
 ) -> Result<(), AppError> {
     let path = world_bin_path(root, name);
-    let path_str = path.to_string_lossy();
-    views::save_world(sim, &path_str)
-        .map_err(|e| AppError::Internal(format!("saving world `{name}`: {e}")))?;
-    if let Some(rec) = recorder {
-        let sidecar = views::sibling_metrics_path(&path_str);
-        views::save_sidecar(report_every, rec, &sidecar)
-            .map_err(|e| AppError::Internal(format!("saving metrics for `{name}`: {e}")))?;
-    }
-    Ok(())
+    let world = path.to_string_lossy();
+    let metrics = views::sibling_metrics_path(&world);
+    views::save_checkpoint(sim, &world, recorder.map(|rec| (rec, metrics.as_str())))
+        .map_err(|e| AppError::Internal(format!("saving world '{name}': {e:#}")))
 }
 
 /// Build a JSON `Response` from bytes a `views` read wrote (already a
@@ -135,7 +165,7 @@ fn run_read(
         recorder: loaded.recorder.as_ref(),
         report_every: loaded.report_every,
         format: views::output::Format::Json,
-        scaled: false,
+        scaled: loaded.sim.experiment_scaled(),
     };
     let mut buf = Vec::new();
     f(&ctx, &mut buf).map_err(|e| AppError::BadRequest(e.to_string()))?;
@@ -166,6 +196,7 @@ async fn blocking_read(
 #[derive(Debug)]
 enum AppError {
     NotFound(String),
+    Conflict(String),
     BadRequest(String),
     Internal(String),
 }
@@ -174,6 +205,7 @@ impl std::fmt::Display for AppError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AppError::NotFound(message)
+            | AppError::Conflict(message)
             | AppError::BadRequest(message)
             | AppError::Internal(message) => f.write_str(message),
         }
@@ -185,6 +217,7 @@ impl std::error::Error for AppError {}
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
+            AppError::Conflict(msg) => (StatusCode::CONFLICT, "conflict", msg),
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, "not_found", msg),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, "bad_request", msg),
             AppError::Internal(msg) => (StatusCode::INTERNAL_SERVER_ERROR, "internal", msg),
@@ -232,6 +265,9 @@ struct NewWorldRequest {
     scale: Option<[u32; 2]>,
     threads: Option<u32>,
     report_every: Option<u64>,
+    /// An explicit seed population, used only at world creation.
+    #[serde(default)]
+    founder_genomes: Vec<OrganismGenome>,
 }
 
 #[derive(Deserialize)]
@@ -291,8 +327,7 @@ struct Cli {
     /// Directory holding world files (`<name>.bin` + `<name>.metrics`).
     #[arg(long, default_value = "artifacts/worlds")]
     world_root: PathBuf,
-    /// Bincode-encoded `OrganismGenome` snapshot. When set,
-    /// every initial organism spawns with this genome.
+    /// Bincode-encoded OrganismGenome for all founders of new worlds.
     #[arg(long)]
     seed_genome_snapshot: Option<PathBuf>,
 }
@@ -345,6 +380,7 @@ fn new_state(cli: &Cli) -> Result<AppState, AppError> {
     Ok(AppState {
         world_root: Arc::new(cli.world_root.clone()),
         founder_genome_pool: Arc::new(founder_genome_pool),
+        writers: Arc::default(),
     })
 }
 
@@ -359,11 +395,13 @@ fn build_app(state: AppState) -> Router {
         .route("/worlds/{name}/stream", get(stream_world))
         .route("/worlds/{name}/state", get(read_state))
         .route("/worlds/{name}/turn", get(read_turn))
-        .route("/worlds/{name}/pillars", get(read_pillars))
+        .route("/worlds/{name}/scorecard", get(read_scorecard))
+        .route("/worlds/{name}/pillars", get(read_scorecard))
         .route("/worlds/{name}/eco", get(read_eco))
         .route("/worlds/{name}/lineage", get(read_lineage))
         .route("/worlds/{name}/genome", get(read_genome))
         .route("/worlds/{name}/timeseries", get(read_timeseries))
+        .route("/worlds/{name}/food", get(read_food))
         .route("/worlds/{name}/inspect/{id}", get(read_inspect))
         .route("/worlds/{name}/brain/{id}", get(read_brain))
         .route("/worlds/{name}/decide/{id}", get(read_decide))
@@ -413,23 +451,34 @@ async fn create_world(
     Json(req): Json<NewWorldRequest>,
 ) -> Result<Json<WorldResponse>, AppError> {
     let root = state.world_root.clone();
-    let founder_genome_pool = state.founder_genome_pool.clone();
-    let response =
-        tokio::task::spawn_blocking(move || build_new_world(&root, &founder_genome_pool, req))
-            .await
-            .map_err(|e| AppError::Internal(format!("create worker join error: {e}")))??;
+    let pool = state.founder_genome_pool.clone();
+    let writer = req
+        .name
+        .as_deref()
+        .map(|name| state.writer(name))
+        .transpose()?;
+    let response = tokio::task::spawn_blocking(move || {
+        let _writer = writer;
+        build_new_world(&root, &pool, req)
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("create worker join error: {e}")))??;
     Ok(Json(response))
 }
 
 fn build_new_world(
     root: &FsPath,
-    founder_genome_pool: &[OrganismGenome],
+    pool: &[OrganismGenome],
     req: NewWorldRequest,
 ) -> Result<WorldResponse, AppError> {
+    let seed = req.seed.unwrap_or(0);
     let name = req
         .name
-        .unwrap_or_else(|| format!("world-{}", Uuid::new_v4().simple()));
+        .unwrap_or_else(|| format!("seed-{seed}-{}", Uuid::new_v4().simple()));
     valid_world_name(&name)?;
+    if world_bin_path(root, &name).exists() {
+        return Err(AppError::Conflict(format!("world `{name}` already exists")));
+    }
 
     let config_path = req.config.unwrap_or_else(|| {
         sim_server::default_world_config_path()
@@ -456,19 +505,29 @@ fn build_new_world(
         config.num_organisms = pop;
     }
     let report_every = req.report_every.unwrap_or(DEFAULT_REPORT_EVERY);
-    if report_every == 0 {
+    if !req.founder_genomes.is_empty() && !pool.is_empty() {
         return Err(AppError::BadRequest(
-            "report_every must be greater than zero".to_owned(),
+            "the server already has a fixed founder genome".into(),
         ));
     }
-    let sim = Simulation::new_with_founder_genome_pool(
-        config,
-        req.seed.unwrap_or(0),
-        founder_genome_pool.to_vec(),
-    )?;
+    if req.founder_genomes.len() > 32 {
+        return Err(AppError::BadRequest(
+            "expected at most 32 founder genomes".into(),
+        ));
+    }
+    let founders = if pool.is_empty() {
+        req.founder_genomes
+    } else {
+        pool.to_vec()
+    };
+    if report_every == 0 {
+        return Err(AppError::BadRequest("report_every must be positive".into()));
+    }
+    let mut sim = Simulation::new_with_founder_genome_pool(config, seed, founders)?;
+    sim.set_experiment_scaled(req.scale.is_some());
     let recorder = views::start_recording(&sim, report_every);
-    save_bundle(root, &name, &sim, Some(&recorder), report_every)?;
-    let snapshot = sim.snapshot().into();
+    save_bundle(root, &name, &sim, Some(&recorder))?;
+    let snapshot = WorldSnapshotView::from(&sim);
     Ok(WorldResponse { name, snapshot })
 }
 
@@ -478,12 +537,22 @@ async fn get_snapshot(
 ) -> Result<Json<WorldSnapshotView>, AppError> {
     let root = state.world_root.clone();
     let view = tokio::task::spawn_blocking(move || -> Result<WorldSnapshotView, AppError> {
-        let loaded = load_bundle(&root, &name)?;
-        Ok(loaded.sim.snapshot().into())
+        let sim = load_bundle(&root, &name)?.sim;
+        Ok(WorldSnapshotView::from(&sim))
     })
     .await
     .map_err(|e| AppError::Internal(format!("snapshot worker join error: {e}")))??;
     Ok(Json(view))
+}
+
+fn organism_detail(sim: &Simulation, id: types::OrganismId) -> Option<OrganismDetail> {
+    let organism = sim.focused_organism(id)?;
+    Some(OrganismDetail {
+        turn: sim.turn(),
+        active_action_neuron_id: organism.last_action_taken.neuron_id(),
+        reproduction_ready: sim.reproduction_ready(&organism),
+        organism,
+    })
 }
 
 async fn get_organism(
@@ -492,17 +561,9 @@ async fn get_organism(
 ) -> Result<Json<OrganismDetail>, AppError> {
     let root = state.world_root.clone();
     let detail = tokio::task::spawn_blocking(move || -> Result<OrganismDetail, AppError> {
-        let loaded = load_bundle(&root, &name)?;
-        let organism = loaded
-            .sim
-            .focused_organism(types::OrganismId(id))
-            .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))?;
-        let active_action_neuron_id = Some(organism.last_action_symbol.action_neuron_id());
-        Ok(OrganismDetail {
-            turn: loaded.sim.turn(),
-            organism,
-            active_action_neuron_id,
-        })
+        let sim = load_bundle(&root, &name)?.sim;
+        organism_detail(&sim, types::OrganismId(id))
+            .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
     })
     .await
     .map_err(|e| AppError::Internal(format!("organism worker join error: {e}")))??;
@@ -515,30 +576,19 @@ async fn step_world(
     Json(req): Json<StepRequest>,
 ) -> Result<Json<WorldResponse>, AppError> {
     let root = state.world_root.clone();
+    let writer = state.writer(&name)?;
     let response = tokio::task::spawn_blocking(move || -> Result<WorldResponse, AppError> {
-        let mut loaded = load_bundle(&root, &name)?;
-        if loaded
-            .recorder
-            .as_ref()
-            .is_some_and(|rec| rec.recorded_through_turn != loaded.sim.turn())
-        {
-            loaded.recorder = Some(views::start_recording(&loaded.sim, loaded.report_every));
-        }
+        let _writer = writer;
+        let mut loaded = load_for_update(&root, &name)?;
         views::advance(
             &mut loaded.sim,
             loaded.recorder.as_mut(),
             req.count.max(1) as u64,
         );
-        save_bundle(
-            &root,
-            &name,
-            &loaded.sim,
-            loaded.recorder.as_ref(),
-            loaded.report_every,
-        )?;
+        save_bundle(&root, &name, &loaded.sim, loaded.recorder.as_ref())?;
         Ok(WorldResponse {
             name,
-            snapshot: loaded.sim.snapshot().into(),
+            snapshot: WorldSnapshotView::from(&loaded.sim),
         })
     })
     .await
@@ -552,15 +602,10 @@ async fn run_to_world(
     Json(req): Json<RunToRequest>,
 ) -> Result<Json<WorldResponse>, AppError> {
     let root = state.world_root.clone();
+    let writer = state.writer(&name)?;
     let response = tokio::task::spawn_blocking(move || -> Result<WorldResponse, AppError> {
-        let mut loaded = load_bundle(&root, &name)?;
-        if loaded
-            .recorder
-            .as_ref()
-            .is_some_and(|rec| rec.recorded_through_turn != loaded.sim.turn())
-        {
-            loaded.recorder = Some(views::start_recording(&loaded.sim, loaded.report_every));
-        }
+        let _writer = writer;
+        let mut loaded = load_for_update(&root, &name)?;
         let current = loaded.sim.turn();
         if req.turn > current {
             views::advance(
@@ -568,17 +613,11 @@ async fn run_to_world(
                 loaded.recorder.as_mut(),
                 req.turn - current,
             );
-            save_bundle(
-                &root,
-                &name,
-                &loaded.sim,
-                loaded.recorder.as_ref(),
-                loaded.report_every,
-            )?;
+            save_bundle(&root, &name, &loaded.sim, loaded.recorder.as_ref())?;
         }
         Ok(WorldResponse {
             name,
-            snapshot: loaded.sim.snapshot().into(),
+            snapshot: WorldSnapshotView::from(&loaded.sim),
         })
     })
     .await
@@ -610,12 +649,12 @@ async fn read_turn(
     .await
 }
 
-async fn read_pillars(
+async fn read_scorecard(
     Path(name): Path<String>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
     blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::pillars(c, &[], b))
+        run_read(l, |c, b| views::scorecard(c, &[], b))
     })
     .await
 }
@@ -636,6 +675,16 @@ async fn read_lineage(
 ) -> Result<Response, AppError> {
     blocking_read(state.world_root.clone(), name, |l| {
         run_read(l, |c, b| views::lineage(c, &[], b))
+    })
+    .await
+}
+
+async fn read_food(
+    Path(name): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Response, AppError> {
+    blocking_read(state.world_root.clone(), name, |l| {
+        run_read(l, |c, b| views::food(c, &[], b))
     })
     .await
 }
@@ -777,83 +826,115 @@ async fn stream_world(
     Query(q): Query<StreamQuery>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
-    valid_world_name(&name)?;
-    // Fail before the upgrade if the world is missing/unreadable.
+    let writer = state.writer(&name)?;
     let root = state.world_root.clone();
-    let name_check = name.clone();
-    let root_check = root.clone();
-    tokio::task::spawn_blocking(move || load_bundle(&root_check, &name_check).map(|_| ()))
+    let loaded = tokio::task::spawn_blocking(move || load_for_update(&root, &name))
         .await
-        .map_err(|e| AppError::Internal(format!("stream preflight join error: {e}")))??;
-
-    let tps = q.tps.unwrap_or(0);
-    Ok(ws.on_upgrade(move |socket| stream_loop(socket, root, name, tps)))
+        .map_err(|e| AppError::Internal(format!("stream load worker join error: {e}")))??;
+    Ok(ws.on_upgrade(move |socket| {
+        stream_loop(socket, state.world_root, writer, loaded, q.tps.unwrap_or(0))
+    }))
 }
 
-async fn stream_loop(socket: WebSocket, root: Arc<PathBuf>, name: String, tps: u32) {
-    let (root_load, name_load) = (root.clone(), name.clone());
-    let loaded =
-        match tokio::task::spawn_blocking(move || load_bundle(&root_load, &name_load)).await {
-            Ok(Ok(loaded)) => loaded,
-            Ok(Err(err)) => {
-                warn!("stream `{name}` failed to load world: {err}");
-                return;
-            }
-            Err(err) => {
-                error!("stream `{name}` load worker join error: {err}");
-                return;
-            }
-        };
-    let mut sim = loaded.sim;
-    let mut recorder = loaded.recorder;
-    let report_every = loaded.report_every;
-    if recorder
-        .as_ref()
-        .is_some_and(|rec| rec.recorded_through_turn != sim.turn())
-    {
-        recorder = Some(views::start_recording(&sim, report_every));
+fn delay(tps: u32) -> Duration {
+    if tps == 0 {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(1) / tps
     }
+}
 
+async fn stream_loop(
+    socket: WebSocket,
+    root: Arc<PathBuf>,
+    writer: Writer,
+    loaded: Loaded,
+    tps: u32,
+) {
+    use tokio::time::Instant;
+    let Loaded {
+        mut sim,
+        mut recorder,
+        ..
+    } = loaded;
     let (mut sender, mut receiver) = socket.split();
-    let initial = StreamFrame::StateSnapshot(sim.snapshot().into());
+    let initial = StreamFrame::StateSnapshot(WorldSnapshotView::from(&sim));
     if send_frame(&mut sender, &initial).await.is_err() {
         return;
     }
-
-    let step_delay = if tps > 0 {
-        Duration::from_millis((1000_u64 / tps as u64).max(1))
-    } else {
-        Duration::ZERO
-    };
-
+    drop(initial);
+    let mut step_delay = delay(tps);
+    let mut next_tick = Instant::now() + step_delay;
+    let mut next_detail = Instant::now();
+    let mut focus = None;
+    let mut paused = false;
     loop {
         tokio::select! {
             incoming = receiver.next() => {
                 match incoming {
+                    Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
+                        Ok(StreamControl::Pause) => { paused = true; break; }
+                        Ok(StreamControl::Speed { tps }) => {
+                            step_delay = delay(tps);
+                            next_tick = Instant::now() + step_delay;
+                        }
+                        Ok(StreamControl::Focus { id }) => {
+                            focus = id;
+                            next_detail = Instant::now();
+                        }
+                        Err(err) => warn!("invalid stream control: {err}"),
+                    },
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                     _ => {}
                 }
             }
-            _ = tokio::time::sleep(step_delay) => {
+            _ = tokio::time::sleep_until(next_tick) => {
+                next_tick = Instant::now() + step_delay;
                 let delta = views::tick_recording(&mut sim, recorder.as_mut());
-                if send_frame(&mut sender, &StreamFrame::TickDelta(delta.into()))
+                let frame = StreamFrame::TickDelta(TickDeltaView::new(delta, &sim));
+                if send_frame(&mut sender, &frame).await.is_err() {
+                    break;
+                }
+            }
+        }
+        if let Some(id) = focus.filter(|_| Instant::now() >= next_detail) {
+            if let Some(detail) = organism_detail(&sim, id) {
+                if send_frame(&mut sender, &StreamFrame::OrganismDetail(detail))
                     .await
                     .is_err()
                 {
                     break;
                 }
+                next_detail = Instant::now() + Duration::from_millis(65);
+            } else {
+                focus = None;
             }
         }
     }
 
-    // Persist the advanced world + sidecar so the stream leaves the file at its
-    // current turn, exactly as a `step`/`run-to` would.
-    let _ = tokio::task::spawn_blocking(move || {
-        if let Err(err) = save_bundle(&root, &name, &sim, recorder.as_ref(), report_every) {
-            warn!("stream `{name}` failed to persist world on close: {err}");
-        }
+    let turn = sim.turn();
+    let result = tokio::task::spawn_blocking(move || {
+        let result = save_bundle(&root, &writer.name, &sim, recorder.as_ref());
+        drop(writer);
+        result
     })
-    .await;
+    .await
+    .map_err(|err| AppError::Internal(err.to_string()))
+    .and_then(|r| r);
+    let frame = match result {
+        Ok(()) => StreamFrame::Saved { turn },
+        Err(err) => {
+            error!("stream save failed: {err}");
+            StreamFrame::Error(ApiError {
+                code: "save_failed".to_owned(),
+                message: err.to_string(),
+            })
+        }
+    };
+    if paused {
+        let _ = send_frame(&mut sender, &frame).await;
+        let _ = sender.close().await;
+    }
 }
 
 async fn send_frame(
@@ -867,7 +948,7 @@ async fn send_frame(
             .map_err(|_| ()),
         Err(err) => {
             error!("failed to serialize stream frame: {err}");
-            Ok(())
+            Err(())
         }
     }
 }

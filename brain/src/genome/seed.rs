@@ -1,76 +1,66 @@
+use super::sanitization::reconcile_synapse_count;
 use super::*;
 
 pub fn generate_seed_genome<R: Rng + ?Sized>(
     config: &SeedGenomeConfig,
     rng: &mut R,
 ) -> OrganismGenome {
-    let num_neurons = config.num_neurons.min(MAX_INTER_NEURONS) as usize;
+    let num_neurons = config.num_neurons.min(MAX_INTER_NEURONS);
     let max_synapses = max_possible_synapses(num_neurons);
-    let mut hidden_nodes = (0..num_neurons)
-        .map(|index| HiddenNodeGene {
-            id: seed_hidden_gene_node_id(index as u32),
-            bias: sample_initial_bias(rng),
-            log_time_constant: sample_initial_log_time_constant(rng),
-            activation_fn: ActivationFunction::default(),
-            plasticity_receptor: 0.0,
-            feedback_receptors: types::zero_feedback_receptors(),
-        })
-        .collect::<Vec<_>>();
-    hidden_nodes.sort_unstable_by_key(|node| node.id);
+    let inter_biases = (0..num_neurons).map(|_| sample_initial_bias(rng)).collect();
+    let inter_log_time_constants = (0..num_neurons)
+        .map(|_| sample_initial_log_time_constant(rng))
+        .collect();
     let action_biases = (0..ACTION_COUNT)
         .map(|_| sample_initial_bias(rng))
         .collect();
 
     let mut genome = OrganismGenome {
+        topology: TopologyGenes {
+            num_neurons,
+            num_synapses: config.num_synapses.min(max_synapses),
+            vision_distance: config.vision_distance,
+            recurrent_inputs: config.recurrent_inputs,
+        },
         lifecycle: LifecycleGenes {
-            plasticity_maturity_ticks: config.plasticity_maturity_ticks,
+            body_color: sample_body_color(rng),
+            age_of_maturity: config.age_of_maturity,
+            body_mass: config.body_mass,
+            max_organism_age: config.max_organism_age,
         },
         plasticity: PlasticityGenes {
-            initial_learning_rate: config.initial_learning_rate,
+            hebb_eta_gain: config.hebb_eta_gain,
             juvenile_eta_scale: config.juvenile_eta_scale,
             eligibility_retention: config.eligibility_retention,
-            fast_weight_retention: config.fast_weight_retention,
-            action_temperature_scale: config.action_temperature_scale,
             max_weight_delta_per_tick: config.max_weight_delta_per_tick,
             synapse_prune_threshold: config.synapse_prune_threshold,
         },
+        mutation_rates: MutationRateGenes {
+            age_of_maturity: config.mutation_rate_age_of_maturity,
+            body_mass: config.mutation_rate_body_mass,
+            max_organism_age: config.mutation_rate_max_organism_age,
+            vision_distance: config.mutation_rate_vision_distance,
+            recurrent_inputs: config.mutation_rate_recurrent_inputs,
+            hebb_eta_gain: config.mutation_rate_hebb_eta_gain,
+            juvenile_eta_scale: config.mutation_rate_juvenile_eta_scale,
+            inter_bias: config.mutation_rate_inter_bias,
+            inter_update_rate: config.mutation_rate_inter_update_rate,
+            eligibility_retention: config.mutation_rate_eligibility_retention,
+            synapse_prune_threshold: config.mutation_rate_synapse_prune_threshold,
+            synapse_weight_perturbation: config.mutation_rate_synapse_weight_perturbation,
+            add_synapse: config.mutation_rate_add_synapse,
+            remove_synapse: config.mutation_rate_remove_synapse,
+            remove_neuron: config.mutation_rate_remove_neuron,
+            add_neuron_split_edge: config.mutation_rate_add_neuron_split_edge,
+            max_weight_delta_per_tick: config.mutation_rate_max_weight_delta_per_tick,
+        },
         brain: BrainTopology {
-            hidden_nodes,
+            inter_biases,
+            inter_log_time_constants,
             action_biases,
-            value_bias: 0.0,
             edges: Vec::new(),
-            feedback_channels: Vec::new(),
         },
     };
-    if config.num_synapses > 0 {
-        if let Some(hidden) = genome.brain.hidden_nodes.first() {
-            genome.brain.edges.push(SynapseGene {
-                innovation: connection_innovation_id(
-                    hidden.id,
-                    hidden.id,
-                    SynapseTiming::PreviousTick,
-                ),
-                pre_node_id: hidden.id,
-                post_node_id: hidden.id,
-                timing: SynapseTiming::PreviousTick,
-                weight: super::synapse_creation::sample_synapse_weight(
-                    INITIAL_SYNAPSE_EXCITATORY_PROBABILITY,
-                    rng,
-                ),
-                plasticity_coefficient: 1.0,
-                enabled: true,
-            });
-        }
-    }
-    let seeded_recurrent = genome.brain.edges.len();
-    super::synapse_creation::add_synapse_genes(
-        &mut genome,
-        (config.num_synapses as usize)
-            .min(max_synapses)
-            .saturating_sub(seeded_recurrent),
-        rng,
-    );
-    super::sanitization::sort_synapse_genes(&mut genome.brain.edges);
-    debug_assert_genome_well_formed(&genome);
+    reconcile_synapse_count(&mut genome, rng);
     genome
 }

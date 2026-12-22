@@ -1,14 +1,11 @@
-//! `sweep` run mode: run a cartesian grid of config overrides × seeds, score
-//! each cell's pillars (mean ± spread across the seed cohort, matching how the
-//! eval scores), and write a run-result file. Jobs run in parallel, bounded to
-//! the machine's parallelism; each job uses a single intent thread so the
-//! parallelism comes from running many independent worlds at once.
+//! Run each combination of configuration overrides and seeds, aggregate
+//! ecological outcomes across seeds and write a result file. `--jobs` caps
+//! concurrent worlds. `--threads` sets intent threads per world.
 
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
 use metrics::{
-    compute_pillar_scores, derive_interval_metrics, ingest_tick, register_founders, Ledger,
-    PillarScores,
+    compute_scorecard, ingest_tick, register_founders, IntervalSeries, Ledger, Scorecard,
 };
 use serde_json::{json, Value};
 use std::io::Write;
@@ -18,17 +15,21 @@ use std::sync::Mutex;
 use world_sim::Simulation;
 
 /// The raw windowed metrics a sweep ranks on (no [0,1] interpretation).
-const METRIC_KEYS: [&str; 3] = [
-    "successful_attack_rate",
-    "action_effectiveness",
-    "learning_slope",
+const METRIC_KEYS: [&str; 5] = [
+    "plant_consumption_rate",
+    "prey_consumption_rate",
+    "carrion_consumption_rate",
+    "attack_opportunity_rate",
+    "offspring_survival_rate",
 ];
 
-fn metric(p: &PillarScores, key: &str) -> f64 {
+fn metric(p: &Scorecard, key: &str) -> f64 {
     let value = match key {
-        "successful_attack_rate" => p.mean_successful_attack_rate,
-        "action_effectiveness" => p.mean_action_effectiveness,
-        "learning_slope" => p.mean_learning_slope,
+        "plant_consumption_rate" => p.outcomes.plant_consumption_rate,
+        "prey_consumption_rate" => p.outcomes.prey_consumption_rate,
+        "carrion_consumption_rate" => p.outcomes.carrion_consumption_rate,
+        "attack_opportunity_rate" => p.outcomes.attack_opportunity_rate,
+        "offspring_survival_rate" => p.outcomes.offspring_survival_rate,
         other => unreachable!("metric() called with key outside METRIC_KEYS: {other}"),
     };
     value.unwrap_or(f64::NAN)
@@ -43,7 +44,7 @@ struct Job {
 struct JobOutcome {
     cell_idx: usize,
     seed: u64,
-    pillars: Option<PillarScores>,
+    scorecard: Option<Scorecard>,
     error: Option<String>,
 }
 
@@ -221,16 +222,16 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
                     report_every,
                     threads,
                 ) {
-                    Ok(pillars) => JobOutcome {
+                    Ok(scorecard) => JobOutcome {
                         cell_idx: job.cell_idx,
                         seed: job.seed,
-                        pillars: Some(pillars),
+                        scorecard: Some(scorecard),
                         error: None,
                     },
                     Err(e) => JobOutcome {
                         cell_idx: job.cell_idx,
                         seed: job.seed,
-                        pillars: None,
+                        scorecard: None,
                         error: Some(e.to_string()),
                     },
                 };
@@ -265,24 +266,20 @@ fn run_cell_seed(
     to: u64,
     report_every: u64,
     threads: u32,
-) -> Result<PillarScores> {
+) -> Result<Scorecard> {
     let mut config = views::world_config_from_raw_overrides(world_raw, seed_genome_raw, overrides)?;
     config.intent_parallel_threads = threads;
     let mut sim = Simulation::new(config, seed).map_err(|e| anyhow!("{e}"))?;
 
     let mut ledger = Ledger::new();
     register_founders(&mut ledger, sim.organisms());
-    let mut behavior_intervals = Vec::new();
+    let mut history = IntervalSeries::new(report_every);
     for _ in 0..to {
         let delta = sim.tick();
-        let turn = sim.turn();
-        let _ = ingest_tick(&mut ledger, turn, &delta, sim.action_records());
-        if turn.is_multiple_of(report_every) || turn == to {
-            behavior_intervals.push(ledger.take_behavior_interval(turn));
-        }
+        ingest_tick(&mut ledger, &mut history, &delta, sim.action_records());
     }
-    let intervals = derive_interval_metrics(&behavior_intervals);
-    Ok(compute_pillar_scores(&intervals))
+    let intervals = history.snapshot();
+    Ok(compute_scorecard(&intervals))
 }
 
 /// Cartesian product of `[(key, [values])]` → `[[(key, value)]]`.
@@ -328,11 +325,11 @@ fn build_result(
     config_path: &str,
     outcomes: &[JobOutcome],
 ) -> Value {
-    // Per-cell collected pillar scores.
-    let mut by_cell: Vec<Vec<&PillarScores>> = vec![Vec::new(); cells.len()];
+    // Keep the raw per-seed outcomes so a pooled average cannot hide extinction.
+    let mut by_cell: Vec<Vec<&Scorecard>> = vec![Vec::new(); cells.len()];
     let mut errors: Vec<Value> = Vec::new();
     for o in outcomes {
-        match &o.pillars {
+        match &o.scorecard {
             Some(p) => by_cell[o.cell_idx].push(p),
             None => errors.push(json!({
                 "cell": overrides_obj(&cells[o.cell_idx]),
@@ -342,7 +339,7 @@ fn build_result(
         }
     }
 
-    let mean_of = |scores: &[&PillarScores], key: &str| -> Option<f64> {
+    let mean_of = |scores: &[&Scorecard], key: &str| -> Option<f64> {
         let vals: Vec<f64> = scores
             .iter()
             .map(|p| metric(p, key))
@@ -409,6 +406,10 @@ fn build_result(
         "seeds": seeds,
         "baseline": overrides_obj(&cells[baseline_idx]),
         "cells": cell_values,
+        "runs": outcomes.iter().filter_map(|run| run.scorecard.as_ref().map(|card| json!({
+            "overrides": overrides_obj(&cells[run.cell_idx]),
+            "seed": run.seed, "scorecard": card,
+        }))).collect::<Vec<_>>(),
         "errors": errors,
     })
 }
@@ -426,8 +427,8 @@ fn print_table(out: &mut impl Write, result: &Value) -> Result<()> {
     let cells = result["cells"].as_array().cloned().unwrap_or_default();
     writeln!(
         out,
-        "{:<32} {:>11} {:>9} {:>11} {:>12}",
-        "cell", "attack_rate", "act_eff", "learn_slope", "Δattack"
+        "{:<32} {:>9} {:>9} {:>9} {:>9} {:>9} {:>12}",
+        "cell", "plant", "prey", "carrion", "attack", "survival", "Δplant_rate"
     )?;
     for c in &cells {
         let label = c["overrides"]
@@ -441,9 +442,7 @@ fn print_table(out: &mut impl Write, result: &Value) -> Result<()> {
             .unwrap_or_default();
         let m = |key: &str| c["metrics"][key]["mean"].as_f64();
         let fmt = |v: Option<f64>| v.map(|x| format!("{x:.4}")).unwrap_or_else(|| "NA".into());
-        let fmt_slope =
-            |v: Option<f64>| v.map(|x| format!("{x:.6}")).unwrap_or_else(|| "NA".into());
-        let dattack = c["delta_vs_baseline"]["successful_attack_rate"].as_f64();
+        let dplant = c["delta_vs_baseline"]["plant_consumption_rate"].as_f64();
         let star = if c["is_baseline"].as_bool().unwrap_or(false) {
             "*"
         } else {
@@ -451,12 +450,14 @@ fn print_table(out: &mut impl Write, result: &Value) -> Result<()> {
         };
         writeln!(
             out,
-            "{star}{:<31} {:>11} {:>9} {:>11} {:>12}",
+            "{star}{:<31} {:>9} {:>9} {:>9} {:>9} {:>9} {:>12}",
             label,
-            fmt(m("successful_attack_rate")),
-            fmt(m("action_effectiveness")),
-            fmt_slope(m("learning_slope")),
-            dattack
+            fmt(m("plant_consumption_rate")),
+            fmt(m("prey_consumption_rate")),
+            fmt(m("carrion_consumption_rate")),
+            fmt(m("attack_opportunity_rate")),
+            fmt(m("offspring_survival_rate")),
+            dplant
                 .map(|x| format!("{x:+.4}"))
                 .unwrap_or_else(|| "—".into()),
         )?;

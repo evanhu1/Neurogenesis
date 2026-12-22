@@ -1,149 +1,150 @@
 # NeuroGenesis
 
-**Goal:** evolve brains capable of symbolic computation, grounded in English,
-so that researcher and organism share a common language. A population of small
-recurrent plastic networks whose entire sensor/motor interface is lowercase
-English text must acquire — within a single lifetime, from in-stream
-demonstrations — string operations named by English words (`copy`, `reve`,
-`rota`, `dupl`, `cyph`), then execute them on queries it has never seen. The
-endgame is a lineage that reads instructions we write and computes what they
-mean, with nothing hand-wired between us and it.
+NeuroGenesis simulates a population of neural organisms living in a continuous
+three-dimensional habitat. Organisms look around, steer, eat plants and carrion,
+hunt, and invest energy in offspring. Reproduction and death determine which
+genomes survive. The only founders enter at world creation. A population that
+goes extinct stays extinct.
 
-## Method
+The ecology follows the self-reproducing simulation in `c1ecc79`, with the
+simpler Hebbian brain from before reinforcement learning. Historical research
+records in [research/](research/) describe earlier experiments and have been
+preserved. Older world files, metric sidecars and controller snapshots use
+different spatial and neural layouts. Start a fresh world for this version.
 
-Three coupled mechanisms, one per axis of open-endedness:
+## Explore a world
 
-1. **Bottomless learning signal.** Lifetime learning is self-supervised
-   predictive coding: the learner's own prediction against the next observed
-   character. No saturating scalar reward, no teacher signal the environment
-   did not emit, no BPTT, no weight transport. Plasticity is three-factor and
-   strictly local (eligibility traces × postsynaptic signal).
-2. **Co-evolutionary difficulty ratchet.** The environment evolves under
-   selection alongside the brains: an adversarial *forge* population
-   (word-distribution genomes over a shared 64-word English lexicon, plus a
-   long-range repetition knob that injects exact-repeat memory demands)
-   biases each generation's training panels toward text the brains have not
-   mastered. Development and sealed audits always evaluate the neutral
-   generator, so measurement integrity is preserved. No hand-authored
-   curriculum.
-3. **Genome complexification under selection.** Search is fitness-scalar-free
-   asexual ecology over WANN-NEAT genomes: atomic task success events compete
-   for a finite population of offspring slots; exact elites plus fixed-K
-   tournaments allocate reproduction; structural mutation (add/delete node and
-   connection, delay-relay operator, ten heritable bounded activation
-   functions) complexifies topology without any complexity objective.
+Run these commands from the repository root in separate terminals.
 
-The hex-grid ecological world simulator (`world-sim`, `sim-server`,
-`web-client`) is retained as the long-term grounding substrate beyond text.
-Determinism is absolute: fixed config + seed = bit-identical results.
-
-## Achieved to date
-
-- **Lifetime adaptation supported.** Archived hard-passage results improve
-  from 95 to 101 to 105 to 112 targets at 32/64/96/192 passes. Marginal gains
-  diminish; unbounded or linear capability scaling is not established.
-- **Generated-passage prediction.** Archived sealed accuracy is 63–73% on
-  newly sampled snippets. Frozen-genome exposure sweeps rise from 17% at one
-  pass to 78% at 32 passes. One pass is not a no-learning control, and passage
-  adaptation does not establish acquisition of a reusable operation.
-- **Context-integration ceiling mapped.** Exact-task Markov ceilings on the
-  hard passage: k=1 → 64/150, k=2 → 120, k=3 → 141. Champions at 112 already
-  exceed the 1-char ceiling via leaky-membrane temporal integration — with
-  zero recurrent edges.
-- **Co-evolution machinery exists; v1 interpretation revised.** The original
-  forge scorer used a different learning-rule default from learner evaluation,
-  and its repetition draw was incorrectly scaled. Repaired v1 inherits learner
-  settings and records learning-update telemetry. Demonstrating a retained
-  capability ratchet remains an open research goal. Schema 15 also repairs
-  co-evolution's genome-policy forwarding; earlier comparisons need remeasurement.
-- **Symbolic measurement repaired.** Schema v9 measures answer content, END,
-  and complete answers separately. Autonomous probes are the default;
-  teacher-forced prediction remains diagnostic. Demonstrations repeat across
-  passes. Historical scores do not establish a memory wall, and the canonical
-  cipher lacks enough demonstration coverage for the old 90% gate. New randomized
-  binding studies failed acquisition; fixed-copy controls also failed execution.
-- **Fixed copying replicated; acquisition remains unestablished.** One frozen
-  lineage with seeded generic history copies about 85% of fresh two-letter
-  queries, including repeats. Opposite demonstrations induce no nontrivial
-  reversals. The budget-limited deeper-history comparison fails the reversal
-  execution floor. An ideal readout proves four-bank representational sufficiency
-  only; learned operation meaning remains unproved.
-- **Engine performance.** ~1.35 G-synapse-ops/s aggregate on 14 cores (~80%
-  utilization ceiling at current job sizes, cause measured: rayon join
-  plumbing between short generation phases); four profile-guided bit-exact
-  optimizations worth −26% wall time on full-scale runs; `target-cpu=native`
-  verified bit-exact at an additional −8%.
-
-## Next
-
-Follow the [revised brief](research/BRIEF.md): establish elementary autonomous
-execution, then causal operation acquisition with randomized bindings and paired
-demonstration controls; establish composition; then demonstrate retained co-evolutionary
-progress. Test existing hidden-learning mechanisms before adding structural
-plasticity. Preserve compact encodings and batch-friendly evaluation, and scale
-a mechanism only after reproducible acquisition gains.
-
-Full decision ledger and experiment records: [`research/`](research/).
-Current objective and constraints: [`research/BRIEF.md`](research/BRIEF.md).
-
-## Structure
-
-- `task-library/`: brain- and optimizer-independent environments —
-  `next_token_prediction` (English acquisition; forge substrate) and
-  `symbolic_compute` (English-named operations taught by demonstration).
-- `brain/`: WANN-NEAT genome encoding/expression, leaky-integrator recurrent
-  evaluation, three-factor local plasticity, predictive-coding mode.
-- `evolution/`: the sole generic task adapter; asexual ticket ecology;
-  adversarial co-evolution (`co_ecology`).
-- `types/`, `config/`: shared symbolic/genome/runtime types; canonical
-  configuration.
-- `cli/`: sole headless research interface (`ecology` + `world` namespaces).
-- `world-sim/`, `metrics/`, `views/`, `sim-server/`, `web-client/`: the
-  deterministic hex-grid ecological simulator and visualization stack.
-
-## Run
-
-```bash
-cargo build -p cli --release
-
-# Generated-passage adaptation (self-supervised)
-./target/release/cli ecology next-token \
-  --seed 101 --population 512 --generations 200 \
-  --predictive-coding true --learning-passes 32 \
-  --generalize true --snippet-length 32 \
-  --training-instances 8 --out-dir artifacts/research/runs
-
-# Symbolic operations from demonstration (north star)
-./target/release/cli ecology symbolic \
-  --seed 7 --population 512 --generations 200 \
-  --predictive-coding true --learning-passes 8 \
-  --ops copy,reve,rota,dupl,cyph --word-len 4 \
-  --training-instances 8 --out-dir artifacts/research/runs
-
-# Co-evolutionary forging (adversarial environment)
-./target/release/cli ecology next-token \
-  --seed 7 --population 1024 --generations 200 \
-  --predictive-coding true --learning-passes 12 \
-  --generalize true --snippet-length 48 --training-instances 8 \
-  --coevolve true --forge-population 24 --out-dir artifacts/research/runs
-
-# Hex-grid world simulator (stateless, world-as-file)
-./target/release/cli world new --seed 7 --out artifacts/worlds/base.bin
-./target/release/cli world run-to 500 --in artifacts/worlds/base.bin
+```sh
+cargo run --release -p sim-server
 ```
 
-Read [docs/cli.md](docs/cli.md) before using the CLI. See
-[docs/evaluation-tasks.md](docs/evaluation-tasks.md) for the task boundary.
+```sh
+cd web-client
+npm ci
+npm run dev
+```
 
-## Development
+Open the local URL printed by Vite, normally [127.0.0.1:5173](http://127.0.0.1:5173).
+The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
 
-```bash
+- Choose **Run** or step forward while paused. Moving the speed slider changes
+  the active stream. **Pause** waits for the server to save the world.
+- Drag to orbit, right-drag to pan, and scroll to zoom. **Overview** frames a
+  single copy of the periodic cube. **Habitat** returns to a close view.
+- Click an organism to follow it. The translucent cap shows its current field of
+  view. The inspector shows the last input its brain actually sensed, before
+  that turn's movement or rotation. A dashed circle marks the angles for eating
+  and attacking. Press **Esc** to stop following.
+- **Inspect** shows whether the selected organism can reproduce now and how
+  much energy a split requires. **Find** accepts `reproduction_ready == 1`.
+  **Scorecard** reports meals, attacks and survival in the saved world.
+- Green rosettes are plants, amber remains are edible, rocks block movement,
+  and red spines damage organisms. Toggle layers to look past obstructions.
+- Click a founder lineage to cycle through its living members. The live counts
+  follow the stream. Historical charts update when the world is saved.
+
+The server keeps worlds in `artifacts/worlds/` by default. The browser remembers
+the most recently opened world. Each **New world** gets its own file. Enter a
+seed to replay a particular starting population. To inspect a CLI run, put
+its `.bin` and matching `.metrics` in the server's world directory, then
+choose **Refresh** under **Saved worlds** and select its name while paused.
+
+Pause and select an organism, then choose **Save #ID** under **Founders**.
+The browser keeps up to 32 distinct inherited genomes in selection order.
+Learned synaptic weights stay with the original organism. To seed a new
+population, check **Use saved founders** before choosing **New world**.
+Each initial organism samples uniformly from that list. Saving or removing
+a genome has no effect on existing worlds. Alternatively, start the server
+with `--seed-genome-snapshot PATH` for
+one fixed bincode-encoded `OrganismGenome` shared by all new founders. A server
+with a fixed genome rejects a second set of founders from the browser.
+
+## How the simulation works
+
+The canonical parameters live in [config/world.toml](config/world.toml) and
+[config/seed_genome.toml](config/seed_genome.toml). The default habitat is a
+cube 40 units across with 2,000 founders. Plant energy, action costs, temperature
+and density are tuned for encounters in three dimensions. Movement is free
+along all three axes. The simulation has no gravity or fluid dynamics.
+
+- **Geometry.** Positions are floating-point `[x, y, z]` coordinates. Crossing
+  any face wraps to the opposite face. Orientations are unit quaternions in
+  `[x, y, z, w]` order. Local +X is forward, +Y is up, and +Z is right.
+  Movement uses swept sphere collisions, including across the seams. The
+  spatial index only accelerates searches. It never snaps a body to a site.
+- **Vision.** A radial 170° field extends 85° from the nose in every direction.
+  A central 30° half-angle field and eight surrounding sectors each sense red,
+  green, blue and shape. Depth and opacity determine the signal. Sight range
+  starts at five units and can evolve between one and ten. Eat and Attack
+  share a 90° cone and a reach of 1.45 units. The settings `vision_fov_deg`
+  and `interaction_fov_deg` use **full** angles. Set the latter to 60° to
+  align interactions with the central visual sector.
+- The **brain** has 43 input slots. The 36 visual channels are joined by
+  contact ahead, energy, health, energy change, reproduction readiness and
+  two previous-action inputs. Eight output logits compete with an implicit
+  idle choice. Optional Hebbian learning changes weights during life.
+- **Recurrence** starts off in freshly generated founders. The inherited
+  `recurrent_inputs` switch starts with a 1% chance of flipping at each birth.
+  When off, the previous Forward and Eat inputs read zero, hidden neurons
+  replace their state each turn, and hidden-to-hidden edges stay dormant.
+  When on, those inputs and any inherited recurrent connections are available,
+  and hidden neurons can integrate over time. A new organism starts with fresh
+  neural state. Explicitly saved founders preserve the switch they evolved.
+- **Actions.** Each decision selects idle, yaw left/right, pitch up/down,
+  forward, eat, attack or reproduce. The selected motor output sets the stride
+  or turning angle continuously. Movement conflicts favor higher confidence,
+  with ties resolved by organism ID.
+- **Ecology.** Fertility determines plant sites. Eaten plants regrow at their
+  original coordinates after a delay, waiting when occupied. Large organisms
+  pay higher metabolic costs. Body color is a visual trait only. Attacks can
+  transfer retained energy on a kill. Old age and hazards can leave carrion.
+- **Reproduction** is an immediate, even energy split. A parent needs space
+  for offspring and one body mass of energy after paying the action cost.
+  With the initial mass and cost this requires 300.4 energy at decision time.
+  The readiness input signals both conditions. If a prior birth claims the
+  last opening, Reproduce is excluded before action sampling. A newborn
+  inherits a mutated genome and acts starting next turn. Age of maturity
+  controls the learning schedule and pruning only.
+
+The canonical tick order is in
+[Simulation::tick](world-sim/src/turn/mod.rs). The same configuration,
+founder set and seed reproduce the same trajectory on the same build. Saving
+and resuming preserves the random generator, plasticity, survival cohorts and
+plant regrowth. The metric sidecar is bound to the exact world bytes.
+
+## Run headless
+
+Read the [CLI guide](docs/cli.md) for file, metric and sweep semantics.
+
+```sh
+cargo build --release -p cli
+CLI=./target/release/cli
+WORLD=artifacts/worlds/example.bin
+$CLI new --seed 7 --report-every 200 --out "$WORLD"
+$CLI run-to 2000 --in "$WORLD"
+$CLI state --in "$WORLD"
+$CLI scorecard --in "$WORLD"
+$CLI lineage --in "$WORLD"
+$CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$WORLD"
+```
+
+## Workspace
+
+| Component | Responsibility |
+| --- | --- |
+| [config](config/) and [types](types/) | Configuration, shared geometry, genomes and world data |
+| [brain](brain/) | Genome mutation and expression, optional recurrence and plasticity |
+| [world-sim](world-sim/) | Habitat generation, perception, interactions and lifecycle |
+| [metrics](metrics/) and [views](views/) | Lifetime accounting, reporting intervals and shared queries |
+| [cli](cli/) | Headless simulation, comparison runs and interactive terminal |
+| [sim-server](sim-server/) | HTTP snapshots, persisted worlds and live WebSocket updates |
+| [web-client](web-client/) | React controls, Three.js habitat and brain inspector |
+
+```sh
 cargo check --workspace
 cargo test --workspace
-make fmt
 make lint
 cd web-client && npm run typecheck && npm run build
 ```
-
-Generated outputs belong under `artifacts/`. Durable hypotheses, methods, and
-conclusions belong under `research/`.
