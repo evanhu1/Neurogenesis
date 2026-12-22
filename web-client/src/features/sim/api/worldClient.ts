@@ -7,10 +7,12 @@ import type {
   ApiWorldResponse,
   ApiWorldSnapshot,
   EcoView,
+  FindField,
   FindResult,
   GenomeView,
   LineageView,
   ScorecardView,
+  SeriesColumn,
   StreamControl,
   StreamFrame,
   TimeseriesData,
@@ -81,12 +83,12 @@ export const worldClient = {
   getEco: (name: string) => request<EcoView>(worldPath(name, 'eco')),
   getLineage: (name: string) => request<LineageView>(worldPath(name, 'lineage')),
   getGenome: (name: string) => request<GenomeView>(worldPath(name, 'genome', { drift: 'true' })),
-  getTimeseries: (name: string, cols?: string[], last?: number) =>
+  getTimeseries: (name: string, cols?: readonly SeriesColumn[], last?: number) =>
     request<TimeseriesData>(worldPath(name, 'timeseries', {
       cols: cols?.length ? cols.join(',') : undefined,
       last,
     })),
-  find: (name: string, expr: string, limit?: number, fields?: string[]) =>
+  find: (name: string, expr: string, limit?: number, fields?: readonly FindField[]) =>
     request<FindResult>(worldPath(name, 'find', {
       expr,
       limit,

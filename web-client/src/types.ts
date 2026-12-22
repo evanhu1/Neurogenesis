@@ -534,7 +534,36 @@ export type GenomeView = {
   drift?: Record<string, number>;
 };
 
-export type TimeseriesData = Record<string, (number | null)[]>;
+export const SERIES_COLUMNS = [
+  'population',
+  'descendants',
+  'food',
+  'births',
+  'deaths',
+  'consumptions',
+  'predations',
+  'reproductions',
+  'plant_consumption_rate',
+  'prey_consumption_rate',
+  'carrion_consumption_rate',
+  'attack_opportunity_rate',
+  'offspring_survival_rate',
+  'pop',
+] as const;
+
+export type SeriesColumn = (typeof SERIES_COLUMNS)[number];
+export type TimeseriesData = Partial<Record<SeriesColumn, (number | null)[]>>;
+
+export const DEFAULT_SERIES: readonly SeriesColumn[] = [
+  'population', 'food', 'plant_consumption_rate', 'prey_consumption_rate', 'carrion_consumption_rate',
+];
+
+export const FIND_FIELDS = [
+  'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation', 'species',
+  'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'vision',
+  'body_mass', 'reproduction_ready', 'recurrent_inputs', 'hebb_eta', 'hue',
+] as const;
+export type FindField = (typeof FIND_FIELDS)[number];
 
 export type FindRow = Record<string, number | boolean>;
 export type FindResult = { matched: number; shown: number; rows: FindRow[] };

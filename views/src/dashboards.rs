@@ -200,6 +200,10 @@ pub fn genome(
     Ok(())
 }
 
+const DEFAULT_SERIES: &str =
+    "population,food,plant_consumption_rate,prey_consumption_rate,carrion_consumption_rate";
+const INTERVAL_POPULATION: &str = "pop";
+
 type SampleColumn = fn(&EcoSample) -> u32;
 const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
     ("population", |x| x.population),
@@ -222,9 +226,7 @@ pub fn timeseries(
     if last == Some(0) {
         return Err(anyhow!("--last must be >= 1"));
     }
-    let cols = columns.unwrap_or(
-        "population,food,plant_consumption_rate,prey_consumption_rate,carrion_consumption_rate",
-    );
+    let cols = columns.unwrap_or(DEFAULT_SERIES);
 
     let rec = ctx
         .recorder
@@ -240,7 +242,7 @@ pub fn timeseries(
     for name in cols.split(',').map(str::trim) {
         let series = if let Some((_, field)) = SAMPLE_COLUMNS.iter().find(|(key, _)| *key == name) {
             samples.iter().map(|row| field(row) as f64).collect()
-        } else if name == "pop" {
+        } else if name == INTERVAL_POPULATION {
             rec.intervals
                 .iter()
                 .skip(offset)
@@ -257,7 +259,7 @@ pub fn timeseries(
                 .iter()
                 .map(|(key, _)| *key)
                 .chain(RATES.iter().map(|(key, _)| *key))
-                .chain(["pop"])
+                .chain([INTERVAL_POPULATION])
                 .collect::<Vec<_>>()
                 .join(" ");
             return Err(anyhow!("unknown column `{name}`; valid: {names}"));

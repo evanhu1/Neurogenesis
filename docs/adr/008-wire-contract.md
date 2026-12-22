@@ -26,6 +26,12 @@ For vitals, compare the producer's field order with the tuple labels even
 when consecutive fields share a numeric type. Keep instrumentation required
 because the server depends on the instrumented reporting path.
 
+The view field enum, sample columns, outcome rate table, interval
+population and default series determine the browser query vocabulary.
+Derive TypeScript request keys and the Find hint from those checked lists.
+Keep free-form predicates as input to the Rust expression parser. The
+search table selects positions in addition to the CLI defaults.
+
 Use the existing source parsers for this check. Deriving bindings with a
 new Rust code generator would require annotations across domain crates and
 special handling for geometry and UI-only types.
@@ -36,7 +42,7 @@ Change the Rust owner, the client declaration and any affected normalizer in
 one commit. Update the supported mappings in `scripts/check-wire.py` if the
 encoding changes. The check covers the typed HTTP bodies and stream variants
 used by the simulation controls. JSON assembled by reporting functions,
-query strings, numeric ranges, runtime values and unsupported custom Serde
+query encoding, numeric ranges, runtime values and unsupported custom Serde
 encodings still require review. Replay actual frames after changes to the
 normalizers, compare the reconstructed snapshot with a saved read and check
 the gap and survivor-order errors.

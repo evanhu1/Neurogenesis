@@ -10,6 +10,9 @@ RUST = (
     "types/src/lib.rs",
     "types/src/space.rs",
     "config/src/config.rs",
+    "views/src/selection.rs",
+    "views/src/dashboards.rs",
+    "metrics/src/intervals.rs",
 )
 CLIENT = Path("web-client/src/types.ts")
 ROOTS = {
@@ -129,8 +132,46 @@ def rust_shape(item, resolve, tuple_fields):
     return variants
 
 
+def strings(node):
+    return [
+        part.text[1:-1].decode()
+        for part in nodes(node)
+        if part.type in {"string_literal", "string"}
+    ]
+
+
+def check_queries(rust, constants, client_root, errors):
+    fields = rust.get("Field")
+    if not fields or 'serialize_all = "snake_case"' not in attributes(fields):
+        errors.append("expected a snake_case view Field enum")
+        return
+    names = [
+        re.sub(r"(?<!^)([A-Z])", r"_\1", name(item)).lower()
+        for item in fields.child_by_field_name("body").named_children
+        if item.type == "enum_variant"
+    ]
+    columns = []
+    for key in ("SAMPLE_COLUMNS", "RATES", "INTERVAL_POPULATION"):
+        columns.extend(constants.get(key, []))
+    defaults = ",".join(constants.get("DEFAULT_SERIES", [])).split(",")
+    expected = {
+        "FIND_FIELDS": names,
+        "SERIES_COLUMNS": columns,
+        "DEFAULT_SERIES": defaults,
+    }
+    actual = {
+        name(item): strings(item.child_by_field_name("value"))
+        for item in nodes(client_root)
+        if item.type == "variable_declarator" and name(item) in expected
+    }
+    for key, labels in expected.items():
+        if labels != actual.get(key):
+            errors.append(f"{key} must match the query vocabulary {labels}")
+
+
 def main():
     rust = {}
+    constants = {}
     vitals = []
     ids = set()
     max_founders = None
@@ -149,8 +190,11 @@ def main():
             if item.text.startswith(b"id_newtype!"):
                 macro = item.named_children[0]
                 ids.add(macro.named_children[1].named_children[0].text.decode())
-            if item.type == "const_item" and name(item) == "MAX_FOUNDERS":
-                max_founders = item.child_by_field_name("value").text
+            if item.type == "const_item":
+                value = item.child_by_field_name("value")
+                constants[name(item)] = strings(value)
+                if name(item) == "MAX_FOUNDERS":
+                    max_founders = value.text
             if item.type in {"struct_item", "enum_item"}:
                 rust[name(item)] = item
     root = parser("typescript").parse(CLIENT.read_bytes()).root_node
@@ -162,6 +206,7 @@ def main():
     pending = ROOTS.copy()
     visited = set()
     errors = []
+    check_queries(rust, constants, root, errors)
 
     founders = Path("web-client/src/features/sim/founders.ts")
     if not max_founders or not any(
@@ -213,7 +258,9 @@ def main():
     for error in sorted(errors):
         print(f"{CLIENT}: {error}", file=sys.stderr)
     if not errors:
-        print(f"Checked {len(visited)} Rust and TypeScript wire declarations")
+        print(
+            f"Checked {len(visited)} Rust and TypeScript wire declarations and query vocabulary"
+        )
     return bool(errors)
 
 

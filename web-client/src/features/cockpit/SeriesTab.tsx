@@ -1,35 +1,17 @@
 import { useCallback, useState } from 'react';
+import { DEFAULT_SERIES, SERIES_COLUMNS, type SeriesColumn } from '../../types';
 import { formatFloat } from '../../presentation';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 import { Sparkline, TabFrame, type TabProps } from './primitives';
 
-const SERIES_COLUMNS = [
-  'population',
-  'descendants',
-  'food',
-  'births',
-  'deaths',
-  'consumptions',
-  'predations',
-  'reproductions',
-  'plant_consumption_rate',
-  'prey_consumption_rate',
-  'carrion_consumption_rate',
-  'attack_opportunity_rate',
-  'offspring_survival_rate',
-  'pop',
-] as const;
-
-const DEFAULT_SERIES = ['population', 'food', 'plant_consumption_rate', 'prey_consumption_rate', 'carrion_consumption_rate'];
-
 export function SeriesTab({ worldName, revision }: TabProps) {
-  const [cols, setCols] = useState<string[]>(DEFAULT_SERIES);
+  const [cols, setCols] = useState<readonly SeriesColumn[]>(DEFAULT_SERIES);
   const load = useCallback((name: string) => worldClient.getTimeseries(name, cols), [cols]);
   const read = useRead(worldName, load, { revision });
   const data = read.data;
 
-  const toggle = (col: string) => {
+  const toggle = (col: SeriesColumn) => {
     setCols(prev => {
       if (!prev.includes(col)) return [...prev, col];
       return prev.length === 1 ? prev : prev.filter(c => c !== col);

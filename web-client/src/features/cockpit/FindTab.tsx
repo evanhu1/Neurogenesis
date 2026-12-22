@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatFloat, SectionLabel } from '../../presentation';
-import type { OrganismId } from '../../types';
+import { FIND_FIELDS, type OrganismId } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 
@@ -63,8 +63,7 @@ export function FindTab({
           </button>
         </div>
         <p className="text-[11px] leading-4 text-ink/55">
-          Use id, x, y, z, energy, health, age, generation, species, consumptions, plant, prey, reproductions,
-          neurons, synapses, vision, hue, hebb_eta, body_mass, reproduction_ready or recurrent_inputs (0 or 1). Join comparisons with and/or.
+          {`Use ${FIND_FIELDS.join(', ')}. Compare reproduction_ready and recurrent_inputs with 0 or 1. Join comparisons with and/or.`}
         </p>
       </div>
 

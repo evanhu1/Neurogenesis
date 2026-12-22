@@ -371,3 +371,13 @@ a busy machine cannot establish a performance improvement.
   fail. Repeated the eight earlier violations, the 26 comment locations and
   a three-file cycle. Cycle reports now follow imports in the same direction
   as the graph. Ruff and the real architecture, comment and wire lints passed.
+
+- **Query vocabulary.** Compared the server's 22 search fields and
+  14 columns with the browser controls. Added the missing `max_health`
+  hint and checked all field names, column names and default order against
+  Rust. Projected every field and requested all series, the five defaults,
+  an empty result and two errors. The returned data matched. Six new
+  disposable contract violations and all eleven earlier ones failed.
+  Panel output differed only in the intended hint relative to the previous
+  UI. Repeated column changes, session and replay checks, the Rust suite,
+  CLI and HTTP comparisons, Clippy, type checking and release builds.
