@@ -11,8 +11,7 @@
     "start": "vite build && vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.180.0"

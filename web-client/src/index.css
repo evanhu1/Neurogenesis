@@ -1,81 +1,48 @@
-@import '@fontsource-variable/outfit/index.css';
-@import '@fontsource-variable/jetbrains-mono/index.css';
+@import '@fontsource-variable/hanken-grotesk/index.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@layer utilities {
-  .scrollbar-none {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-  .scrollbar-none::-webkit-scrollbar {
-    display: none;
-  }
-}
-
 @layer base {
-  * {
-    box-sizing: border-box;
+  :root {
+    color-scheme: dark;
   }
 
   body {
-    margin: 0;
-  }
-
-  ::selection {
-    background: rgba(21, 128, 61, 0.18);
+    background: #0b2430;
+    color: #e4f0ef;
+    font: 13px/19px 'Hanken Grotesk Variable', system-ui, sans-serif;
+    overflow: hidden;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: theme('colors.scrollbar') transparent;
+    scrollbar-color: #24505f transparent;
   }
 
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  ::selection {
+    background: rgba(245, 224, 166, 0.28);
   }
 
-  ::-webkit-scrollbar-thumb {
-    border-radius: 3px;
-    background: theme('colors.scrollbar');
+  :focus-visible {
+    outline: 2px solid #f5e0a6;
+    outline-offset: 2px;
   }
 
-  ::-webkit-scrollbar-track {
-    background: transparent;
+  input[type='number'] {
+    appearance: textfield;
   }
 
-  input[type='range'] {
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
+  input::-webkit-inner-spin-button {
+    display: none;
   }
 
-  input[type='range']::-webkit-slider-track {
-    height: 3px;
-    border-radius: 2px;
-    background: #d2e1dc;
+  summary::-webkit-details-marker {
+    display: none;
   }
 
-  input[type='range']::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: theme('colors.accent');
-    margin-top: -5px;
-    cursor: pointer;
+  dialog::backdrop {
+    background: rgba(3, 14, 20, 0.7);
   }
-
-  input[type='range']:disabled::-webkit-slider-thumb {
-    background: #b3ac9b;
-    cursor: not-allowed;
-  }
-}
-
-button:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 2px solid #13b89e;
-  outline-offset: 2px;
 }

@@ -3,12 +3,14 @@ import type {
   FounderEntry,
   OrganismDetail,
   OrganismId,
+  SpeciesId,
   WorldResponse,
   WorldSnapshot,
 } from '../../types';
 import { openStream, RequestError, worldClient, type WorldStream } from './api/worldClient';
 import { founderStatus, loadFounders, storeFounders } from './founders';
-import { addSample, type SpeciesPopulationPoint } from './history';
+import { worldLabel } from '../../ui/format';
+import { addSample, lineageColorsOf, type SpeciesPopulationPoint } from './history';
 import { loadPersistedWorldName, persistWorldName } from './storage';
 
 const SPEED_LEVELS = [2, 8, 30, 60, 120] as const;
@@ -21,8 +23,11 @@ type WorldDisplay = {
   resetCamera: () => void;
 };
 
+type Command = 'opening' | 'creating' | 'advancing';
+
 type Activity =
-  | { kind: 'idle' | 'pending' }
+  | { kind: 'idle' }
+  | { kind: 'pending'; command: Command }
   | { kind: 'running' | 'pausing'; stream: WorldStream };
 
 type State = {
@@ -31,6 +36,7 @@ type State = {
   snapshot: WorldSnapshot | null;
   focus: { id: OrganismId; detail: OrganismDetail | null } | null;
   speciesPopulationHistory: SpeciesPopulationPoint[];
+  lineageColors: Readonly<Record<string, string>>;
   speedLevelIndex: number;
   founderPool: FounderEntry[];
   savedTurn: number | null;
@@ -56,6 +62,7 @@ export function createWorldSession() {
     snapshot: null,
     focus: null,
     speciesPopulationHistory: [],
+    lineageColors: {},
     speedLevelIndex: 1,
     founderPool: loadFounders(),
     savedTurn: null,
@@ -66,6 +73,7 @@ export function createWorldSession() {
   let display: WorldDisplay | null = null;
   let initialized = false;
   let mounted = false;
+  let lineageCursor: { id: SpeciesId; index: number } | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
   let current = controller();
@@ -79,7 +87,8 @@ export function createWorldSession() {
     return {
       ...view,
       isRunning: 'stream' in activity,
-      activity: activity.kind,
+      pending: activity.kind === 'pending' ? activity.command
+        : activity.kind === 'pausing' ? 'saving' as const : null,
       speedLevels: SPEED_LEVELS,
       focusedOrganismId: focus?.id ?? null,
       focusedOrganism: focus?.detail?.organism ?? null,
@@ -91,6 +100,8 @@ export function createWorldSession() {
       setSpeedLevelIndex,
       step,
       focusOrganism,
+      focusLineage,
+      dismissError,
       defocusOrganism,
       saveFounder,
       deleteFounderEntry,
@@ -128,6 +139,7 @@ export function createWorldSession() {
       snapshot: latest,
       focus: lost ? null : state.focus,
       speciesPopulationHistory: addSample(state.speciesPopulationHistory, latest),
+      lineageColors: { ...state.lineageColors, ...lineageColorsOf(latest.organisms) },
     });
   }
 
@@ -146,6 +158,10 @@ export function createWorldSession() {
       snapshot,
       focus: switching ? null : state.focus,
       speciesPopulationHistory: addSample(switching ? [] : state.speciesPopulationHistory, snapshot),
+      lineageColors: {
+        ...(switching ? {} : state.lineageColors),
+        ...lineageColorsOf(snapshot.organisms),
+      },
       ...saved(snapshot.turn),
     });
   }
@@ -179,12 +195,24 @@ export function createWorldSession() {
 
   function focusOrganism(id: OrganismId) {
     if (!findOrganism(latest, id)) {
-      update({ errorText: `Organism #${id} is no longer alive.` });
+      update({ errorText: `Organism ${id} is no longer alive.` });
       return;
     }
     display?.setFocusedOrganismId(id);
     if (state.focus?.id !== id) update({ focus: { id, detail: null } });
     void refreshFocus();
+  }
+
+  function focusLineage(id: SpeciesId) {
+    const members = latest?.organisms.filter(organism => organism.species_id === id);
+    if (!members?.length) return;
+    const index = lineageCursor?.id === id ? (lineageCursor.index + 1) % members.length : 0;
+    lineageCursor = { id, index };
+    focusOrganism(members[index].id);
+  }
+
+  function dismissError() {
+    update({ errorText: null });
   }
 
   function startStream(name: string) {
@@ -271,9 +299,9 @@ export function createWorldSession() {
     stream()?.send({ type: 'Speed', tps: SPEED_LEVELS[next] });
   }
 
-  async function runFileCommand(fallback: string, run: () => Promise<void>) {
+  async function runFileCommand(command: Command, fallback: string, run: () => Promise<void>) {
     if (!mounted || state.activity.kind !== 'idle') return;
-    update({ activity: { kind: 'pending' } });
+    update({ activity: { kind: 'pending', command } });
     try {
       await run();
     } catch (err) {
@@ -285,9 +313,17 @@ export function createWorldSession() {
 
   async function openWorld(name: string) {
     if (!name) return;
-    await runFileCommand('Failed to open world', async () => {
+    await runFileCommand('opening', 'Failed to open world', async () => {
       update({ errorText: null });
-      commit({ name, snapshot: await worldClient.getSnapshot(name) }, 'adopt');
+      let snapshot: WorldSnapshot;
+      try {
+        snapshot = await worldClient.getSnapshot(name);
+      } catch (err) {
+        if (!(err instanceof RequestError)) throw err;
+        const { title, tag } = worldLabel(name);
+        throw new Error(`Could not open ${title}${tag && ` ${tag}`}. An older build may have saved it. Details: ${err.message}`);
+      }
+      commit({ name, snapshot }, 'adopt');
     });
   }
 
@@ -300,7 +336,7 @@ export function createWorldSession() {
   }
 
   function createWorld(seedInput?: string, seedFromFounders = false) {
-    return runFileCommand('Failed to create world', async () => {
+    return runFileCommand('creating', 'Failed to create world', async () => {
       update({ errorText: null });
       commit(await requestWorld(seedInput, seedFromFounders), 'adopt');
     });
@@ -309,7 +345,7 @@ export function createWorldSession() {
   function step(count: number) {
     const { worldName } = state;
     if (!worldName || !Number.isFinite(count)) return;
-    void runFileCommand('Failed to step world', async () => {
+    void runFileCommand('advancing', 'Failed to step world', async () => {
       commit(await worldClient.step(worldName, Math.max(1, Math.floor(count))), 'advance');
       await refreshFocus();
     });
@@ -353,11 +389,13 @@ export function createWorldSession() {
         const snapshot = await worldClient.getSnapshot(name);
         commit({ name, snapshot }, 'adopt');
         return;
-      } catch {
+      } catch (err) {
         if (!mounted) return;
+        if (!(err instanceof RequestError)) throw err;
         persistWorldName(null);
       }
     }
+    update({ activity: { kind: 'pending', command: 'creating' } });
     commit(await requestWorld(), 'adopt');
   }
 
@@ -365,7 +403,7 @@ export function createWorldSession() {
     mounted = true;
     if (!initialized) {
       initialized = true;
-      void runFileCommand('Failed to create world', restore);
+      void runFileCommand('opening', 'Failed to open world', restore);
     }
     return () => {
       mounted = false;

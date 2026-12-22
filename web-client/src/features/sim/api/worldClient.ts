@@ -48,6 +48,8 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(`Cannot reach the simulation server at ${apiBase}. Start sim-server, then try again.`);
   });
   const text = await response.text();
   let parsed: unknown;

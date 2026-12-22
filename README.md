@@ -48,32 +48,34 @@ npm run dev
 Open the local URL printed by Vite, normally [127.0.0.1:5173](http://127.0.0.1:5173).
 The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
 
-- Choose **Run** or step forward while paused. Moving the speed slider changes
-  the active stream. **Pause** waits for the server to save the world.
-- Drag to orbit, right-drag to pan, and scroll to zoom. **Overview** frames a
-  single copy of the periodic cube. **Habitat** returns to a close view.
+- Choose **Run**, or press **Space**. **Pause** waits for the server to save the
+  world. While paused, **Advance** runs a number of turns without drawing them.
+- Drag to orbit, right-drag to pan, and scroll to zoom. **Whole world** frames a
+  single copy of the periodic cube. **View** hides layers and lists the controls.
 - Click an organism to follow it. The translucent cap shows its current field of
-  view. The inspector shows the last input its brain actually sensed, before
-  that turn's movement or rotation. A dashed circle marks the angles for eating
-  and attacking. Press **Esc** to stop following.
-- **Inspect** shows whether the selected organism can reproduce now and how
-  much energy a split requires. **Find** accepts `reproduction_ready == 1`.
-  **Scorecard** reports meals, attacks and survival in the saved world.
+  view. The panel shows its energy, brain, genome and the last input its brain
+  actually sensed, before that turn's movement or rotation. A dotted circle marks
+  the angles for eating and attacking. Press **Esc** to stop following.
+- **Ecology** shows population, food and causes of death. **Behavior** reports
+  meals, attacks and survival. **Evolution** shows lineages, generations and
+  inherited traits. **Find** accepts predicates such as `reproduction_ready == 1`.
 - Green rosettes are plants, amber remains are edible, rocks block movement,
   and red spines damage organisms. Toggle layers to look past obstructions.
-- Click a founder lineage to cycle through its living members. The live counts
-  follow the stream. Historical charts update when the world is saved.
+- The strip beside the turn count stacks the population by founder lineage, in
+  each lineage's mean body color. Click a band to cycle through its living members.
+  The live counts follow the stream. Historical charts update when the world is saved.
 
 The server keeps worlds in `artifacts/worlds/` by default. The browser remembers
-the most recently opened world. Each **New world** gets its own file. Enter a
-seed to replay a particular starting population. To inspect a CLI run, put
-its `.bin` and matching `.metrics` in the server's world directory, then
-choose **Refresh** under **Saved worlds** and select its name while paused.
+the most recently opened world. The menu at the top left creates and opens
+worlds. Each new world gets its own file. Enter a seed to replay a particular
+starting population. To inspect a CLI run, put its `.bin` and matching `.metrics`
+in the server's world directory, then select its name under **Saved worlds**
+while paused.
 
-Pause and select an organism, then choose **Save #ID** under **Founders**.
+Pause and select an organism, then choose **Save genome**.
 The browser keeps up to 32 distinct inherited genomes in selection order.
 Learned synaptic weights stay with the original organism. To seed a new
-population, check **Use saved founders** before choosing **New world**.
+population, check **Start from saved genomes** before choosing **Create**.
 Each initial organism samples uniformly from that list. Saving or removing
 a genome has no effect on existing worlds. Alternatively, start the server
 with `--seed-genome-snapshot PATH` for

@@ -54,16 +54,24 @@ export class BrainRenderer {
     this.dragState = null;
   };
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, private readonly interactive: boolean) {
     this.canvas = canvas;
+    if (interactive) this.listen();
+    this.resizeObserver = new ResizeObserver(() => this.syncSize());
+    this.resizeObserver.observe(canvas);
+    this.syncSize();
+    void document.fonts.load('18px "Hanken Grotesk Variable"').then(() => {
+      if (!this.disposed) this.draw();
+    });
+  }
+
+  private listen(): void {
+    const { canvas } = this;
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('mousedown', this.onMouseDown);
     canvas.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('mouseup', this.onMouseUp);
     canvas.addEventListener('mouseleave', this.onMouseUp);
-    this.resizeObserver = new ResizeObserver(() => this.syncSize());
-    this.resizeObserver.observe(canvas);
-    this.syncSize();
   }
 
   setBrain(
@@ -112,7 +120,7 @@ export class BrainRenderer {
 
   private draw(): void {
     const ctx = this.canvas.getContext('2d');
-    if (ctx) renderBrain(ctx, this.layout, this.transform);
+    if (ctx) renderBrain(ctx, this.layout, this.transform, this.interactive);
   }
 
   private syncSize(): void {

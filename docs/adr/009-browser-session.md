@@ -47,10 +47,23 @@ The layer toggles share one immutable default with the renderer. The brain
 renderer computes its node positions and outgoing connections once for
 each new set of inputs. Pan, zoom and resize reuse that layout.
 
-Lineage colors are a pure function of the numeric founder ID. The session
-keeps the sampled counts. The control panel chooses up to ten series from
-the focus, living pins and population rank. For long histories it preserves
-the endpoints and the first low and high in each time bucket, in order.
+A lineage wears the mean body color of its living members, so the panels match
+the animals in the water. The renderer treats body colors as linear light, so
+the session encodes the mean for CSS. It merges each sample into the previous
+colors. Extinct lineages keep theirs until the world changes. The strip shows
+up to twelve lineages, ranked by their size now or midway through the record,
+plus the followed one. It stacks them by founder ID so that bands hold their
+order, and folds the rest together. Long histories are thinned from the newest
+sample backward, which keeps the latest count exact.
+
+A pending file operation names its command so the controls can say what is
+happening. If the server cannot be reached on startup, keep the remembered
+world name for a retry. Forget it only when the server rejects the world.
+
+The side panel stays mounted while an organism replaces it, which preserves
+the open tab and search. Reads pause while it is hidden. The brain renderer
+has a static mode for the panel, which leaves the wheel to the page, and an
+interactive mode for the expanded view.
 
 Classify every browser module by its responsibility. Model code depends
 only on other pure model code. Transport can also use other transport
