@@ -19,15 +19,18 @@ Run `make lint-comments` alone or `make lint` with Clippy. The check uses
 `uv` to run a pinned Tree-sitter parser and grammar package against tracked
 and non-ignored new files. It inspects Rust, TypeScript, JavaScript, JSX,
 Python, shell, Make, TOML, JSON, YAML, CSS and HTML including embedded styles
-and scripts. It also checks Git ignore lines and Markdown HTML comments.
+and scripts. It checks shell recipes, YAML run blocks, Git ignore lines
+and Markdown HTML comments too.
 
 ## Consequences
 
 The initial lint needs a Python runtime and parser wheels, which uv caches.
 Cargo restores its boilerplate when allowed to update the lockfile. Locked
-builds leave the file untouched. The lint recognizes only Cargo's exact
-generated two-line prefix. Authored comments in the lockfile still fail.
-Program strings used by help, output formatting and archival replay remain data.
+builds leave the file untouched. The check rejects every lockfile comment.
+After a dependency change or an unlocked build, run `make fmt`. It removes
+only Cargo's exact generated two-line prefix. Other comments remain visible
+to the lint. Program strings used by help, output formatting and archival
+replay remain data.
 
 The following invariants explain changes that would otherwise look local.
 

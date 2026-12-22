@@ -1,5 +1,6 @@
 import re
 import sys
+from pathlib import Path
 
 from sources import nodes, parser, project_files
 
@@ -26,6 +27,8 @@ LANGUAGES = {
     "Makefile": "make",
     ".yaml": "yaml",
     ".yml": "yaml",
+    ".gitignore": "ignore",
+    ".md": "markdown",
 }
 
 
@@ -35,57 +38,64 @@ CARGO_HEADER = (
 )
 
 
-def comment_ranges(source, language):
+def offsets(source, language, *, embedded=False):
+    if language in {"ignore", "markdown"}:
+        pattern = rb"(?m)^#.*" if language == "ignore" else rb"<!--"
+        for match in re.finditer(pattern, source):
+            yield match.start()
+        return
+
     for node in nodes(parser(language).parse(source).root_node):
         if node.type in {"comment", "line_comment", "block_comment"}:
             if (
-                language in {"python", "bash"}
+                not embedded
+                and language in {"python", "bash"}
                 and node.start_byte == 0
                 and node.text.startswith((b"#!/", b"#! /"))
             ):
                 continue
-            yield node.start_byte, node.end_byte
+            yield node.start_byte
         elif language == "make" and node.type == "shell_text":
-            for start, end in comment_ranges(node.text, "bash"):
-                yield node.start_byte + start, node.start_byte + end
+            for offset in offsets(node.text, "bash", embedded=True):
+                yield node.start_byte + offset
         elif language == "html" and node.type == "raw_text":
-            embedded = "css" if node.parent.type == "style_element" else "javascript"
-            for start, end in comment_ranges(node.text, embedded):
-                yield node.start_byte + start, node.start_byte + end
-
-
-def comments(path, source):
-    language = LANGUAGES.get(path.name, LANGUAGES.get(path.suffix))
-    if language:
-        header = (
-            len(CARGO_HEADER)
-            if path.name == "Cargo.lock" and source.startswith(CARGO_HEADER)
-            else 0
-        )
-        for start, end in comment_ranges(source, language):
-            if start >= header:
-                yield start, end
-    elif path.name == ".gitignore":
-        for match in re.finditer(rb"(?m)^#.*", source):
-            yield match.span()
-    elif path.suffix == ".md":
-        for match in re.finditer(rb"<!--", source):
-            yield match.span()
+            nested = "css" if node.parent.type == "style_element" else "javascript"
+            for offset in offsets(node.text, nested, embedded=True):
+                yield node.start_byte + offset
+        elif language == "yaml" and node.type == "block_mapping_pair":
+            key = node.child_by_field_name("key")
+            value = node.child_by_field_name("value")
+            if (
+                key
+                and key.text == b"run"
+                and value
+                and value.text.startswith((b"|", b">"))
+            ):
+                header, _, script = value.text.partition(b"\n")
+                for offset in offsets(script, "bash", embedded=True):
+                    yield value.start_byte + len(header) + 1 + offset
 
 
 def main():
+    if sys.argv[1:] == ["--format-lockfile"]:
+        path = Path("Cargo.lock")
+        source = path.read_bytes()
+        if source.startswith(CARGO_HEADER):
+            path.write_bytes(source.removeprefix(CARGO_HEADER))
+        return 0
+
     failed = False
     for path in project_files():
-        if (
-            path.suffix not in LANGUAGES
-            and path.name not in LANGUAGES
-            and path.suffix != ".md"
-            and path.name != ".gitignore"
-        ):
+        language = LANGUAGES.get(path.name, LANGUAGES.get(path.suffix))
+        if language is None:
             continue
         source = path.read_bytes()
-        for start, _ in comments(path, source):
-            line = source.count(b"\n", 0, start) + 1
+        if path.name == "Cargo.lock" and source.startswith(CARGO_HEADER):
+            print(
+                f"{path}: run make fmt to remove the generated header", file=sys.stderr
+            )
+        for offset in offsets(source, language):
+            line = source.count(b"\n", 0, offset) + 1
             print(f"{path}:{line}: comments are prohibited", file=sys.stderr)
             failed = True
     return int(failed)

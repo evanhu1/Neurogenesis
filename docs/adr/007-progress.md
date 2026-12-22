@@ -346,3 +346,12 @@ a busy machine cannot establish a performance improvement.
   All three benchmark names ran unchanged in Criterion test mode. Setting
   its output directory avoids a second unlocked Cargo metadata invocation.
   Formatting, all lints and the 24 workspace tests passed.
+
+- **Strict comment ban.** An unlocked build restored Cargo's generated
+  prefix and passed the previous check. The lint now rejects those two
+  lines. `make fmt` restored the exact tracked bytes and kept an unrelated
+  comment in a disposable copy for review. Active build examples now lock
+  dependency resolution. Added YAML shell blocks to syntax coverage.
+  A local exercise caught all 26 comment sites in 18 temporary inputs
+  without rejecting shebangs, URLs, literal delimiters or color values.
+  Checked formatting, Ruff, actionlint and the clean repository lint.

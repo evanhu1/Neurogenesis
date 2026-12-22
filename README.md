@@ -36,7 +36,7 @@ different spatial and neural layouts. Start a fresh world for this version.
 Run these commands from the repository root in separate terminals.
 
 ```sh
-cargo run --release -p sim-server
+cargo run --locked --release -p sim-server
 ```
 
 ```sh
@@ -138,7 +138,7 @@ plant regrowth. The metric sidecar is bound to the exact world bytes.
 Read the [CLI guide](docs/cli.md) for file, metric and sweep semantics.
 
 ```sh
-cargo build --release -p cli
+cargo build --locked --release -p cli
 CLI=./target/release/cli
 WORLD=artifacts/worlds/example.bin
 $CLI new --seed 7 --report-every 200 --out "$WORLD"

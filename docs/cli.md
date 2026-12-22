@@ -24,7 +24,7 @@ Independent CLI processes must use distinct output paths.
 Build and run the CLI from the repository root.
 
 ```sh
-cargo build --release -p cli
+cargo build --locked --release -p cli
 CLI=./target/release/cli
 $CLI help
 ```

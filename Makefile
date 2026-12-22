@@ -4,6 +4,7 @@ PYTHON = uv run --no-project --python 3.12 --with tree-sitter-language-pack==0.9
 
 fmt:
 	cargo fmt --all
+	$(PYTHON) scripts/check-comments.py --format-lockfile
 
 lint-comments:
 	$(PYTHON) scripts/check-comments.py
