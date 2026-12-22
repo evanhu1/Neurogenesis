@@ -110,15 +110,12 @@ along all three axes. The simulation has no gravity or fluid dynamics.
   range starts at five units and can evolve between one and ten.
 - **Reach.** Eat and Attack share a 90° cone and a reach of 1.45 units.
   `interaction_fov_deg` sets the full angle of that cone.
-- The **brain** has seven body inputs, plus red, green and blue inputs for
-  each visual receptor. The body inputs are
-  contact ahead, energy, health, energy change, reproduction readiness and
-  two feedback inputs. Five motor neurons activate independently. All five
+- The **brain** senses energy and health, plus red, green and blue light for
+  each visual receptor. Five motor neurons activate independently. All five
   can fire in one turn. Zero effort means rest.
 - **Recurrence** starts off in generated founders. A gene with a 1% default
-  flip probability per birth enables both previous thrust and signed mouth
-  commands, along with hidden recurrence. With the gene off these inputs read
-  zero, hidden-to-hidden links stay dormant and hidden state resets each tick.
+  flip probability per birth enables it. With the gene off, hidden-to-hidden
+  links stay dormant and hidden state resets each tick.
 - **Movement.** Thrust ranges from 0 to 1 world unit per turn. Yaw and pitch
   share one 45° turn limit. Positive yaw steers right and positive pitch steers
   up. The organism turns once, then moves along its new heading. Higher thrust

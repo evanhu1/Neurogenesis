@@ -1,6 +1,6 @@
 import type { FounderEntry, OrganismState } from '../../types';
 
-const STORAGE_KEY = 'neurogenesis.3d.selected-founders.v4';
+const STORAGE_KEY = 'neurogenesis.3d.selected-founders.v5';
 export const MAX_FOUNDERS = 32;
 
 export function loadFounders(): FounderEntry[] {

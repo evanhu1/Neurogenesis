@@ -63,8 +63,8 @@ $CLI scorecard --in "$DIR/run.bin"
   axis and focus of one visual receptor. `mutation_rate_add_receptor` and
   `mutation_rate_remove_receptor` duplicate or delete one. Set all three to 0
   to keep the founder's single all-around receptor.
-- `--set seed.recurrent_inputs=true` enables previous-action inputs and hidden
-  recurrence in generated founders. The default is off. The shared setting
+- `--set seed.recurrent_inputs=true` enables hidden recurrence in generated
+  founders. The default is off. The shared setting
   `--set mutation_rate_recurrent_inputs=0` locks the inherited switch in each
   lineage. Its default flip probability is 1% per birth.
 - `--set global_mutation_rate_modifier=0` copies the parent's complete genome
@@ -180,7 +180,7 @@ and `inspect` counts expressed links after masking and pruning. `inspect` and
 shared learning schedule from the organism's learning traits.
 
 `inspect` and `find` report readiness at the saved position and energy.
-`ReproductionReady` records availability at sensing. In `decide`,
+In `decide`,
 `reproduction_available` includes motion and mouth costs and earlier site
 claims. `motor_outputs` shows the five bounded drives. `motors` records the
 commands issued. Mouth and reproduction use separate draws. Positive mouth

@@ -232,13 +232,8 @@ fn receptor_label(r: &SensoryReceptor) -> String {
         SensoryReceptor::Vision { receptor, channel } => {
             format!("vis{receptor}:{}", channel_label(*channel))
         }
-        SensoryReceptor::ContactAhead => "ContactAhead".into(),
-        SensoryReceptor::ReproductionReady => "ReproductionReady".into(),
         SensoryReceptor::Energy => "Energy".into(),
         SensoryReceptor::Health => "Health".into(),
-        SensoryReceptor::EnergyDelta => "EnergyDelta".into(),
-        SensoryReceptor::LastThrust => "LastThrust".into(),
-        SensoryReceptor::LastMouth => "LastMouth".into(),
     }
 }
 

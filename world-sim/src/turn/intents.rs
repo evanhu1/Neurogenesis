@@ -30,14 +30,8 @@ impl Simulation {
             .par_iter_mut()
             .with_min_len(INTENT_PARALLEL_MIN_LEN)
             .map_init(Scratch::default, |scratch, organism| {
-                let birth_site = reproduction::birth_site(organism, space, cost);
                 #[cfg_attr(not(feature = "instrumentation"), allow(unused_variables))]
-                let food_in_range = encode_sensory_inputs(
-                    organism,
-                    space,
-                    &mut scratch.vision,
-                    birth_site.is_some(),
-                );
+                let food_in_range = encode_sensory_inputs(organism, space, &mut scratch.vision);
                 let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
                 let synapse_ops = if random {
                     let inputs = std::array::from_fn(|i| {
@@ -78,9 +72,7 @@ impl Simulation {
                 let facing = organism.facing.steer(command.yaw, command.pitch);
                 let effort = command.effort();
                 organism.energy -= cost * effort;
-                let birth_site = birth_site.filter(|_| {
-                    organism.energy - cost >= organism.genome.lifecycle.body_mass as f32
-                });
+                let birth_site = reproduction::birth_site(organism, space, cost);
                 organism.last_motors = command;
                 let desired = facing.forward() * command.thrust;
                 let to = wrap(organism.position + desired, space.width);

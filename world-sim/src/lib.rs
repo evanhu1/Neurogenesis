@@ -334,7 +334,6 @@ impl Simulation {
                 || !organism.energy.is_finite()
                 || !organism.health.is_finite()
                 || !organism.max_health.is_finite()
-                || !organism.energy_at_last_sensing.is_finite()
                 || !organism.base_metabolic_cost.is_finite()
                 || organism.health <= 0.0
                 || organism.health > organism.max_health

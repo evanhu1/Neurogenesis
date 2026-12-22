@@ -130,7 +130,6 @@ pub(super) fn make_single_action_organism(
         test_genome(),
     );
     organism.energy = initial_energy;
-    organism.energy_at_last_sensing = initial_energy;
     organism.health = initial_energy;
     organism.max_health = initial_energy;
     finalize_test_organism(organism)

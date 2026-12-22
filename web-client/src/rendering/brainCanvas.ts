@@ -1,4 +1,4 @@
-import type { BrainState, NeuronId, SensoryNeuronState, SynapseEdge } from '../types';
+import type { BrainState, NeuronId, SynapseEdge } from '../types';
 import { words } from '../ui/format';
 
 export type BrainTransform = { x: number; y: number; scale: number };
@@ -8,14 +8,6 @@ const FONT = '"Hanken Grotesk Variable", sans-serif';
 const HULL = '#1c1b1e', FOAM = '#f1efec', MIST = '#aea9ae', LAMP = '#f5e0a6';
 const EXCITE = '#d5d1ce', INHIBIT = '#d9743f';
 const CHANNELS = { Red: '#e8685f', Green: '#4fae6c', Blue: '#5b8cf0' };
-
-const receptorLabels: Partial<Record<SensoryNeuronState['receptor_type'], string>> = {
-  ContactAhead: 'Contact ahead',
-  EnergyDelta: 'Energy change',
-  ReproductionReady: 'Can reproduce',
-  LastThrust: 'Prior thrust',
-  LastMouth: 'Prior mouth',
-};
 
 type BrainNode = {
   id: NeuronId;
@@ -49,7 +41,7 @@ export function computeBrainLayout(
   brain.sensory.forEach((s, i) => {
     const label = s.receptor_type === 'Vision'
       ? `Receptor ${s.receptor + 1}, ${s.channel.toLowerCase()}`
-      : receptorLabels[s.receptor_type] ?? s.receptor_type;
+      : s.receptor_type;
     positions.set(s.neuron.neuron_id, {
       id: s.neuron.neuron_id, type: 'sensory', label, color: s.receptor_type === 'Vision' ? CHANNELS[s.channel] : MIST, value: s.neuron.activation, synapses: s.synapses,
       x: 0, y: y(i, brain.sensory.length), isActive: false,

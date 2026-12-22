@@ -146,13 +146,8 @@ export type NeuronState = {
 
 export type SensoryReceptor =
   | { receptor_type: 'Vision'; receptor: number; channel: VisionChannel }
-  | { receptor_type: 'ContactAhead' }
   | { receptor_type: 'Energy' }
-  | { receptor_type: 'Health' }
-  | { receptor_type: 'EnergyDelta' }
-  | { receptor_type: 'ReproductionReady' }
-  | { receptor_type: 'LastThrust' }
-  | { receptor_type: 'LastMouth' };
+  | { receptor_type: 'Health' };
 
 export type SensoryNeuronState = {
   neuron: NeuronState;
@@ -199,7 +194,6 @@ export type ApiOrganismState = {
   energy: number;
   health: number;
   max_health: number;
-  energy_at_last_sensing: number;
   damage_taken_last_turn: number;
   consumptions_count: number;
   plant_consumptions_count: number;

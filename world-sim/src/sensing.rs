@@ -1,5 +1,5 @@
-use crate::space::{swept_distance_squared, vectorized, Kind, Nearby, Space, MAX_BODY_RADIUS};
-use types::{MouthAction, OrganismState, SensoryReceptor, Vec3, VisionChannel, ORGANISM_RADIUS};
+use crate::space::{vectorized, Kind, Nearby, Space};
+use types::{OrganismState, SensoryReceptor, Vec3, VisionChannel};
 
 struct View {
     axis: Vec3,
@@ -18,7 +18,6 @@ pub(crate) fn encode_sensory_inputs(
     o: &mut OrganismState,
     space: &Space,
     scratch: &mut VisionScratch,
-    reproduction_ready: bool,
 ) -> bool {
     #[cfg(feature = "profiling")]
     let started = std::time::Instant::now();
@@ -30,12 +29,8 @@ pub(crate) fn encode_sensory_inputs(
     );
     #[cfg(feature = "profiling")]
     let started = std::time::Instant::now();
-    let contact = contact_ahead_signal(o, space);
-    let recurrent = o.genome.topology.recurrent_inputs;
     let energy = energy_signal(o);
     let health = health_signal(o);
-    let delta = ((o.energy - o.energy_at_last_sensing) / o.max_health.max(1.0)).tanh();
-    o.energy_at_last_sensing = o.energy;
     for n in &mut o.brain.sensory {
         n.neuron.activation = match n.receptor {
             SensoryReceptor::Vision { receptor, channel } => {
@@ -46,18 +41,8 @@ pub(crate) fn encode_sensory_inputs(
                     VisionChannel::Blue => light.z,
                 }
             }
-            SensoryReceptor::ContactAhead => contact,
-            SensoryReceptor::ReproductionReady => f32::from(reproduction_ready),
             SensoryReceptor::Energy => energy,
             SensoryReceptor::Health => health,
-            SensoryReceptor::EnergyDelta => delta,
-            SensoryReceptor::LastThrust if recurrent => o.last_motors.thrust,
-            SensoryReceptor::LastMouth if recurrent => match o.last_motors.mouth {
-                Some(MouthAction::Eat) => 1.0,
-                Some(MouthAction::Attack) => -1.0,
-                None => 0.0,
-            },
-            SensoryReceptor::LastThrust | SensoryReceptor::LastMouth => 0.0,
         };
     }
     #[cfg(feature = "profiling")]
@@ -66,23 +51,6 @@ pub(crate) fn encode_sensory_inputs(
         started.elapsed(),
     );
     food_in_range
-}
-
-vectorized! {
-    fn contact_ahead_signal(o: &OrganismState, space: &Space) -> f32 {
-        let travel = o.facing.forward();
-        f32::from(space.any_near(
-            o.position,
-            1.0 + ORGANISM_RADIUS + MAX_BODY_RADIUS,
-            |b, offset, _| {
-                if b.kind == Kind::Organism(o.id) {
-                    return false;
-                }
-                let radius = b.radius + ORGANISM_RADIUS;
-                swept_distance_squared(offset, travel, space.width) <= radius * radius
-            },
-        ))
-    }
 }
 
 fn energy_signal(o: &OrganismState) -> f32 {
@@ -188,30 +156,6 @@ mod tests {
             },
             genome,
         )
-    }
-
-    #[test]
-    fn contact_ahead_detects_food_and_organisms() {
-        let o = test_organism();
-        let mut space = Space::new(&types::WorldConfig {
-            world_width: 4,
-            ..types::WorldConfig::test_fixture()
-        });
-        let food = Body {
-            kind: Kind::Food(types::FoodId(0)),
-            position: o.position + Vec3::X,
-            radius: types::FOOD_RADIUS,
-            color: types::PLANT_COLOR,
-        };
-        assert_eq!(contact_ahead_signal(&o, &space), 0.0);
-        space.insert(food);
-        assert_eq!(contact_ahead_signal(&o, &space), 1.0);
-        space.remove(food.position, food.kind);
-        let mut other = test_organism();
-        other.id = OrganismId(2);
-        other.position = food.position;
-        space.insert(Body::organism(&other));
-        assert_eq!(contact_ahead_signal(&o, &space), 1.0);
     }
 
     #[test]
