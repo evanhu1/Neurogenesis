@@ -8,7 +8,7 @@ pub use dashboards::{eco, genome, lineage, timeseries};
 pub use inspect_ext::{brain, decide, find};
 
 use anyhow::{anyhow, Result};
-use config::{load_world_config_from_path, world_config_from_toml_parts, WorldConfig};
+use config::WorldConfigSource;
 use metrics::{
     compute_scorecard, ingest_tick, register_existing, register_founders, IntervalMetrics,
     IntervalSeries, Ledger, Scorecard,
@@ -16,7 +16,7 @@ use metrics::{
 use output::{opt, Format, Stats};
 use serde_json::json;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use types::EntityId;
 use world_sim::Simulation;
 
@@ -106,85 +106,6 @@ pub fn sibling_metrics_path(world_path: &str) -> String {
         .into_owned()
 }
 
-pub fn world_config_with_overrides(
-    config_path: &str,
-    sets: &[(String, String)],
-) -> Result<WorldConfig> {
-    if sets.is_empty() {
-        return load_world_config_from_path(Path::new(config_path));
-    }
-    let world_raw = std::fs::read_to_string(config_path)
-        .map_err(|e| anyhow!("reading config `{config_path}`: {e}"))?;
-    let seed_genome_path = Path::new(config_path).with_file_name("seed_genome.toml");
-    let seed_genome_raw = std::fs::read_to_string(&seed_genome_path)
-        .map_err(|e| anyhow!("reading {}: {e}", seed_genome_path.display()))?;
-    world_config_from_raw_overrides(&world_raw, &seed_genome_raw, sets)
-}
-
-pub fn world_config_from_raw_overrides(
-    world_raw: &str,
-    seed_genome_raw: &str,
-    sets: &[(String, String)],
-) -> Result<WorldConfig> {
-    let patched = apply_config_overrides(world_raw, sets, false)?;
-    let seed = apply_config_overrides(seed_genome_raw, sets, true)?;
-    world_config_from_toml_parts(&patched, &seed)
-        .map_err(|e| anyhow!("config after --set failed schema validation: {e}"))
-}
-
-fn apply_config_overrides<'a>(
-    raw: &'a str,
-    sets: &[(String, String)],
-    seed: bool,
-) -> Result<std::borrow::Cow<'a, str>> {
-    let mut settings = sets
-        .iter()
-        .filter(|(key, _)| key.starts_with("seed.") == seed)
-        .peekable();
-    if settings.peek().is_none() {
-        return Ok(raw.into());
-    }
-    let mut doc: toml::Table = raw
-        .parse()
-        .map_err(|e| anyhow!("config TOML parse failed: {e}"))?;
-    for (name, val) in settings {
-        let key = name.strip_prefix("seed.").unwrap_or(name);
-        if !set_in_tables(&mut doc, key, &coerce_toml_value(val)) {
-            anyhow::bail!("unknown setting `{name}`");
-        }
-    }
-    Ok(toml::to_string(&doc)?.into())
-}
-
-fn set_in_tables(doc: &mut toml::Table, key: &str, value: &toml::Value) -> bool {
-    if doc.contains_key(key) {
-        doc.insert(key.to_string(), value.clone());
-        return true;
-    }
-    for (_, v) in doc.iter_mut() {
-        if let toml::Value::Table(section) = v {
-            if section.contains_key(key) {
-                section.insert(key.to_string(), value.clone());
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn coerce_toml_value(raw: &str) -> toml::Value {
-    if let Ok(i) = raw.parse::<i64>() {
-        return toml::Value::Integer(i);
-    }
-    if let Ok(f) = raw.parse::<f64>() {
-        return toml::Value::Float(f);
-    }
-    if let Ok(b) = raw.parse::<bool>() {
-        return toml::Value::Boolean(b);
-    }
-    toml::Value::String(raw.to_string())
-}
-
 pub struct NewWorldParams {
     pub config_path: String,
     pub seed: u64,
@@ -202,7 +123,7 @@ pub struct BuiltWorld {
 }
 
 pub fn build_world(params: NewWorldParams) -> Result<BuiltWorld> {
-    let mut config = world_config_with_overrides(&params.config_path, &params.sets)?;
+    let mut config = WorldConfigSource::read(&params.config_path)?.resolve(&params.sets)?;
     if let Some(t) = params.threads {
         config.intent_parallel_threads = t;
     }

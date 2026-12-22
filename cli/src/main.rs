@@ -501,10 +501,10 @@ pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write
                 let kv = args
                     .get(i + 1)
                     .ok_or_else(|| anyhow!("--set needs key=value"))?;
-                let (k, v) = kv
-                    .split_once('=')
-                    .ok_or_else(|| anyhow!("--set wants key=value (e.g. food_energy=24)"))?;
-                sets.push((k.trim().to_string(), v.trim().to_string()));
+                sets.push(
+                    config::parse_setting(kv)
+                        .ok_or_else(|| anyhow!("--set wants key=value (e.g. food_energy=24)"))?,
+                );
                 i += 2;
             }
             other => bail!("unknown new arg `{other}`"),

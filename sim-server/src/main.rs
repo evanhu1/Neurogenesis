@@ -446,13 +446,13 @@ fn build_new_world(
         .set
         .iter()
         .map(|kv| {
-            kv.split_once('=')
-                .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+            config::parse_setting(kv)
                 .ok_or_else(|| AppError::BadRequest(format!("--set wants key=value, got `{kv}`")))
         })
         .collect::<Result<_, _>>()?;
 
-    let mut config = views::world_config_with_overrides(&config_path, &sets)
+    let mut config = config::WorldConfigSource::read(&config_path)
+        .and_then(|source| source.resolve(&sets))
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
     if let Some(threads) = req.threads {
         config.intent_parallel_threads = threads;

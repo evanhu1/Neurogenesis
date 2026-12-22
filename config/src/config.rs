@@ -1,60 +1,9 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const CANONICAL_WORLD_CONFIG_PATH: &str = "config/world.toml";
 const DEFAULT_WORLD_CONFIG_REL_PATH: &str = "world.toml";
-const DEFAULT_SEED_GENOME_CONFIG_REL_PATH: &str = "seed_genome.toml";
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct LifecycleDefaults {
-    pub passive_metabolism_cost_per_unit: f32,
-    pub body_mass_metabolic_cost_coeff: f32,
-    pub action_temperature: f32,
-    pub intent_parallel_threads: u32,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct FoodRegrowthDefaults {
-    pub interval: u32,
-    pub jitter: u32,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct TerrainDefaults {
-    pub terrain_noise_scale: f32,
-    pub terrain_threshold: f32,
-    pub spike_density: f32,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct EvolutionDefaults {
-    pub global_mutation_rate_modifier: f32,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct FlagsDefaults {
-    pub meta_mutation_enabled: bool,
-    pub runtime_plasticity_enabled: bool,
-    pub force_random_actions: bool,
-    pub consume_on_kill: bool,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct WorldConfigDefaults {
-    pub lifecycle: LifecycleDefaults,
-    pub food_regrowth: FoodRegrowthDefaults,
-    pub terrain: TerrainDefaults,
-    pub evolution: EvolutionDefaults,
-    pub flags: FlagsDefaults,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct SeedGenomeConfigDefaults {
-    pub max_organism_age: u32,
-    pub juvenile_eta_scale: f32,
-    pub max_weight_delta_per_tick: f32,
-}
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct TerrainGenerationPolicy {
@@ -74,43 +23,6 @@ pub struct FoodEcologyPolicy {
 pub const MIN_BODY_MASS: u32 = 100;
 pub const MAX_BODY_MASS: u32 = 1100;
 pub const FOVEA_HALF_ANGLE_DEG: f32 = 30.0;
-
-pub fn world_config_defaults() -> WorldConfigDefaults {
-    WorldConfigDefaults {
-        lifecycle: LifecycleDefaults {
-            passive_metabolism_cost_per_unit: 0.005,
-            body_mass_metabolic_cost_coeff: 1.0,
-            action_temperature: 0.5,
-            intent_parallel_threads: 8,
-        },
-        food_regrowth: FoodRegrowthDefaults {
-            interval: 10,
-            jitter: 2,
-        },
-        terrain: TerrainDefaults {
-            terrain_noise_scale: 0.02,
-            terrain_threshold: 0.86,
-            spike_density: 0.05,
-        },
-        evolution: EvolutionDefaults {
-            global_mutation_rate_modifier: 1.0,
-        },
-        flags: FlagsDefaults {
-            meta_mutation_enabled: true,
-            runtime_plasticity_enabled: true,
-            force_random_actions: false,
-            consume_on_kill: false,
-        },
-    }
-}
-
-pub fn seed_genome_config_defaults() -> SeedGenomeConfigDefaults {
-    SeedGenomeConfigDefaults {
-        max_organism_age: 100_000,
-        juvenile_eta_scale: 2.0,
-        max_weight_delta_per_tick: 0.05,
-    }
-}
 
 pub fn terrain_generation_policy() -> TerrainGenerationPolicy {
     TerrainGenerationPolicy {
@@ -206,11 +118,11 @@ pub struct WorldConfig {
     pub spike_density: f32,
     #[serde(default = "default_global_mutation_rate_modifier")]
     pub global_mutation_rate_modifier: f32,
-    #[serde(default = "default_meta_mutation_enabled")]
+    #[serde(default = "default_enabled")]
     pub meta_mutation_enabled: bool,
-    #[serde(default = "default_runtime_plasticity_enabled")]
+    #[serde(default = "default_enabled")]
     pub runtime_plasticity_enabled: bool,
-    #[serde(default = "default_force_random_actions")]
+    #[serde(default)]
     pub force_random_actions: bool,
     pub consume_on_kill: bool,
     pub seed_genome_config: SeedGenomeConfig,
@@ -355,11 +267,11 @@ struct WorldEvolutionToml {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorldFlagsToml {
-    #[serde(default = "default_meta_mutation_enabled")]
+    #[serde(default = "default_enabled")]
     meta_mutation_enabled: bool,
-    #[serde(default = "default_runtime_plasticity_enabled")]
+    #[serde(default = "default_enabled")]
     runtime_plasticity_enabled: bool,
-    #[serde(default = "default_force_random_actions")]
+    #[serde(default)]
     force_random_actions: bool,
     #[serde(default)]
     consume_on_kill: bool,
@@ -427,18 +339,7 @@ pub fn load_default_world_config() -> Result<WorldConfig> {
 }
 
 pub fn load_world_config_from_path(path: &Path) -> Result<WorldConfig> {
-    let raw = std::fs::read_to_string(path)
-        .with_context(|| format!("failed to read world config from {}", path.display()))?;
-    let seed_genome_path = path.with_file_name(DEFAULT_SEED_GENOME_CONFIG_REL_PATH);
-    let seed_genome_raw = std::fs::read_to_string(&seed_genome_path).with_context(|| {
-        format!(
-            "failed to read seed genome config from {}",
-            seed_genome_path.display()
-        )
-    })?;
-    world_config_from_toml_parts(&raw, &seed_genome_raw)
-        .context("world config TOML failed schema deserialization")
-        .with_context(|| format!("failed to parse world config from {}", path.display()))
+    crate::WorldConfigSource::read(path)?.resolve(&[])
 }
 
 pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
@@ -538,23 +439,23 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
 }
 
 fn default_juvenile_eta_scale() -> f32 {
-    seed_genome_config_defaults().juvenile_eta_scale
+    2.0
 }
 
 fn default_max_weight_delta_per_tick() -> f32 {
-    seed_genome_config_defaults().max_weight_delta_per_tick
+    0.05
 }
 
 fn default_max_organism_age() -> u32 {
-    seed_genome_config_defaults().max_organism_age
+    100_000
 }
 
 fn default_food_regrowth_interval() -> u32 {
-    world_config_defaults().food_regrowth.interval
+    10
 }
 
 fn default_food_regrowth_jitter() -> u32 {
-    world_config_defaults().food_regrowth.jitter
+    2
 }
 
 fn default_food_fertility_threshold() -> f32 {
@@ -566,51 +467,37 @@ fn default_food_fertility_jitter_strength() -> f32 {
 }
 
 fn default_passive_metabolism_cost_per_unit() -> f32 {
-    world_config_defaults()
-        .lifecycle
-        .passive_metabolism_cost_per_unit
+    0.005
 }
 
 fn default_body_mass_metabolic_cost_coeff() -> f32 {
-    world_config_defaults()
-        .lifecycle
-        .body_mass_metabolic_cost_coeff
+    1.0
 }
 
 fn default_terrain_noise_scale() -> f32 {
-    world_config_defaults().terrain.terrain_noise_scale
+    0.02
 }
 
 fn default_terrain_threshold() -> f32 {
-    world_config_defaults().terrain.terrain_threshold
+    0.86
 }
 
 fn default_spike_density() -> f32 {
-    world_config_defaults().terrain.spike_density
+    0.05
 }
 
 fn default_action_temperature() -> f32 {
-    world_config_defaults().lifecycle.action_temperature
+    0.5
 }
 
 fn default_intent_parallel_threads() -> u32 {
-    world_config_defaults().lifecycle.intent_parallel_threads
+    8
 }
 
 fn default_global_mutation_rate_modifier() -> f32 {
-    world_config_defaults()
-        .evolution
-        .global_mutation_rate_modifier
+    1.0
 }
 
-fn default_meta_mutation_enabled() -> bool {
-    world_config_defaults().flags.meta_mutation_enabled
-}
-
-fn default_runtime_plasticity_enabled() -> bool {
-    world_config_defaults().flags.runtime_plasticity_enabled
-}
-
-fn default_force_random_actions() -> bool {
-    world_config_defaults().flags.force_random_actions
+fn default_enabled() -> bool {
+    true
 }

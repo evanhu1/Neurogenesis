@@ -70,7 +70,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | --- | --- | --- | --- |
 | Source policy | Line, block, inline, Rust doc and config comments. Clap derives two help strings from docs. | Parse syntax, preserve help as data, lint staged and untracked sources. Compare help, build and tests. | [Done](006-source-policy.md) |
 | Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | In progress |
-| Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Open |
+| Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | In progress |
 | Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Open |
 | Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Open |
 | Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | Open |
@@ -105,6 +105,14 @@ Cargo rejects crate cycles. Browser edges include type imports.
   Vite, TypeScript, shell parsing and exact help, startup, watch, world and
   sidecar comparisons passed. Exercised the lint against inline, block,
   documentation, JSX, nested Rust and embedded HTML comments.
+
+- **Configuration inputs** `config::WorldConfigSource` owns both reads, section
+  lookup and the `seed.` namespace. One immutable pair supplies a whole sweep.
+  Removed seven unused default aggregate types after tracing their only
+  callers to Serde defaults. File omissions, stored-genome defaults and the
+  actual baseline remain distinct. Removed TOML from `views`. Compared 14
+  release CLI files, all six sweep runs, HTTP responses, repeated overrides,
+  unknown keys and an unmodified seed configuration. Tests and lint passed.
 
 ### Pending confirmation
 

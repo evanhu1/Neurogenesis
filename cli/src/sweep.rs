@@ -1,11 +1,11 @@
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
+use config::WorldConfigSource;
 use metrics::{
     compute_scorecard, ingest_tick, register_founders, IntervalSeries, Ledger, Scorecard,
 };
 use serde_json::{json, Value};
 use std::io::Write;
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use world_sim::Simulation;
@@ -147,11 +147,7 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     }
     let to = to.ok_or_else(|| anyhow!("sweep needs --to TICK"))?;
 
-    let world_raw = std::fs::read_to_string(&config_path)
-        .map_err(|e| anyhow!("reading config `{config_path}`: {e}"))?;
-    let seed_genome_path = Path::new(&config_path).with_file_name("seed_genome.toml");
-    let seed_genome_raw = std::fs::read_to_string(&seed_genome_path)
-        .map_err(|e| anyhow!("reading {}: {e}", seed_genome_path.display()))?;
+    let source = WorldConfigSource::read(&config_path)?;
 
     let cells = cartesian(&grid);
     let baseline_idx = match baseline.as_ref() {
@@ -203,8 +199,7 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
                 }
                 let job = &jobs[idx];
                 let outcome = match run_cell_seed(
-                    &world_raw,
-                    &seed_genome_raw,
+                    &source,
                     &job.overrides,
                     job.seed,
                     to,
@@ -245,17 +240,15 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_cell_seed(
-    world_raw: &str,
-    seed_genome_raw: &str,
+    source: &WorldConfigSource,
     overrides: &[(String, String)],
     seed: u64,
     to: u64,
     report_every: u64,
     threads: u32,
 ) -> Result<Scorecard> {
-    let mut config = views::world_config_from_raw_overrides(world_raw, seed_genome_raw, overrides)?;
+    let mut config = source.resolve(overrides)?;
     config.intent_parallel_threads = threads;
     let mut sim = Simulation::new(config, seed).map_err(|e| anyhow!("{e}"))?;
 
@@ -289,8 +282,7 @@ fn cartesian(grid: &[(String, Vec<String>)]) -> Vec<Vec<(String, String)>> {
 fn parse_overrides(spec: &str) -> Result<Vec<(String, String)>> {
     spec.split(',')
         .map(|kv| {
-            kv.split_once('=')
-                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+            config::parse_setting(kv)
                 .ok_or_else(|| anyhow!("override wants KEY=value (got `{kv}`)"))
         })
         .collect()
