@@ -7,7 +7,7 @@ import type { WorldController } from '../sim/hooks/useWorld';
 const layers = [
   ['organisms', 'Organisms'],
   ['plants', 'Food'],
-  ['vision', 'Field of view of the selected organism'],
+  ['vision', 'Sight range of the selected organism'],
 ] as const;
 
 const controls = [

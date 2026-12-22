@@ -192,7 +192,7 @@ impl Default for Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use types::{MotorCommand, MouthAction, OrganismId, VisionSector};
+    use types::{MotorCommand, MouthAction, OrganismId};
 
     fn record(motors: MotorCommand, age: u64) -> ActionRecord {
         ActionRecord {
@@ -203,7 +203,7 @@ mod tests {
             reproduction_available: false,
             prey_in_reach: false,
             meal: None,
-            food_visible: [false; VisionSector::COUNT],
+            food_in_range: false,
             age_turns: age,
             utilization: 0.0,
             consumptions_count: 0,

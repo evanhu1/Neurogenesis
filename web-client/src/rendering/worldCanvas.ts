@@ -89,8 +89,8 @@ export function sprout() {
 
 export function remains() {
   return join([
-    tint(new THREE.IcosahedronGeometry(0.78), 0x8a6a52, 0xe0cfae),
-    tint(new THREE.OctahedronGeometry().scale(0.80, 0.95, 0.79), 0xa07650, 0xeee0c4),
+    tint(new THREE.IcosahedronGeometry(0.78), 0x8a8a8a, 0xf4f4f4),
+    tint(new THREE.OctahedronGeometry().scale(0.80, 0.95, 0.79), 0xa8a8a8, 0xffffff),
   ]);
 }
 
@@ -144,38 +144,24 @@ export class Batch {
   }
 }
 
-export function visionCap(halfAngle: number, fovea: number) {
-  const outer = THREE.MathUtils.degToRad(halfAngle);
-  const inner = THREE.MathUtils.degToRad(fovea);
-  const cap = new THREE.Group();
-  const vertex = (theta: number, phi: number) => new THREE.Vector3(
-    Math.cos(theta), Math.sin(theta) * Math.sin(phi), Math.sin(theta) * Math.cos(phi),
-  );
-  const line = (points: THREE.Vector3[], opacity: number) => {
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
-    const material = new THREE.LineBasicMaterial({
-      color: 0xf1efec, transparent: true, opacity, depthWrite: false,
-    });
-    cap.add(new THREE.Line(geometry, material));
-  };
-  for (const theta of [outer, inner]) {
-    line(Array.from({ length: 97 }, (_, i) => vertex(theta, Math.PI * i / 48)), 0.8);
+export function visionSphere() {
+  const sphere = new THREE.Group();
+  const line = (points: THREE.Vector3[], opacity: number) => sphere.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(points),
+    new THREE.LineBasicMaterial({ color: 0xf1efec, transparent: true, opacity, depthWrite: false }),
+  ));
+  for (const plane of ['xy', 'xz', 'yz']) {
+    line(Array.from({ length: 97 }, (_, i) => {
+      const a = Math.cos(Math.PI * i / 48), b = Math.sin(Math.PI * i / 48);
+      return plane === 'xy' ? new THREE.Vector3(a, b, 0)
+        : plane === 'xz' ? new THREE.Vector3(a, 0, b) : new THREE.Vector3(0, a, b);
+    }), 0.4);
   }
-  for (let i = 0; i < 8; i++) {
-    const phi = Math.PI * (i + 0.5) / 4;
-    line(Array.from({ length: 25 }, (_, j) => vertex(inner + (outer - inner) * j / 24, phi)), 0.45);
-    line([new THREE.Vector3(), vertex(outer, phi)], 0.23);
-  }
-  for (const phi of [0, Math.PI / 2]) {
-    line(Array.from({ length: 65 }, (_, i) => vertex(outer * (i / 32 - 1), phi)), 0.55);
-  }
-  line([new THREE.Vector3(), vertex(0, 0)], 0.84);
-  const shell = new THREE.SphereGeometry(1, 64, 32, 0, Math.PI * 2, 0, outer);
-  shell.rotateZ(-Math.PI / 2);
-  cap.add(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({
+  line([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)], 0.84);
+  sphere.add(new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({
     color: 0xf1efec, transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false,
   })));
-  return cap;
+  return sphere;
 }
 
 export function disposeObject(group: THREE.Object3D) {

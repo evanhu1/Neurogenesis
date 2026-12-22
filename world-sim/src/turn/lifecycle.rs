@@ -1,5 +1,6 @@
 use super::*;
 use crate::metabolism::organism_passive_metabolic_energy_cost;
+use types::RgbColor;
 
 impl Simulation {
     pub(super) fn lifecycle_phase(
@@ -11,7 +12,7 @@ impl Simulation {
         let mut starvation_count = 0_u64;
         let mut age_death_count = 0_u64;
         let mut removed_positions = Vec::new();
-        let mut age_corpse_spawns: Vec<(Vec3, f32)> = Vec::new();
+        let mut age_corpse_spawns: Vec<(Vec3, f32, RgbColor)> = Vec::new();
 
         for (idx, organism) in self.organisms.iter_mut().enumerate() {
             let passive_metabolic_energy_cost =
@@ -26,7 +27,11 @@ impl Simulation {
                     starvation_count += 1;
                 } else {
                     age_death_count += 1;
-                    age_corpse_spawns.push((position, organism.energy.max(0.0)));
+                    age_corpse_spawns.push((
+                        position,
+                        organism.energy.max(0.0),
+                        organism.genome.lifecycle.body_color,
+                    ));
                 }
                 if dead.is_empty() {
                     dead.resize(organism_count, false);
@@ -46,8 +51,8 @@ impl Simulation {
         }
 
         let mut food_spawned = Vec::new();
-        for &(position, energy) in &age_corpse_spawns {
-            if let Some(corpse) = self.spawn_corpse(position, energy) {
+        for &(position, energy, color) in &age_corpse_spawns {
+            if let Some(corpse) = self.spawn_corpse(position, energy, color) {
                 food_spawned.push(corpse);
             }
         }

@@ -1,47 +1,15 @@
 use crate::space::{swept_distance_squared, Kind, Space, MAX_BODY_RADIUS};
-use types::{
-    MouthAction, OrganismState, SensoryReceptor, Vec3, VisionChannel, VisionSector,
-    VisualProperties, ORGANISM_RADIUS,
-};
+use types::{MouthAction, OrganismState, SensoryReceptor, Vec3, VisionChannel, ORGANISM_RADIUS};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct ColorSignal {
-    red: f32,
-    green: f32,
-    blue: f32,
-    shape: f32,
-}
-
-impl ColorSignal {
-    fn channel(self, channel: VisionChannel) -> f32 {
-        match channel {
-            VisionChannel::Red => self.red,
-            VisionChannel::Green => self.green,
-            VisionChannel::Blue => self.blue,
-            VisionChannel::Shape => self.shape,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-struct ScanResult {
-    color: ColorSignal,
-    food_visible: bool,
-}
-
-struct Candidate {
-    local: Vec3,
-    radius_squared: f32,
-    distance_squared: f32,
-    strength: f32,
-    visual: VisualProperties,
-    kind: Kind,
+struct View {
+    axis: Vec3,
+    focus: f32,
+    light: Vec3,
 }
 
 #[derive(Default)]
 pub(crate) struct VisionScratch {
-    candidates: Vec<Candidate>,
-    hits: Vec<(f32, usize)>,
+    views: Vec<View>,
 }
 
 pub(crate) fn encode_sensory_inputs(
@@ -49,10 +17,10 @@ pub(crate) fn encode_sensory_inputs(
     space: &Space,
     scratch: &mut VisionScratch,
     reproduction_ready: bool,
-) -> [bool; VisionSector::COUNT] {
+) -> bool {
     #[cfg(feature = "profiling")]
     let started = std::time::Instant::now();
-    let readings = scan(o, space, scratch);
+    let food_in_range = scan(o, space, scratch);
     #[cfg(feature = "profiling")]
     crate::profiling::record_brain_stage(
         crate::profiling::BrainStage::ScanAhead,
@@ -68,8 +36,13 @@ pub(crate) fn encode_sensory_inputs(
     o.energy_at_last_sensing = o.energy;
     for n in &mut o.brain.sensory {
         n.neuron.activation = match n.receptor {
-            SensoryReceptor::Vision { sector, channel } => {
-                readings[sector as usize].color.channel(channel)
+            SensoryReceptor::Vision { receptor, channel } => {
+                let light = scratch.views[receptor as usize].light;
+                match channel {
+                    VisionChannel::Red => light.x,
+                    VisionChannel::Green => light.y,
+                    VisionChannel::Blue => light.z,
+                }
             }
             SensoryReceptor::ContactAhead => contact,
             SensoryReceptor::ReproductionReady => f32::from(reproduction_ready),
@@ -90,7 +63,7 @@ pub(crate) fn encode_sensory_inputs(
         crate::profiling::BrainStage::SensoryEncoding,
         started.elapsed(),
     );
-    readings.map(|s| s.food_visible)
+    food_in_range
 }
 
 fn contact_ahead_signal(o: &OrganismState, space: &Space) -> f32 {
@@ -117,102 +90,36 @@ fn health_signal(o: &OrganismState) -> f32 {
     (o.health / o.max_health.max(1.0)).clamp(0.0, 1.0)
 }
 
-fn scan(
-    o: &OrganismState,
-    space: &Space,
-    scratch: &mut VisionScratch,
-) -> [ScanResult; VisionSector::COUNT] {
+fn scan(o: &OrganismState, space: &Space, scratch: &mut VisionScratch) -> bool {
+    let views = &mut scratch.views;
+    views.clear();
+    views.extend(o.genome.topology.visual_receptors.iter().map(|r| View {
+        axis: o.facing.0 * r.axis,
+        focus: r.focus,
+        light: Vec3::ZERO,
+    }));
+    if views.is_empty() {
+        return false;
+    }
     let range = o.genome.topology.vision_distance as f32;
-    let inverse = o.facing.0.conjugate();
-    let mut nearest = [None::<(f32, Kind, Vec3)>; VisionSector::COUNT];
-    scratch.candidates.clear();
-    space.any_near(o.position, range + MAX_BODY_RADIUS, |b, offset, d2| {
-        if b.kind == Kind::Organism(o.id) || d2 > (range + b.radius).powi(2) {
+    let mut food_in_range = false;
+    space.any_near(o.position, range, |b, offset, d2| {
+        if b.kind == Kind::Organism(o.id) {
             return false;
         }
-        let local = inverse * offset;
-        if local.x < -b.radius {
-            return false;
-        }
+        food_in_range |= matches!(b.kind, Kind::Food(_));
         let distance = d2.sqrt();
-        let depth = distance - b.radius;
-        if let Some(sector) = VisionSector::for_direction(local, space.vision_cos_sq) {
-            let field = &mut nearest[sector as usize];
-            if field.is_none_or(|(best, kind, _)| (depth, b.kind) < (best, kind)) {
-                *field = Some((depth, b.kind, local));
-            }
+        let direction = offset / distance.max(f32::EPSILON);
+        let color = Vec3::new(b.color.r, b.color.g, b.color.b) * (1.0 - distance / range).powi(2);
+        for view in views.iter_mut() {
+            view.light += color * (view.focus * (view.axis.dot(direction) - 1.0)).exp();
         }
-        scratch.candidates.push(Candidate {
-            local,
-            distance_squared: d2,
-            radius_squared: b.radius * b.radius,
-            strength: ((range + 1.0 - distance) / range).clamp(0.0, 1.0),
-            visual: b.visual,
-            kind: b.kind,
-        });
         false
     });
-    std::array::from_fn(|index| {
-        let direction = nearest[index].map_or_else(
-            || field_axis(VisionSector::ALL[index], space.peripheral_axis),
-            |(_, _, offset)| offset.normalize(),
-        );
-        scan_ray(direction, range, scratch)
-    })
-}
-
-fn field_axis(sector: VisionSector, (radius, forward): (f32, f32)) -> Vec3 {
-    use VisionSector::*;
-    let diagonal = radius * std::f32::consts::FRAC_1_SQRT_2;
-    let (up, right) = match sector {
-        Forward => return Vec3::X,
-        Right => (0.0, radius),
-        UpRight => (diagonal, diagonal),
-        Up => (radius, 0.0),
-        UpLeft => (diagonal, -diagonal),
-        Left => (0.0, -radius),
-        DownLeft => (-diagonal, -diagonal),
-        Down => (-radius, 0.0),
-        DownRight => (-diagonal, diagonal),
-    };
-    Vec3::new(forward, up, right)
-}
-
-fn scan_ray(direction: Vec3, range: f32, scratch: &mut VisionScratch) -> ScanResult {
-    let VisionScratch { candidates, hits } = scratch;
-    hits.clear();
-    for (index, c) in candidates.iter().enumerate() {
-        let along = direction.dot(c.local);
-        let discriminant = c.radius_squared - (c.distance_squared - along * along);
-        if discriminant < 0.0 || (along < 0.0 && c.distance_squared > c.radius_squared) {
-            continue;
-        }
-        let depth = (along - discriminant.sqrt()).max(0.0);
-        if depth <= range {
-            hits.push((depth, index));
-        }
+    for view in views {
+        view.light /= view.light + Vec3::ONE;
     }
-    hits.sort_unstable_by(|&(a, i), &(b, j)| {
-        a.total_cmp(&b)
-            .then_with(|| candidates[i].kind.cmp(&candidates[j].kind))
-    });
-    let mut result = ScanResult::default();
-    let mut visibility = 1.0;
-    for &(_, index) in hits.iter() {
-        let c = &candidates[index];
-        let v = c.visual;
-        let contribution = visibility * c.strength * v.opacity;
-        result.food_visible |= matches!(c.kind, Kind::Food(_)) && contribution > 0.0;
-        result.color.red += v.r * contribution;
-        result.color.green += v.g * contribution;
-        result.color.blue += v.b * contribution;
-        result.color.shape += v.shape * contribution;
-        visibility *= 1.0 - v.opacity;
-        if visibility <= f32::EPSILON {
-            break;
-        }
-    }
-    result
+    food_in_range
 }
 
 #[cfg(test)]
@@ -257,7 +164,7 @@ mod tests {
             kind: Kind::Food(types::FoodId(0)),
             position: o.position + Vec3::X,
             radius: types::FOOD_RADIUS,
-            visual: types::food_visual(types::FoodKind::Plant),
+            color: types::PLANT_COLOR,
         };
         assert_eq!(contact_ahead_signal(&o, &space), 0.0);
         space.insert(food);
@@ -287,46 +194,35 @@ mod tests {
     }
 
     #[test]
-    fn scan_ray_accumulates_translucent_hits_along_ray() {
+    fn focus_turns_an_ambient_receptor_into_a_directional_one() {
         let mut o = test_organism();
         o.genome.topology.vision_distance = 4;
-        let mut space = Space::new(&types::WorldConfig {
-            world_width: 5,
-            ..types::WorldConfig::test_fixture()
-        });
-        let food_0_visual = VisualProperties {
-            r: 1.0,
-            g: 0.0,
-            b: 0.0,
-            opacity: 0.5,
-            shape: 0.0,
-        };
-        let food_1_visual = VisualProperties {
-            r: 0.0,
-            g: 0.0,
-            b: 1.0,
-            opacity: 0.25,
-            shape: 0.0,
-        };
-
-        for (i, visual) in [food_0_visual, food_1_visual].into_iter().enumerate() {
-            space.insert(Body {
-                kind: Kind::Food(FoodId(i as u64)),
-                position: o.position + Vec3::X * (1.0 + i as f32),
-                radius: types::FOOD_RADIUS,
-                visual,
+        o.genome.topology.visual_receptors = [0.0, 1.0]
+            .map(|focus| types::VisualReceptor {
+                axis: Vec3::X,
+                focus,
+            })
+            .to_vec();
+        let read = |offset: Vec3| {
+            let mut space = Space::new(&types::WorldConfig {
+                world_width: 10,
+                ..types::WorldConfig::test_fixture()
             });
-        }
-        let scan = scan(&o, &space, &mut VisionScratch::default())[VisionSector::Forward as usize];
-        assert!(scan.food_visible);
-        assert_eq!(
-            scan.color,
-            ColorSignal {
-                red: 0.5,
-                green: 0.0,
-                blue: 0.09375,
-                shape: 0.0,
-            }
-        );
+            space.insert(Body {
+                kind: Kind::Food(FoodId(0)),
+                position: crate::space::wrap(o.position + offset, space.width),
+                radius: types::FOOD_RADIUS,
+                color: types::PLANT_COLOR,
+            });
+            let mut scratch = VisionScratch::default();
+            assert!(scan(&o, &space, &mut scratch));
+            [scratch.views[0].light, scratch.views[1].light]
+        };
+        let [ambient_ahead, focused_ahead] = read(Vec3::X * 2.0);
+        let [ambient_behind, focused_behind] = read(Vec3::NEG_X * 2.0);
+        assert_eq!(ambient_ahead, Vec3::new(0.0, 0.2, 0.0));
+        assert_eq!(ambient_behind, ambient_ahead);
+        assert_eq!(focused_ahead, ambient_ahead);
+        assert!(focused_behind.y > 0.0 && focused_behind.y < 0.2 * focused_ahead.y);
     }
 }

@@ -18,7 +18,6 @@ pub const MIN_BODY_MASS: u32 = 100;
 pub const MAX_BODY_MASS: u32 = 1100;
 pub const MIN_VISION_DISTANCE: u32 = 1;
 pub const MAX_VISION_DISTANCE: u32 = 10;
-pub const FOVEA_HALF_ANGLE_DEG: f32 = 30.0;
 
 pub const MAX_MUTATED_LIFESPAN: u32 = 100_000;
 
@@ -60,6 +59,9 @@ pub struct EvolutionConfig {
     pub mutation_rate_remove_synapse: f32,
     pub mutation_rate_add_neuron_split_edge: f32,
     pub mutation_rate_remove_neuron: f32,
+    pub mutation_rate_receptor: f32,
+    pub mutation_rate_add_receptor: f32,
+    pub mutation_rate_remove_receptor: f32,
 }
 
 impl EvolutionConfig {
@@ -90,6 +92,9 @@ impl EvolutionConfig {
                 self.mutation_rate_add_neuron_split_edge,
             ),
             ("remove_neuron", self.mutation_rate_remove_neuron),
+            ("receptor", self.mutation_rate_receptor),
+            ("add_receptor", self.mutation_rate_add_receptor),
+            ("remove_receptor", self.mutation_rate_remove_receptor),
         ] {
             if !(0.0..=1.0).contains(&value) {
                 return Err(format!("mutation_rate_{name} must be in [0, 1]"));
@@ -121,7 +126,6 @@ impl LearningConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorldConfig {
     pub world_width: u32,
-    pub vision_fov_deg: f32,
     pub interaction_fov_deg: f32,
     pub num_organisms: u32,
     pub food_energy: f32,
@@ -151,10 +155,6 @@ pub struct WorldConfig {
 }
 
 impl WorldConfig {
-    pub fn vision_half_angle_deg(&self) -> f32 {
-        self.vision_fov_deg * 0.5
-    }
-
     pub fn interaction_half_angle_deg(&self) -> f32 {
         self.interaction_fov_deg * 0.5
     }
@@ -170,7 +170,6 @@ impl WorldConfig {
     pub fn test_fixture() -> Self {
         Self {
             world_width: 10,
-            vision_fov_deg: 170.0,
             interaction_fov_deg: 90.0,
             num_organisms: 10,
             food_energy: 10.0,
@@ -225,7 +224,6 @@ struct WorldConfigToml {
 #[serde(deny_unknown_fields)]
 struct WorldGeometryToml {
     world_width: u32,
-    vision_fov_deg: f32,
     interaction_fov_deg: f32,
 }
 
@@ -276,7 +274,6 @@ impl WorldConfigToml {
     fn into_runtime(self, seed_genome_config: SeedGenomeConfig) -> WorldConfig {
         WorldConfig {
             world_width: self.world.world_width,
-            vision_fov_deg: self.world.vision_fov_deg,
             interaction_fov_deg: self.world.interaction_fov_deg,
             num_organisms: self.population.num_organisms,
             food_energy: self.food.food_energy,
@@ -330,13 +327,8 @@ pub fn load_world_config_from_path(path: &Path) -> Result<WorldConfig> {
 }
 
 pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
-    if !(config.vision_fov_deg > 2.0 * FOVEA_HALF_ANGLE_DEG && config.vision_fov_deg <= 180.0) {
-        return Err(
-            "vision_fov_deg must be wider than the central field and at most 180 degrees".into(),
-        );
-    }
-    if !(config.interaction_fov_deg > 0.0 && config.interaction_fov_deg <= config.vision_fov_deg) {
-        return Err("interaction_fov_deg must be positive and within the visual field".into());
+    if !(config.interaction_fov_deg > 0.0 && config.interaction_fov_deg <= 180.0) {
+        return Err("interaction_fov_deg must be positive and at most 180 degrees".into());
     }
     if config.world_width < 2 {
         return Err("world_width must be at least two body strides".to_owned());

@@ -24,6 +24,7 @@ pub enum Field {
     Reproductions,
     Neurons,
     Synapses,
+    Receptors,
     Vision,
     BodyMass,
     ReproductionReady,
@@ -60,6 +61,7 @@ impl Field {
             Self::Reproductions => o.reproductions_count as f64,
             Self::Neurons => o.genome.brain.inter.len() as f64,
             Self::Synapses => o.brain.synapse_count as f64,
+            Self::Receptors => o.genome.topology.visual_receptors.len() as f64,
             Self::Vision => o.genome.topology.vision_distance as f64,
             Self::BodyMass => o.genome.lifecycle.body_mass as f64,
             Self::ReproductionReady => f64::from(ctx.sim.reproduction_ready(o)),
@@ -83,6 +85,7 @@ impl Field {
             | Self::Reproductions
             | Self::Neurons
             | Self::Synapses
+            | Self::Receptors
             | Self::Vision
             | Self::BodyMass
             | Self::ReproductionReady

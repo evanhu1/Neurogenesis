@@ -15,6 +15,7 @@ pub fn generate_seed_genome<R: Rng + ?Sized>(
 
     let genome = OrganismGenome {
         topology: TopologyGenes {
+            visual_receptors: vec![VisualReceptor::default()],
             vision_distance: config.vision_distance,
             recurrent_inputs: config.recurrent_inputs,
         },
@@ -30,7 +31,7 @@ pub fn generate_seed_genome<R: Rng + ?Sized>(
         brain: BrainTopology {
             inter,
             action_biases,
-            edges: synapse_creation::sample_seed_edges(num_neurons, config.num_synapses, rng),
+            edges: synapse_creation::sample_seed_edges(1, num_neurons, config.num_synapses, rng),
         },
     };
     debug_assert!(valid_genome(&genome));

@@ -52,14 +52,14 @@ The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
   world. While paused, **Advance** runs a number of turns without drawing them.
 - Drag to orbit, right-drag to pan, and scroll to zoom. **Whole world** frames a
   single copy of the periodic cube. **View** hides layers and lists the controls.
-- Click an organism to follow it. The translucent cap shows its current field of
-  view. The panel shows its energy, brain, genome and the last input its brain
-  actually sensed, before that turn's movement or rotation. A dotted circle marks
-  the angles for eating and attacking. Press **Esc** to stop following.
+- Click an organism to follow it. The translucent sphere shows its sight
+  range. The panel shows its energy, brain, genome and the last input its brain
+  actually sensed, before that turn's movement or rotation. **Sight** maps where
+  each receptor points, with ahead at the center and behind at the rim. Press **Esc** to stop following.
 - **Ecology** shows population, food and causes of death. **Behavior** reports
   meals, attacks and survival. **Evolution** shows lineages, generations and
   inherited traits. **Find** accepts predicates such as `reproduction_ready == 1`.
-- Green rosettes are plants and amber remains are edible carrion. Only food
+- Green rosettes are plants. Edible carrion keeps the color of its body. Only food
   and organisms occupy space.
 - The lineage chart in **Evolution** stacks the share of organisms by founder
   lineage. Click a band or a name to follow a living member, then **Next member**
@@ -96,14 +96,22 @@ along all three axes. The simulation has no gravity or fluid dynamics.
   `[x, y, z, w]` order. Local +X is forward, +Y is up, and +Z is right.
   Movement uses swept sphere collisions, including across the seams. The
   spatial index only accelerates searches. It never snaps a body to a site.
-- **Vision.** A radial 170° field extends 85° from the nose in every direction.
-  A central 30° half-angle field and eight surrounding sectors each sense red,
-  green, blue and shape. Depth and opacity determine the signal. Sight range
-  starts at five units and can evolve between one and ten. Eat and Attack
-  share a 90° cone and a reach of 1.45 units. The settings `vision_fov_deg`
-  and `interaction_fov_deg` use **full** angles. Set the latter to 60° to
-  align interactions with the central visual sector.
-- The **brain** has 43 input slots. The 36 visual channels are joined by
+- **Vision.** The genome holds a list of visual receptors. Each one has an
+  axis in the body frame and a focus. A receptor adds the color of every body
+  in range, scaled by `(1 - distance / range)²` and by
+  `exp(focus * (cos(angle) - 1))`, where the angle is measured from its axis.
+  Each color sum `x` reaches the brain as `x / (1 + x)`. Bodies do not hide
+  each other. Focus 0 senses all directions equally, like a scent. A higher
+  focus narrows the view. Founders start with one forward receptor at focus 0.
+- **Receptor evolution.** Births can shift a receptor, duplicate one with its
+  connections, or delete one. A duplicate shares its parent's connection
+  weights equally, so behavior changes little at first. Every sensory input
+  adds to metabolism. A genome can hold up to 32 receptors, or none. Sight
+  range starts at five units and can evolve between one and ten.
+- **Reach.** Eat and Attack share a 90° cone and a reach of 1.45 units.
+  `interaction_fov_deg` sets the full angle of that cone.
+- The **brain** has seven body inputs, plus red, green and blue inputs for
+  each visual receptor. The body inputs are
   contact ahead, energy, health, energy change, reproduction readiness and
   two feedback inputs. Five motor neurons activate independently. All five
   can fire in one turn. Zero effort means rest.
@@ -131,7 +139,8 @@ along all three axes. The simulation has no gravity or fluid dynamics.
   movement. A successful split divides the remaining energy evenly. The child
   first acts next turn.
 - **Ecology.** Eaten plants regrow at fertile sites after a delay, waiting
-  while occupied. Larger bodies cost more to maintain. Body color is visual.
+  while occupied. Larger bodies cost more to maintain. Body color is visual,
+  and a corpse keeps it.
   Kills can transfer retained energy or leave carrion. Old age can also leave
   carrion.
 
@@ -146,7 +155,8 @@ pruned during life remain heritable.
   changes one existing link. Other operations have independent draws.
   With recurrence off, inserting a hidden neuron requires a direct connection
   from an enabled sensor to a motor. An ineligible draw leaves the link
-  intact. Body mass, lifespan, visible color and vision range still evolve.
+  intact. Body mass, lifespan, visible color, visual receptors and sight
+  range still evolve.
 - **During life**, the learning gain and eligibility trace retention come from
   the genome. The world's `[learning]` settings double the gain before age 50,
   limit each weight change to 0.05 per turn, and allow pruning every ten turns

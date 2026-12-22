@@ -2,7 +2,7 @@ use super::*;
 use config::food_ecology_policy;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use types::FOOD_RADIUS;
+use types::{RgbColor, FOOD_RADIUS, PLANT_COLOR};
 
 pub(crate) const CORPSE_ENERGY_RETENTION: f32 = 0.80;
 
@@ -22,7 +22,7 @@ impl Simulation {
             if value >= self.config.food_fertility_threshold
                 && !self.space.blocked(position, FOOD_RADIUS)
             {
-                self.spawn_food(position, self.config.food_energy, FoodKind::Plant);
+                self.spawn_food(position, self.config.food_energy, None);
             }
         }
     }
@@ -41,11 +41,7 @@ impl Simulation {
                 if self.space.blocked(position, FOOD_RADIUS) {
                     blocked.push(position);
                 } else {
-                    spawned.push(self.spawn_food(
-                        position,
-                        self.config.food_energy,
-                        FoodKind::Plant,
-                    ));
+                    spawned.push(self.spawn_food(position, self.config.food_energy, None));
                 }
             }
         }
@@ -76,26 +72,36 @@ impl Simulation {
             .push(position);
     }
 
-    pub(crate) fn spawn_corpse(&mut self, position: Vec3, energy: f32) -> Option<FoodState> {
+    pub(crate) fn spawn_corpse(
+        &mut self,
+        position: Vec3,
+        energy: f32,
+        body_color: RgbColor,
+    ) -> Option<FoodState> {
         let retained = energy * CORPSE_ENERGY_RETENTION;
-        (retained > 0.0).then(|| self.spawn_food(position, retained, FoodKind::Corpse))
+        (retained > 0.0).then(|| self.spawn_food(position, retained, Some(body_color)))
     }
 
-    fn spawn_food(&mut self, position: Vec3, energy: f32, kind: FoodKind) -> FoodState {
-        let mut visual = types::food_visual(kind);
-        if kind == FoodKind::Plant {
-            const JITTER: f32 = 0.15;
-            for channel in [&mut visual.r, &mut visual.g, &mut visual.b] {
-                *channel =
-                    (*channel + self.plant_rng.random_range(-JITTER..=JITTER)).clamp(0.0, 1.0);
+    fn spawn_food(&mut self, position: Vec3, energy: f32, corpse: Option<RgbColor>) -> FoodState {
+        let (kind, color) = match corpse {
+            Some(body_color) => (FoodKind::Corpse, body_color),
+            None => {
+                const JITTER: f32 = 0.15;
+                let mut jitter = |c: f32| c + self.plant_rng.random_range(-JITTER..=JITTER);
+                let color = RgbColor {
+                    r: jitter(PLANT_COLOR.r),
+                    g: jitter(PLANT_COLOR.g),
+                    b: jitter(PLANT_COLOR.b),
+                };
+                (FoodKind::Plant, color.clamped())
             }
-        }
+        };
         let food = FoodState {
             id: FoodId(self.next_food_id),
             position,
             energy,
             kind,
-            visual,
+            color,
         };
         self.next_food_id += 1;
         self.space.insert(Body::food(&food));

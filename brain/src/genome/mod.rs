@@ -1,21 +1,21 @@
-use crate::topology::{
-    constrain_weight, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE, SENSORY_COUNT,
-};
+use crate::topology::{constrain_weight, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE};
 use rand::Rng;
 use rand_distr::{Distribution, StandardNormal};
 use std::f32::consts::LN_10;
 use types::{action_neuron_id, inter_neuron_id, MAX_INTER_NEURONS};
 use types::{
     BrainTopology, EvolutionConfig, HiddenGene, LifecycleGenes, NeuronId, OrganismGenome,
-    PlasticityGenes, SeedGenomeConfig, SensoryReceptor, SynapseGene, TopologyGenes,
+    PlasticityGenes, SeedGenomeConfig, SensoryReceptor, SynapseGene, TopologyGenes, VisualReceptor,
 };
 
+mod receptors;
 mod scalar;
 mod seed;
 mod synapse_creation;
 mod topology;
 mod validation;
 
+use receptors::{mutate_add_receptor, mutate_receptor, mutate_remove_receptor};
 pub(crate) use scalar::inter_alpha_from_log_time_constant;
 use scalar::{
     mutate_action_biases, mutate_inter_biases, mutate_inter_update_rates, mutate_synapse_weight,
@@ -137,6 +137,15 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     }
     if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_add_neuron_split_edge) {
         mutate_add_neuron_split_edge(genome, rng);
+    }
+    if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_receptor) {
+        mutate_receptor(genome, rng);
+    }
+    if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_add_receptor) {
+        mutate_add_receptor(genome, rng);
+    }
+    if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_remove_receptor) {
+        mutate_remove_receptor(genome, rng);
     }
     debug_assert!(valid_genome(genome));
 }

@@ -55,9 +55,9 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     let g = &o.genome;
     writeln!(
         out,
-        "  genome: hidden={} inherited_synapses={} expressed_synapses={} vision_distance={} recurrent_inputs={} | hebb_eta={:.4} elig_ret={:.3} | body_mass={} max_age={}",
+        "  genome: hidden={} inherited_synapses={} expressed_synapses={} visual_receptors={} vision_distance={} recurrent_inputs={} | hebb_eta={:.4} elig_ret={:.3} | body_mass={} max_age={}",
         g.brain.inter.len(), g.brain.edges.len(), o.brain.synapse_count,
-        g.topology.vision_distance, g.topology.recurrent_inputs,
+        g.topology.visual_receptors.len(), g.topology.vision_distance, g.topology.recurrent_inputs,
         g.plasticity.hebb_eta_gain, g.plasticity.eligibility_retention,
         g.lifecycle.body_mass,
         g.lifecycle.max_organism_age,
@@ -70,8 +70,8 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     if let Some(rec) = rec {
         writeln!(
             out,
-            "  this-tick: moved={} mouth_succeeded={} food_visible(sectors)={:?} utilization={:.3}",
-            rec.moved, rec.mouth_succeeded, rec.food_visible, rec.utilization
+            "  this-tick: moved={} mouth_succeeded={} food_in_range={} utilization={:.3}",
+            rec.moved, rec.mouth_succeeded, rec.food_in_range, rec.utilization
         )?;
     }
     Ok(())
@@ -134,12 +134,10 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
             "meal": rec.meal,
             "position": o.position,
             "forward": o.facing.forward(),
-            "vision_sectors": types::VisionSector::ALL,
-            "vision_half_angle_deg": sim.config().vision_half_angle_deg(),
-            "fovea_half_angle_deg": types::FOVEA_HALF_ANGLE_DEG,
+            "visual_receptors": o.genome.topology.visual_receptors,
             "interaction_half_angle_deg": sim.config().interaction_half_angle_deg(),
             "interaction_reach": types::INTERACTION_REACH,
-            "food_visible": rec.food_visible,
+            "food_in_range": rec.food_in_range,
             "note": note,
         });
         return writeln!(out, "{v}").map_err(Into::into);
@@ -231,8 +229,8 @@ fn neuron_label(id: NeuronId) -> String {
 
 fn receptor_label(r: &SensoryReceptor) -> String {
     match r {
-        SensoryReceptor::Vision { sector, channel } => {
-            format!("vis{sector:?}:{}", channel_label(*channel))
+        SensoryReceptor::Vision { receptor, channel } => {
+            format!("vis{receptor}:{}", channel_label(*channel))
         }
         SensoryReceptor::ContactAhead => "ContactAhead".into(),
         SensoryReceptor::ReproductionReady => "ReproductionReady".into(),
@@ -249,7 +247,6 @@ fn channel_label(c: VisionChannel) -> &'static str {
         VisionChannel::Red => "R",
         VisionChannel::Green => "G",
         VisionChannel::Blue => "B",
-        VisionChannel::Shape => "Shape",
     }
 }
 

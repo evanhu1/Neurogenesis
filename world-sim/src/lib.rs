@@ -344,7 +344,13 @@ impl Simulation {
                 )));
             }
             space.insert(Body::organism(organism));
-            if !brain::valid_brain_layout(&organism.brain)
+            let receptors = organism.genome.topology.visual_receptors.len() as u32;
+            let sighted = organism.brain.sensory.iter().all(|n| match n.receptor {
+                types::SensoryReceptor::Vision { receptor, .. } => receptor < receptors,
+                _ => true,
+            });
+            if !sighted
+                || !brain::valid_brain_layout(&organism.brain)
                 || !valid_genome_in_world(&organism.genome, &self.config)
             {
                 return Err(SimError::InvalidState(format!(

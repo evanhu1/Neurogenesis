@@ -14,6 +14,14 @@ const GENES: &[(&str, &str, Extractor)] = &[
     ("num_synapses", "topology", |o| {
         o.genome.brain.edges.len() as f64
     }),
+    ("num_receptors", "topology", |o| {
+        o.genome.topology.visual_receptors.len() as f64
+    }),
+    ("receptor_focus", "topology", |o| {
+        let receptors = &o.genome.topology.visual_receptors;
+        let total: f64 = receptors.iter().map(|r| f64::from(r.focus)).sum();
+        total.max(0.0) / receptors.len().max(1) as f64
+    }),
     ("vision_distance", "topology", |o| {
         o.genome.topology.vision_distance as f64
     }),
