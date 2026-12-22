@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { SectionLabel } from '../../presentation';
+import type { SpeciesId } from '../../types';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { FounderPoolPanel } from './FounderPoolPanel';
 import { SessionOverviewPanel } from './SessionOverviewPanel';
@@ -12,10 +13,10 @@ type ControlPanelProps = {
 
 export function ControlPanel({ world }: ControlPanelProps) {
   const { snapshot, focusOrganism } = world;
-  const speciesCycleRef = useRef<{ speciesId: number; index: number } | null>(null);
+  const speciesCycleRef = useRef<{ speciesId: SpeciesId; index: number } | null>(null);
 
   const onSpeciesClick = useCallback(
-    (speciesId: number) => {
+    (speciesId: SpeciesId) => {
       if (!snapshot) return;
       const candidates = snapshot.organisms
         .filter((organism) => organism.species_id === speciesId);

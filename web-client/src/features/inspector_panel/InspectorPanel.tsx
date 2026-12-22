@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { formatFloat, formatPercent } from '../../presentation';
-import { colorForSpeciesId } from '../../speciesColor';
+import { colorForSpeciesId, formatFloat, formatPercent } from '../../presentation';
 import type { MutationRateGenes, OrganismState, WorldSnapshot } from '../../types';
 import { BrainCanvas } from './BrainCanvas';
 import { VisionMap } from './VisionMap';
@@ -164,7 +163,7 @@ export function InspectorContent({
           <div className="flex items-center gap-2">
             <span
               className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: colorForSpeciesId(String(focusedOrganism.species_id)) }}
+              style={{ backgroundColor: colorForSpeciesId(focusedOrganism.species_id) }}
             />
             <h2 className="text-xs font-semibold text-ink/85">
               Organism <span className="font-mono">#{focusedOrganism.id}</span>

@@ -1,5 +1,4 @@
-import { formatFloat, formatInteger, SectionLabel } from '../../presentation';
-import { colorForSpeciesId } from '../../speciesColor';
+import { colorForSpeciesId, formatFloat, formatInteger, SectionLabel } from '../../presentation';
 import type { StatsSummary } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
@@ -47,7 +46,7 @@ export function LineageTab({ worldName, revision }: TabProps) {
               <div key={sp.species_id} className="flex items-center gap-2 text-[11px]">
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: colorForSpeciesId(String(sp.species_id)) }}
+                  style={{ backgroundColor: colorForSpeciesId(sp.species_id) }}
                 />
                 <span className="w-14 shrink-0 truncate font-mono text-ink/70">#{sp.species_id}</span>
                 <Bar frac={sp.pct / 100} />

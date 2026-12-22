@@ -425,3 +425,13 @@ a busy machine cannot establish a performance improvement.
   worlds. All matched the 3D baseline, including missing IDs, missing
   decisions and invalid views. Also ran 68 CLI invocations, HTTP and stream
   comparisons, sidecar and report checks, workspace tests and lints.
+
+- **Lineage display.** Eliminated the global color cache and made all three
+  panels use the same numeric ID. The chart projection reads counts directly
+  and keeps chronological extrema without copying the entire middle of the
+  history. All 10,003 colors and 276 rendered chart states matched, including
+  ties, empty histories, pins, focus zero and histories of 2,048 points.
+  Stepping and pausing in Dia refreshed the saved turn from 230 to 235.
+  Repeated clicks on lineage 49 selected organisms 49 and 134. Rechecked
+  panel markup, delayed search, storage, stream replay, type checking, build
+  and all architecture checks.

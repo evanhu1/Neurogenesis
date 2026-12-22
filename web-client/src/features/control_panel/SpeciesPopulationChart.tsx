@@ -1,161 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
-import { colorForSpeciesId } from '../../speciesColor';
+import { colorForSpeciesId } from '../../presentation';
+import type { SpeciesId } from '../../types';
 import type { SpeciesPopulationPoint } from '../sim/history';
-
-const MAX_DISPLAY_POINTS = 300;
-const MAX_VISIBLE_SPECIES = 10;
-type ChartSeries = {
-  id: number;
-  label: string;
-  color: string;
-  latestCount: number;
-  counts: number[];
-};
-
-type ChartData = {
-  displayPoints: SpeciesPopulationPoint[];
-  series: ChartSeries[];
-  maxCount: number;
-  turnStart: number;
-  turnEnd: number;
-};
-
-function pointPeakSpeciesCount(point: SpeciesPopulationPoint): number {
-  let max = 0;
-  for (const speciesId in point.speciesCounts) {
-    const count = point.speciesCounts[speciesId];
-    if (count > max) {
-      max = count;
-    }
-  }
-  return max;
-}
-
-function downsampleHistoryPreserveSpikes(history: SpeciesPopulationPoint[]): SpeciesPopulationPoint[] {
-  if (history.length <= MAX_DISPLAY_POINTS) return history;
-
-  const first = history[0];
-  const last = history[history.length - 1];
-  const middle = history.slice(1, history.length - 1);
-  const middleBudget = MAX_DISPLAY_POINTS - 2;
-  if (middleBudget <= 0 || middle.length === 0) return [first, last];
-
-  const bucketCount = Math.ceil(middleBudget / 2);
-  const sampledMiddle: SpeciesPopulationPoint[] = [];
-
-  for (let bucket = 0; bucket < bucketCount; bucket += 1) {
-    const start = Math.floor((bucket * middle.length) / bucketCount);
-    const end = Math.floor(((bucket + 1) * middle.length) / bucketCount);
-    if (start >= end) continue;
-
-    let minIdx = start;
-    let maxIdx = start;
-    let minValue = pointPeakSpeciesCount(middle[start]);
-    let maxValue = minValue;
-
-    for (let index = start + 1; index < end; index += 1) {
-      const value = pointPeakSpeciesCount(middle[index]);
-      if (value < minValue) {
-        minValue = value;
-        minIdx = index;
-      }
-      if (value > maxValue) {
-        maxValue = value;
-        maxIdx = index;
-      }
-    }
-
-    if (minIdx === maxIdx) {
-      sampledMiddle.push(middle[minIdx]);
-    } else if (minIdx < maxIdx) {
-      sampledMiddle.push(middle[minIdx], middle[maxIdx]);
-    } else {
-      sampledMiddle.push(middle[maxIdx], middle[minIdx]);
-    }
-  }
-
-  const sampled = [first, ...sampledMiddle, last];
-  if (sampled.length <= MAX_DISPLAY_POINTS) return sampled;
-  return sampled.slice(0, MAX_DISPLAY_POINTS - 1).concat(last);
-}
-
-function rankSpeciesIdsByCount(speciesCounts: Record<string, number>): number[] {
-  return Object.entries(speciesCounts)
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))
-    .map(([speciesId]) => Number(speciesId));
-}
-
-function speciesCountAt(point: SpeciesPopulationPoint, speciesId: number): number {
-  return point.speciesCounts[String(speciesId)] ?? 0;
-}
-
-function visibleLineages(
-  latest: SpeciesPopulationPoint,
-  pinned: number[],
-  focused: number | null,
-) {
-  const visible = new Set<number>();
-  if (focused !== null) visible.add(focused);
-  for (const id of pinned) {
-    if (visible.size >= MAX_VISIBLE_SPECIES) break;
-    if (speciesCountAt(latest, id)) visible.add(id);
-  }
-  for (const id of rankSpeciesIdsByCount(latest.speciesCounts)) {
-    if (visible.size >= MAX_VISIBLE_SPECIES) break;
-    visible.add(id);
-  }
-  return [...visible];
-}
-
-function computeChartData(
-  history: SpeciesPopulationPoint[],
-  pinnedSpeciesIds: number[],
-  focusedSpeciesId: number | null,
-): ChartData | null {
-  if (history.length === 0) return null;
-
-  const displayPoints = downsampleHistoryPreserveSpikes(history);
-  const latest = history[history.length - 1];
-  const visibleSpeciesIds = visibleLineages(latest, pinnedSpeciesIds, focusedSpeciesId);
-
-  if (visibleSpeciesIds.length === 0) return null;
-
-  const countsBySeries = new Map<number, number[]>();
-  for (const speciesId of visibleSpeciesIds) {
-    countsBySeries.set(speciesId, []);
-  }
-  let maxCount = 1;
-
-  for (const point of displayPoints) {
-    for (const speciesId of visibleSpeciesIds) {
-      const count = speciesCountAt(point, speciesId);
-      countsBySeries.get(speciesId)?.push(count);
-      if (count > maxCount) maxCount = count;
-    }
-  }
-
-  const series: ChartSeries[] = visibleSpeciesIds.map((speciesId) => ({
-    id: speciesId,
-    label: String(speciesId),
-    color: colorForSpeciesId(String(speciesId)),
-    latestCount: speciesCountAt(latest, speciesId),
-    counts: countsBySeries.get(speciesId) ?? [],
-  }));
-
-  return {
-    displayPoints,
-    series,
-    maxCount,
-    turnStart: displayPoints[0].turn,
-    turnEnd: displayPoints[displayPoints.length - 1].turn,
-  };
-}
+import { lineageChart, MAX_VISIBLE_SPECIES } from './lineageChart';
 
 type SpeciesPopulationChartProps = {
   history: SpeciesPopulationPoint[];
-  focusedSpeciesId: number | null;
-  onSpeciesClick: (speciesId: number) => void;
+  focusedSpeciesId: SpeciesId | null;
+  onSpeciesClick: (speciesId: SpeciesId) => void;
 };
 
 export function SpeciesPopulationChart({
@@ -163,14 +15,14 @@ export function SpeciesPopulationChart({
   focusedSpeciesId,
   onSpeciesClick,
 }: SpeciesPopulationChartProps) {
-  const [pinnedSpeciesIds, setPinnedSpeciesIds] = useState<number[]>([]);
+  const [pinnedSpeciesIds, setPinnedSpeciesIds] = useState<SpeciesId[]>([]);
   const chartData = useMemo(
-    () => computeChartData(history, pinnedSpeciesIds, focusedSpeciesId),
+    () => lineageChart(history, pinnedSpeciesIds, focusedSpeciesId),
     [focusedSpeciesId, history, pinnedSpeciesIds],
   );
 
   const onSpeciesSeriesClick = useCallback(
-    (speciesId: number) => {
+    (speciesId: SpeciesId) => {
       setPinnedSpeciesIds((previous) =>
         [speciesId, ...previous.filter((id) => id !== speciesId)].slice(0, MAX_VISIBLE_SPECIES),
       );
@@ -187,7 +39,7 @@ export function SpeciesPopulationChart({
     );
   }
 
-  const { displayPoints, series, maxCount, turnStart, turnEnd } = chartData;
+  const { samples, series, maxCount, turnStart, turnEnd } = chartData;
 
   const chartWidth = 300;
   const chartHeight = 165;
@@ -201,7 +53,7 @@ export function SpeciesPopulationChart({
 
   return (
     <div className="mt-1">
-      {displayPoints.length < 2 ? (
+      {samples.length < 2 ? (
         <p className="mt-2 rounded-lg bg-void px-3 py-2 text-xs leading-5 text-ink/65">
           Run the world to track population changes. Choose a lineage to follow a member.
         </p>
@@ -229,11 +81,7 @@ export function SpeciesPopulationChart({
         {series.map((item) => {
           const points = item.counts
             .map((count, index) => {
-              const point = displayPoints[index];
-              const x =
-                displayPoints.length === 1
-                  ? padLeft + innerWidth / 2
-                  : padLeft + ((point.turn - turnStart) / turnSpan) * innerWidth;
+              const x = padLeft + ((samples[index].turn - turnStart) / turnSpan) * innerWidth;
               const y = padTop + ((maxCount - count) / maxCount) * innerHeight;
               return `${x.toFixed(2)},${y.toFixed(2)}`;
             })
@@ -244,7 +92,7 @@ export function SpeciesPopulationChart({
               key={item.id}
               points={points}
               fill="none"
-              stroke={item.color}
+              stroke={colorForSpeciesId(item.id)}
               strokeWidth={item.id === focusedSpeciesId ? 3 : 2.25}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -272,16 +120,13 @@ export function SpeciesPopulationChart({
         </text>
       </svg>}
       <div className="mt-1.5 flex gap-1.5 overflow-x-auto scrollbar-none font-mono text-[11px] text-ink/70">
-        {series
-          .filter((item) => item.latestCount > 0 || item.id === focusedSpeciesId)
+        {[...series]
           .sort((a, b) => b.latestCount - a.latestCount)
           .map((item) => (
             <button
               key={item.id}
               title={`Inspect lineage ${item.id}`}
-              onClick={() => {
-                onSpeciesSeriesClick(item.id);
-              }}
+              onClick={() => onSpeciesSeriesClick(item.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 transition ${
                 item.id === focusedSpeciesId
                   ? 'border-accent/50 bg-accent/10 text-ink'
@@ -290,9 +135,9 @@ export function SpeciesPopulationChart({
             >
               <span
                 className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: item.color }}
+                style={{ backgroundColor: colorForSpeciesId(item.id) }}
               />
-              <span>{`${item.label}: ${item.latestCount}`}</span>
+              <span>{`${item.id}: ${item.latestCount}`}</span>
             </button>
           ))}
       </div>

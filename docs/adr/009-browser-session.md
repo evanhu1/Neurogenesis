@@ -41,6 +41,11 @@ searches keep their last result while loading. Search takes a snapshot of
 the submitted predicate and limit, and resets on a world switch. This needs
 neither a shared cache nor retries for failed commands.
 
+Lineage colors are a pure function of the numeric founder ID. The session
+keeps the sampled counts. The control panel chooses up to ten series from
+the focus, living pins and population rank. For long histories it preserves
+the endpoints and the first low and high in each time bucket, in order.
+
 Classify every browser module by its responsibility. Model code depends
 only on other pure model code. Transport can also use other transport
 modules. The session uses the model and transport. Rendering depends on
