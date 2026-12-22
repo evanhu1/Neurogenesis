@@ -142,6 +142,11 @@ Cargo rejects crate cycles. Browser edges include type imports.
   9 MiB in this checkout. Retain all listed instructions, historical records,
   proposals and exhibits in their original locations.
 
+- **Web resolution** Applied npm's compatible lockfile corrections without
+  changing direct ranges. Vite 7.3.8 and PostCSS 8.5.35 resolved. A clean
+  install, strict type check and production build passed. Both installed
+  and lockfile audits reported zero advisories at review time.
+
 ### Pending confirmation
 
 Keep the active 170° and 90° full apertures. The historical cone comparison
