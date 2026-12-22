@@ -381,3 +381,10 @@ a busy machine cannot establish a performance improvement.
   Panel output differed only in the intended hint relative to the previous
   UI. Repeated column changes, session and replay checks, the Rust suite,
   CLI and HTTP comparisons, Clippy, type checking and release builds.
+
+- **Empty populations.** An extinct eight-founder world exposed a signed
+  zero regression in the earlier mutation catalog migration. Summing an
+  empty iterator gave negative zero. Restored the explicit positive zero
+  for all 17 means. Compared the original JSON bytes with and without
+  drift as part of 120 requests across six world states. Reviewed the
+  historical mean function and repeated 184 gene queries and 24 tests.

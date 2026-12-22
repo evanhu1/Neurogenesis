@@ -53,11 +53,14 @@ impl<'a> PopulationGenes<'a> {
     pub fn new(organisms: &'a [OrganismState]) -> Self {
         let rates = std::array::from_fn(|i| {
             let rate = &MUTATION_RATE_GENES[i];
+            if organisms.is_empty() {
+                return (rate, 0.0);
+            }
             let sum = organisms
                 .iter()
                 .map(|o| f64::from((rate.read)(&o.genome)))
                 .sum::<f64>();
-            (rate, sum / organisms.len().max(1) as f64)
+            (rate, sum / organisms.len() as f64)
         });
         Self { organisms, rates }
     }
