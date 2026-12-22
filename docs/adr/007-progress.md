@@ -226,3 +226,13 @@ a busy machine cannot establish a performance improvement.
   within debug and within release. Splitting the release run after turn one
   produced the same bytes. Keep comparisons within profile and defer any
   change to floating-point behavior.
+
+- **Stream lifetime.** The WebSocket adapter owns control, cadence,
+  focus updates and the distinction between pause and disconnect. It
+  receives and sends through Axum directly. The redundant split and direct
+  futures utility dependency are gone. HTTP and stream details both use the
+  protocol conversion. The save worker owns the writer until it returns.
+  Compared state and focus frames, speed changes, invalid controls, pausing,
+  disconnect, a forced staging failure, close codes, subsequent writes and
+  saved bytes with main. The previous checkpoint stayed readable on failure.
+  The 37 HTTP captures, founder cases, help, lint and 24 tests also passed.

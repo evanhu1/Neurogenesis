@@ -168,3 +168,15 @@ pub struct OrganismDetail {
     pub active_action_neuron_id: Option<types::NeuronId>,
     pub reproduction_ready: bool,
 }
+
+impl OrganismDetail {
+    pub fn lookup(sim: &Simulation, id: OrganismId) -> Option<Self> {
+        let organism = sim.organism(id)?;
+        Some(Self {
+            turn: sim.turn(),
+            active_action_neuron_id: organism.last_action_taken.neuron_id(),
+            reproduction_ready: sim.reproduction_ready(organism),
+            organism: organism.clone(),
+        })
+    }
+}

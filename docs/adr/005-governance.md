@@ -81,7 +81,7 @@ replaced implementation.
 | CLI state | The terminal caches turn, width, population and a dirty flag independently. Flags are parsed repeatedly. | Derive display state from the active world and share option handling. Check command diagnostics and scripted saves. | Done |
 | Checkpoint | Repeated serialization paths handle digesting and ordinary saves. | Share the codec path while retaining one-pass hashing, partial histories and atomic file replacement. | Done |
 | Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Done |
-| Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | In progress |
+| Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Done |
 | Data contracts | The web client has extensive wire aliases and handwritten field mirrors. | Keep a normalized boundary and check field drift against the Rust schema. | Open |
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Open |
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Open |

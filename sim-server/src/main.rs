@@ -1,28 +1,23 @@
 mod reads;
 mod store;
+mod stream;
 
-use axum::extract::ws::{Message, WebSocket};
-use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
-use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use sim_server::protocol::{
-    ApiError, OrganismDetail, StreamControl, StreamFrame, TickDeltaView, WorldSnapshotView,
-};
+use sim_server::protocol::{ApiError, OrganismDetail, WorldSnapshotView};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
-use store::{worker, WorldStore, Writer};
+use store::{worker, WorldStore};
 use tower_http::cors::CorsLayer;
-use tracing::{error, info, warn};
+use tracing::info;
 use types::OrganismGenome;
 use uuid::Uuid;
 use views::{NewWorldParams, World, DEFAULT_REPORT_EVERY};
-use world_sim::Simulation;
 
 #[derive(Clone)]
 struct AppState {
@@ -102,11 +97,6 @@ struct RunToRequest {
     turn: u64,
 }
 
-#[derive(Deserialize)]
-struct StreamQuery {
-    tps: Option<u32>,
-}
-
 #[derive(Debug, Parser)]
 #[command(name = "sim-server")]
 #[command(about = "Thin file-server over world.bin files")]
@@ -167,7 +157,7 @@ fn build_app(state: AppState) -> Router {
         .route("/worlds/{name}/organism/{id}", get(get_organism))
         .route("/worlds/{name}/step", post(step_world))
         .route("/worlds/{name}/run-to", post(run_to_world))
-        .route("/worlds/{name}/stream", get(stream_world))
+        .route("/worlds/{name}/stream", get(stream::open))
         .merge(reads::routes())
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -265,16 +255,6 @@ async fn get_snapshot(
         .await
 }
 
-fn organism_detail(sim: &Simulation, id: types::OrganismId) -> Option<OrganismDetail> {
-    let organism = sim.organism(id)?;
-    Some(OrganismDetail {
-        turn: sim.turn(),
-        active_action_neuron_id: organism.last_action_taken.neuron_id(),
-        reproduction_ready: sim.reproduction_ready(organism),
-        organism: organism.clone(),
-    })
-}
-
 async fn get_organism(
     Path((name, id)): Path<(String, u64)>,
     State(state): State<AppState>,
@@ -282,7 +262,7 @@ async fn get_organism(
     state
         .worlds
         .read(name, "organism", move |world| {
-            organism_detail(world.simulation(), types::OrganismId(id))
+            OrganismDetail::lookup(world.simulation(), types::OrganismId(id))
                 .map(Json)
                 .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
         })
@@ -325,125 +305,4 @@ async fn run_to_world(
         req.turn.saturating_sub(current)
     })
     .await
-}
-
-async fn stream_world(
-    ws: WebSocketUpgrade,
-    Path(name): Path<String>,
-    Query(q): Query<StreamQuery>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    let writer = state.worlds.writer(&name)?;
-    let (writer, world) = worker("stream load", move || {
-        let world = writer.open()?;
-        Ok((writer, world))
-    })
-    .await?;
-    Ok(ws.on_upgrade(move |socket| stream_loop(socket, writer, world, q.tps.unwrap_or(0))))
-}
-
-fn delay(tps: u32) -> Duration {
-    if tps == 0 {
-        Duration::ZERO
-    } else {
-        Duration::from_secs(1) / tps
-    }
-}
-
-async fn stream_loop(socket: WebSocket, writer: Writer, mut world: World, tps: u32) {
-    use tokio::time::Instant;
-    let (mut sender, mut receiver) = socket.split();
-    let initial = StreamFrame::StateSnapshot(WorldSnapshotView::from(world.simulation()));
-    if send_frame(&mut sender, &initial).await.is_err() {
-        return;
-    }
-    drop(initial);
-    let mut step_delay = delay(tps);
-    let mut next_tick = Instant::now() + step_delay;
-    let mut next_detail = Instant::now();
-    let mut focus = None;
-    let mut paused = false;
-    loop {
-        tokio::select! {
-            incoming = receiver.next() => {
-                match incoming {
-                    Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
-                        Ok(StreamControl::Pause) => { paused = true; break; }
-                        Ok(StreamControl::Speed { tps }) => {
-                            step_delay = delay(tps);
-                            next_tick = Instant::now() + step_delay;
-                        }
-                        Ok(StreamControl::Focus { id }) => {
-                            focus = id;
-                            next_detail = Instant::now();
-                        }
-                        Err(err) => warn!("invalid stream control: {err}"),
-                    },
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    _ => {}
-                }
-            }
-            _ = tokio::time::sleep_until(next_tick) => {
-                next_tick = Instant::now() + step_delay;
-                let delta = world.tick();
-                let frame = StreamFrame::TickDelta(TickDeltaView::new(delta, world.simulation()));
-                if send_frame(&mut sender, &frame).await.is_err() {
-                    break;
-                }
-            }
-        }
-        if let Some(id) = focus.filter(|_| Instant::now() >= next_detail) {
-            if let Some(detail) = organism_detail(world.simulation(), id) {
-                if send_frame(&mut sender, &StreamFrame::OrganismDetail(detail))
-                    .await
-                    .is_err()
-                {
-                    break;
-                }
-                next_detail = Instant::now() + Duration::from_millis(65);
-            } else {
-                focus = None;
-            }
-        }
-    }
-
-    let turn = world.simulation().turn();
-    let result = tokio::task::spawn_blocking(move || {
-        let result = writer.save(&world);
-        drop(writer);
-        result
-    })
-    .await
-    .map_err(|err| AppError::Internal(err.to_string()))
-    .and_then(|r| r);
-    let frame = match result {
-        Ok(()) => StreamFrame::Saved { turn },
-        Err(err) => {
-            error!("stream save failed: {err}");
-            StreamFrame::Error(ApiError {
-                code: "save_failed".to_owned(),
-                message: err.to_string(),
-            })
-        }
-    };
-    if paused {
-        let _ = send_frame(&mut sender, &frame).await;
-        let _ = sender.close().await;
-    }
-}
-
-async fn send_frame(
-    sender: &mut futures_util::stream::SplitSink<WebSocket, Message>,
-    frame: &StreamFrame,
-) -> Result<(), ()> {
-    match serde_json::to_string(frame) {
-        Ok(text) => sender
-            .send(Message::Text(text.into()))
-            .await
-            .map_err(|_| ()),
-        Err(err) => {
-            error!("failed to serialize stream frame: {err}");
-            Err(())
-        }
-    }
 }

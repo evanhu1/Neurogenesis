@@ -1,0 +1,136 @@
+use crate::store::{worker, Writer};
+use crate::{AppError, AppState};
+use axum::extract::ws::{Message, WebSocket};
+use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::response::Response;
+use serde::Deserialize;
+use sim_server::protocol::{ApiError, OrganismDetail, StreamControl, StreamFrame, TickDeltaView};
+use std::time::Duration;
+use tokio::time::Instant;
+use tracing::{error, warn};
+use views::World;
+
+#[derive(Deserialize)]
+pub(super) struct StreamQuery {
+    tps: Option<u32>,
+}
+
+pub(super) async fn open(
+    ws: WebSocketUpgrade,
+    Path(name): Path<String>,
+    Query(q): Query<StreamQuery>,
+    State(state): State<AppState>,
+) -> Result<Response, AppError> {
+    let writer = state.worlds.writer(&name)?;
+    let (writer, world) = worker("stream load", move || {
+        let world = writer.open()?;
+        Ok((writer, world))
+    })
+    .await?;
+    Ok(ws.on_upgrade(move |socket| stream_loop(socket, writer, world, q.tps.unwrap_or(0))))
+}
+
+fn delay(tps: u32) -> Duration {
+    if tps == 0 {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(1) / tps
+    }
+}
+
+async fn stream_loop(mut socket: WebSocket, writer: Writer, mut world: World, tps: u32) {
+    if send_frame(
+        &mut socket,
+        &StreamFrame::StateSnapshot(world.simulation().into()),
+    )
+    .await
+    .is_err()
+    {
+        return;
+    }
+    let stop = run(&mut socket, &mut world, tps).await;
+    let turn = world.simulation().turn();
+    let result = worker("stream save", move || writer.save(&world)).await;
+    let frame = match result {
+        Ok(()) => StreamFrame::Saved { turn },
+        Err(err) => {
+            error!("stream save failed: {err}");
+            StreamFrame::Error(ApiError {
+                code: "save_failed".to_owned(),
+                message: err.to_string(),
+            })
+        }
+    };
+    if matches!(stop, Stop::Pause) {
+        let _ = send_frame(&mut socket, &frame).await;
+        let _ = socket.send(Message::Close(None)).await;
+    }
+}
+
+enum Stop {
+    Pause,
+    Disconnect,
+}
+
+async fn run(socket: &mut WebSocket, world: &mut World, tps: u32) -> Stop {
+    let mut step_delay = delay(tps);
+    let mut next_tick = Instant::now() + step_delay;
+    let mut next_detail = Instant::now();
+    let mut focus = None;
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
+                        Ok(StreamControl::Pause) => return Stop::Pause,
+                        Ok(StreamControl::Speed { tps }) => {
+                            step_delay = delay(tps);
+                            next_tick = Instant::now() + step_delay;
+                        }
+                        Ok(StreamControl::Focus { id }) => {
+                            focus = id;
+                            next_detail = Instant::now();
+                        }
+                        Err(err) => warn!("invalid stream control: {err}"),
+                    },
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return Stop::Disconnect,
+                    _ => {}
+                }
+            }
+            _ = tokio::time::sleep_until(next_tick) => {
+                next_tick = Instant::now() + step_delay;
+                let delta = world.tick();
+                let frame = StreamFrame::TickDelta(TickDeltaView::new(delta, world.simulation()));
+                if send_frame(socket, &frame).await.is_err() {
+                    return Stop::Disconnect;
+                }
+            }
+        }
+        if let Some(id) = focus.filter(|_| Instant::now() >= next_detail) {
+            if let Some(detail) = OrganismDetail::lookup(world.simulation(), id) {
+                if send_frame(socket, &StreamFrame::OrganismDetail(detail))
+                    .await
+                    .is_err()
+                {
+                    return Stop::Disconnect;
+                }
+                next_detail = Instant::now() + Duration::from_millis(65);
+            } else {
+                focus = None;
+            }
+        }
+    }
+}
+
+async fn send_frame(socket: &mut WebSocket, frame: &StreamFrame) -> Result<(), ()> {
+    match serde_json::to_string(frame) {
+        Ok(text) => socket
+            .send(Message::Text(text.into()))
+            .await
+            .map_err(|_| ()),
+        Err(err) => {
+            error!("failed to serialize stream frame: {err}");
+            Err(())
+        }
+    }
+}
