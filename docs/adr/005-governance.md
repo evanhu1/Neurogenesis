@@ -36,7 +36,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | `world-sim` | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::tick` sequences phases. |
 | `metrics` | types | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
 | `views` | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
-| `cli` | config, metrics, types, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
+| `cli` | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
 | `sim-server` | config, types, views, world-sim | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
 | Browser | HTTP and WebSocket | `worldClient` and `protocol.ts` translate transport. The session tracks selection, last save and live state. React presents samples. Three.js owns camera and GPU resources. |
 | Research and tooling | CLI, archived protocols | Proposals, methods and results are indexed in [research](../../research/README.md). Historical scripts and visualizations do not participate in a simulation tick. |
@@ -127,6 +127,15 @@ Cargo rejects crate cycles. Browser edges include type imports.
   binaries. A live stream from turn 9 through 12 produced the same deltas,
   focused details, pause receipt and disk bytes. The concurrent step returned
   409. After save, an independent step reached 13. Tests and lint passed.
+
+- **Dependencies** All Cargo manifests inherit versions and local paths from
+  the workspace. The only criterion version in use is 0.5. Removed unused
+  server test clients, an unused CLI edge, production JSON in the engine
+  and excess framework features. The resolved graph went from 382 packages
+  to 300. No caller referenced pnpm. Use the existing npm lockfile,
+  `npm ci` and strict TypeScript checks. Passed clean installation, build,
+  workspace tests, all-feature Clippy, minimal engine compilation, HTTP
+  and WebSocket comparisons. npm reported 12 advisories to review separately.
 
 ### Pending confirmation
 

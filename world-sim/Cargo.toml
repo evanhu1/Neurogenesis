@@ -10,20 +10,19 @@ profiling = ["brain/profiling"]
 instrumentation = ["brain/instrumentation", "types/instrumentation"]
 
 [dependencies]
+brain.workspace = true
+ciborium.workspace = true
+config.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
+rayon.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-ciborium.workspace = true
 thiserror.workspace = true
-brain = { path = "../brain" }
-config = { path = "../config" }
-types = { path = "../types" }
-rayon = "1.10"
+types.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion.workspace = true
 
 [[bench]]
 name = "turn_throughput"

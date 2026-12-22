@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
-use futures::{SinkExt, StreamExt};
+use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use sim_server::protocol::{
     ApiError, OrganismDetail, StreamControl, StreamFrame, TickDeltaView, WorldSnapshotView,
@@ -816,7 +816,7 @@ async fn stream_loop(
 }
 
 async fn send_frame(
-    sender: &mut futures::stream::SplitSink<WebSocket, Message>,
+    sender: &mut futures_util::stream::SplitSink<WebSocket, Message>,
     frame: &StreamFrame,
 ) -> Result<(), ()> {
     match serde_json::to_string(frame) {

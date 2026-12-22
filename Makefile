@@ -19,10 +19,10 @@ perf-test:
 	cargo bench --locked -p world-sim --bench turn_throughput -- --quick
 
 web-install:
-	cd web-client && npm install
+	cd web-client && npm ci
 
 web-build:
-	cd web-client && npm run build
+	cd web-client && npm run typecheck && npm run build
 
 start:
 	cargo run --locked -p sim-server --release
