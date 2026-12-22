@@ -1,6 +1,6 @@
 use crate::args::required;
-use crate::{build_world_cli, App};
-use anyhow::{anyhow, bail, Result};
+use crate::{build_world_cli, step_count, target_turn, App, Command};
+use anyhow::{bail, Result};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -193,33 +193,37 @@ impl Session {
                 self.handle_save(args.first().copied());
                 Submit::Handled
             }
-            "query" => {
-                self.push_error(
-                    "`query` is a batch mode for the one-shot CLI; just type commands here.",
-                );
-                Submit::Handled
-            }
-            "step" | "run-to" => match self.advance_target(cmd, &args) {
-                Ok(0) => {
-                    self.push_info("already at or past that turn.");
-                    Submit::Handled
-                }
-                Ok(n) => Submit::Advance(n),
-                Err(e) => {
-                    self.push_error(&e.to_string());
-                    Submit::Handled
-                }
-            },
-            _ => {
-                self.run_reused(cmd, &args);
-                Submit::Handled
-            }
+            _ => self.submit_command(Command::parse(cmd), &args),
         }
     }
 
-    fn run_reused(&mut self, cmd: &str, args: &[&str]) {
+    fn submit_command(&mut self, cmd: Command<'_>, args: &[&str]) -> Submit {
+        let count = match cmd {
+            Command::Query => {
+                self.push_error(
+                    "`query` is a batch mode for the one-shot CLI; just type commands here.",
+                );
+                return Submit::Handled;
+            }
+            Command::Step => step_count(args),
+            Command::RunTo => target_turn("run-to", args)
+                .map(|target| target.saturating_sub(self.app.world.simulation().turn())),
+            _ => {
+                self.run_reused(cmd, args);
+                return Submit::Handled;
+            }
+        };
+        match count {
+            Ok(0) => self.push_info("already at or past that turn."),
+            Ok(n) => return Submit::Advance(n),
+            Err(e) => self.push_error(&e.to_string()),
+        }
+        Submit::Handled
+    }
+
+    fn run_reused(&mut self, cmd: Command<'_>, args: &[&str]) {
         let mut buf: Vec<u8> = Vec::new();
-        match self.app.run_oneshot(cmd, args, &mut buf) {
+        match self.app.execute(cmd, args, &mut buf) {
             Ok(()) => {
                 let text = String::from_utf8_lossy(&buf);
                 let text = text.trim_end_matches('\n');
@@ -230,24 +234,6 @@ impl Session {
                 }
             }
             Err(e) => self.push_error(&e.to_string()),
-        }
-    }
-
-    fn advance_target(&self, cmd: &str, args: &[&str]) -> Result<u64> {
-        let turn = self.app.world.simulation().turn();
-        match cmd {
-            "step" => {
-                let n: u64 = args.first().map(|a| a.parse()).transpose()?.unwrap_or(1);
-                Ok(n)
-            }
-            "run-to" => {
-                let target: u64 = args
-                    .first()
-                    .ok_or_else(|| anyhow!("run-to needs a target turn"))?
-                    .parse()?;
-                Ok(target.saturating_sub(turn))
-            }
-            _ => unreachable!("advance_target called with {cmd}"),
         }
     }
 

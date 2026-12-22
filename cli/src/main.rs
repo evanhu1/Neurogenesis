@@ -27,8 +27,41 @@ pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(out_dir).join(format!("{prefix}-{stamp}-{}.json", std::process::id())))
 }
 
-fn is_mutating(cmd: &str) -> bool {
-    matches!(cmd, "step" | "run-to" | "watch")
+enum Command<'a> {
+    Step,
+    RunTo,
+    Watch,
+    Bench,
+    Query,
+    Read(&'a str),
+}
+
+impl<'a> Command<'a> {
+    fn parse(name: &'a str) -> Self {
+        match name {
+            "step" => Self::Step,
+            "run-to" => Self::RunTo,
+            "watch" => Self::Watch,
+            "bench" => Self::Bench,
+            "query" => Self::Query,
+            name => Self::Read(name),
+        }
+    }
+
+    fn mode(&self) -> OpenMode {
+        match self {
+            Self::Step | Self::RunTo | Self::Watch => OpenMode::Update,
+            Self::Bench | Self::Query | Self::Read(_) => OpenMode::Read,
+        }
+    }
+}
+
+fn step_count(args: &[&str]) -> Result<u64> {
+    Ok(args.first().map(|s| s.parse()).transpose()?.unwrap_or(1))
+}
+
+fn target_turn(command: &str, args: &[&str]) -> Result<u64> {
+    Ok(required(&mut args.iter().copied(), command, "a target turn")?.parse()?)
 }
 
 fn print_world_help(out: &mut impl Write) -> Result<()> {
@@ -123,11 +156,8 @@ fn run() -> Result<()> {
 
     let source = in_path.ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
     let metrics = resolve_metrics_path(source, metrics_flag, no_metrics);
-    let mode = if is_mutating(cmd) {
-        OpenMode::Update
-    } else {
-        OpenMode::Read
-    };
+    let cmd = Command::parse(cmd);
+    let mode = cmd.mode();
     let mut app = App::open(source, metrics.as_deref(), mode, Format::Json)?;
     let destination = if mode == OpenMode::Update {
         let dest = out_path.unwrap_or(source);
@@ -135,7 +165,7 @@ fn run() -> Result<()> {
     } else {
         None
     };
-    app.run_oneshot(cmd, &cmd_args, &mut out)?;
+    app.execute(cmd, &cmd_args, &mut out)?;
     out.flush()?;
     if let Some((dest, metrics)) = destination {
         app.world.save(dest, metrics.as_deref())?;
@@ -160,19 +190,27 @@ impl App {
         })
     }
 
-    pub(crate) fn run_oneshot(
-        &mut self,
-        cmd: &str,
-        args: &[&str],
-        out: &mut impl Write,
-    ) -> Result<()> {
+    fn execute(&mut self, cmd: Command<'_>, args: &[&str], out: &mut impl Write) -> Result<()> {
         match cmd {
-            "step" => self.step(args, out),
-            "run-to" => self.run_to(args, out),
-            "bench" => self.bench(args, out),
-            "watch" => self.watch(args, out),
-            "query" => self.query(out),
-            other => other
+            Command::Step => {
+                let (format, args) = take_format(self.format, args);
+                self.world.advance(step_count(&args)?);
+                views::turn(&self.world.read(format), out)
+            }
+            Command::RunTo => {
+                let (format, args) = take_format(self.format, args);
+                let target = target_turn("run-to", &args)?;
+                let current = self.world.simulation().turn();
+                let count = target.checked_sub(current).ok_or_else(|| {
+                    anyhow!("run-to target {target} is behind current turn {current}")
+                })?;
+                self.world.advance(count);
+                views::turn(&self.world.read(format), out)
+            }
+            Command::Bench => self.bench(args, out),
+            Command::Watch => self.watch(args, out),
+            Command::Query => self.query(out),
+            Command::Read(other) => other
                 .parse::<ReadCommand>()
                 .map_err(|_| anyhow!("unknown command `{other}` (try `help`)"))?
                 .run(self, args, out),
@@ -262,35 +300,9 @@ impl App {
         .map_err(Into::into)
     }
 
-    fn step(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
-        let (fmt, rest) = take_format(self.format, args);
-        let n: u64 = rest.first().map(|s| s.parse()).transpose()?.unwrap_or(1);
-        self.world.advance(n);
-        self.emit_turn(fmt, out)
-    }
-
-    fn run_to(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
-        let (fmt, rest) = take_format(self.format, args);
-        let target: u64 = rest
-            .first()
-            .ok_or_else(|| anyhow!("run-to needs a target turn"))?
-            .parse()?;
-        let current = self.world.simulation().turn();
-        if target < current {
-            bail!("run-to target {target} is behind current turn {current}");
-        }
-        if target > current {
-            self.world.advance(target - current);
-        }
-        self.emit_turn(fmt, out)
-    }
-
     fn watch(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
         let (fmt, rest) = take_format(self.format, args);
-        let target: u64 = rest
-            .first()
-            .ok_or_else(|| anyhow!("watch needs a target turn"))?
-            .parse()?;
+        let target = target_turn("watch", &rest)?;
         let mut every = self.watch_every;
         let mut args = rest.into_iter().skip(1);
         while let Some(arg) = args.next() {
@@ -316,10 +328,6 @@ impl App {
             views::watch_row(&self.world.read(fmt), out)?;
         }
         Ok(())
-    }
-
-    fn emit_turn(&self, fmt: Format, out: &mut impl Write) -> Result<()> {
-        views::turn(&self.world.read(fmt), out)
     }
 }
 

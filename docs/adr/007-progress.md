@@ -193,3 +193,10 @@ a busy machine cannot establish a performance improvement.
   one-shot benchmark left turn 9 untouched. Lint, 24 tests, 68 invocations,
   213 query lines, scripted sessions, forks and serial versus parallel sweep
   comparisons passed.
+
+- **Command ownership.** A typed command now selects the one-shot file
+  mode and the execution path. The compiler requires a mode for each new
+  variant. Both shells share step counts and target parsing. A past target
+  still errors in file mode and leaves a resident world in place. Compared
+  68 invocations, 213 queries, scripted help and invalid inputs, world files
+  and sidecars with main. Workspace lint and 24 tests passed.
