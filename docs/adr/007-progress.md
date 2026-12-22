@@ -406,3 +406,12 @@ a busy machine cannot establish a performance improvement.
   and field-list inputs were rejected. The 184 gene queries, 120 edge
   requests, other CLI, HTTP, WebSocket and panel captures, suite, build
   and lints passed.
+
+- **Integration review.** Compared 504 inspection, decision and brain
+  requests across seven reference worlds against the original 3D CLI.
+  Outputs and diagnostics matched. Both the default and all-feature
+  workspace suites passed all 24 tests. The verification target, workflow
+  lint and Python checks passed. Dia was disconnected, so interactive
+  browser verification remains outstanding. The optimization pool retains
+  the source collector, lineage display, canvas state and inspection
+  ownership work for a later pass.
