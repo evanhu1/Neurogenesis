@@ -13,7 +13,7 @@ pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_RE
 use world::{EcoSample, Recorder};
 
 use anyhow::{anyhow, Result};
-use metrics::{compute_scorecard, IntervalMetrics, Scorecard};
+use metrics::Scorecard;
 use output::{opt, Format, Stats};
 use serde_json::json;
 use std::io::Write;
@@ -26,11 +26,15 @@ pub struct ReadCtx<'a> {
 }
 
 impl Recorder {
-    fn scorecard(&self, intervals: &[IntervalMetrics]) -> (Scorecard, usize, bool) {
-        let mut scores = compute_scorecard(intervals);
+    fn scorecard(&self) -> (Scorecard, usize, bool) {
+        let mut scores = self.intervals.scorecard();
         scores.window_start_tick = scores.window_start_tick.max(self.started_turn);
         scores.window_end_tick = scores.window_end_tick.max(self.started_turn);
-        (scores, intervals.len(), self.started_turn > 0)
+        (
+            scores,
+            self.intervals.interval_count(),
+            self.started_turn > 0,
+        )
     }
 }
 
@@ -42,8 +46,7 @@ impl ReadCtx<'_> {
     }
 
     pub fn live_scorecard(&self) -> Option<(Scorecard, usize, bool)> {
-        let rec = self.recorder?;
-        Some(rec.scorecard(&rec.intervals.snapshot()))
+        self.recorder.map(Recorder::scorecard)
     }
 }
 
@@ -62,8 +65,7 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let Some(rec) = ctx.recorder else {
         anyhow::bail!("recording is off; advance a world with a metric sidecar before `scorecard`");
     };
-    let intervals = rec.intervals.snapshot();
-    let (p, n_intervals, partial) = rec.scorecard(&intervals);
+    let (p, n_intervals, partial) = rec.scorecard();
     let report_every = rec.intervals.report_every();
     if fmt.is_json() {
         let mut v = scorecard_value(&p, n_intervals, partial);
@@ -72,7 +74,7 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
             "report_every": report_every,
             "window_start_tick": p.window_start_tick,
             "window_end_tick": p.window_end_tick,
-            "intervals": intervals,
+            "intervals": rec.intervals.iter().collect::<Vec<_>>(),
         });
         return writeln!(out, "{v}").map_err(Into::into);
     }
@@ -120,7 +122,7 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         out,
         "  intervals (turn, plants, direct prey, carrion, attack frequency, survival)"
     )?;
-    for m in &intervals {
+    for m in rec.intervals.iter() {
         let in_window = m.tick > p.window_start_tick && m.tick <= p.window_end_tick;
         writeln!(
             out,

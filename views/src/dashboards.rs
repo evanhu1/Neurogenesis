@@ -1,6 +1,7 @@
 use crate::output::{opt, sparkline, Stats};
 use crate::{EcoSample, ReadCtx};
 use anyhow::{anyhow, Result};
+use metrics::RATES;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -468,6 +469,18 @@ pub fn genome(
     Ok(())
 }
 
+type SampleColumn = fn(&EcoSample) -> u32;
+const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
+    ("population", |x| x.population),
+    ("descendants", |x| x.descendants),
+    ("food", |x| x.food),
+    ("births", |x| x.births),
+    ("deaths", |x| x.deaths),
+    ("consumptions", |x| x.consumptions),
+    ("predations", |x| x.predations),
+    ("reproductions", |x| x.reproductions),
+];
+
 pub fn timeseries(
     ctx: &ReadCtx,
     columns: Option<&str>,
@@ -489,54 +502,36 @@ pub fn timeseries(
         return Err(anyhow!("no recorded samples yet; advance the sim first"));
     }
 
-    let s = &rec.samples;
-    let sample_col = |name: &str| -> Option<Vec<f64>> {
-        let f: fn(&EcoSample) -> f64 = match name {
-            "population" => |x| x.population as f64,
-            "descendants" => |x| x.descendants as f64,
-            "food" => |x| x.food as f64,
-            "births" => |x| x.births as f64,
-            "deaths" => |x| x.deaths as f64,
-            "consumptions" => |x| x.consumptions as f64,
-            "predations" => |x| x.predations as f64,
-            "reproductions" => |x| x.reproductions as f64,
-            _ => return None,
-        };
-        Some(s.iter().map(f).collect())
-    };
-
-    let intervals = rec.intervals.snapshot();
-    let interval_col = |name: &str| -> Option<Vec<f64>> {
-        let f: fn(&metrics::IntervalMetrics) -> f64 = match name {
-            "plant_consumption_rate" => |m| m.outcomes.plant_consumption_rate.unwrap_or(f64::NAN),
-            "prey_consumption_rate" => |m| m.outcomes.prey_consumption_rate.unwrap_or(f64::NAN),
-            "carrion_consumption_rate" => {
-                |m| m.outcomes.carrion_consumption_rate.unwrap_or(f64::NAN)
-            }
-            "attack_opportunity_rate" => |m| m.outcomes.attack_opportunity_rate.unwrap_or(f64::NAN),
-            "offspring_survival_rate" => |m| m.outcomes.offspring_survival_rate.unwrap_or(f64::NAN),
-            "pop" => |m| m.pop as f64,
-            _ => return None,
-        };
-        Some(intervals.iter().map(f).collect())
-    };
-
-    let mut resolved: Vec<(String, Vec<f64>)> = Vec::new();
+    let n = last.unwrap_or(usize::MAX);
+    let samples = &rec.samples[rec.samples.len().saturating_sub(n)..];
+    let offset = rec.intervals.interval_count().saturating_sub(n);
+    let mut resolved: Vec<(&str, Vec<f64>)> = Vec::new();
     for name in cols.split(',').map(str::trim) {
-        let series = sample_col(name).or_else(|| interval_col(name));
-        let mut series = series.ok_or_else(|| {
-            anyhow!(
-                "unknown column `{name}`; valid: population descendants food births \
-                 deaths consumptions predations reproductions \
-                 plant_consumption_rate prey_consumption_rate carrion_consumption_rate attack_opportunity_rate offspring_survival_rate pop"
-            )
-        })?;
-        if let Some(k) = last {
-            if series.len() > k {
-                series = series[series.len() - k..].to_vec();
-            }
-        }
-        resolved.push((name.to_owned(), series));
+        let series = if let Some((_, field)) = SAMPLE_COLUMNS.iter().find(|(key, _)| *key == name) {
+            samples.iter().map(|row| field(row) as f64).collect()
+        } else if name == "pop" {
+            rec.intervals
+                .iter()
+                .skip(offset)
+                .map(|row| row.pop as f64)
+                .collect()
+        } else if let Some((_, rate)) = RATES.iter().find(|(key, _)| *key == name) {
+            rec.intervals
+                .iter()
+                .skip(offset)
+                .map(|row| rate(&row.outcomes).unwrap_or(f64::NAN))
+                .collect()
+        } else {
+            let names = SAMPLE_COLUMNS
+                .iter()
+                .map(|(key, _)| *key)
+                .chain(RATES.iter().map(|(key, _)| *key))
+                .chain(["pop"])
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Err(anyhow!("unknown column `{name}`; valid: {names}"));
+        };
+        resolved.push((name, series));
     }
 
     if fmt.is_json() {
@@ -546,7 +541,7 @@ pub fn timeseries(
                 .iter()
                 .map(|&v| if v.is_nan() { Value::Null } else { json!(v) })
                 .collect();
-            obj.insert(name.clone(), Value::Array(arr));
+            obj.insert((*name).to_owned(), Value::Array(arr));
         }
         return writeln!(out, "{}", Value::Object(obj)).map_err(Into::into);
     }

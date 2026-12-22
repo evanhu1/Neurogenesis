@@ -66,6 +66,26 @@ pub struct IntervalMetrics {
     pub outcomes: Outcomes,
 }
 
+pub type Rate = fn(&Outcomes) -> Option<f64>;
+
+pub const RATES: [(&str, Rate); 5] = [
+    ("plant_consumption_rate", |o| o.plant_consumption_rate),
+    ("prey_consumption_rate", |o| o.prey_consumption_rate),
+    ("carrion_consumption_rate", |o| o.carrion_consumption_rate),
+    ("attack_opportunity_rate", |o| o.attack_opportunity_rate),
+    ("offspring_survival_rate", |o| o.offspring_survival_rate),
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Scorecard {
+    pub window_start_tick: u64,
+    pub window_end_tick: u64,
+    pub survival_age: usize,
+    pub living_descendants: u32,
+    #[serde(flatten)]
+    pub outcomes: Outcomes,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Interval {
     tick: u64,
@@ -149,15 +169,38 @@ impl IntervalSeries {
         }
     }
 
-    pub fn snapshot(&self) -> Vec<IntervalMetrics> {
+    fn rows(&self) -> impl DoubleEndedIterator<Item = &Interval> {
         self.closed
             .iter()
             .chain((self.open.tick > 0).then_some(&self.open))
-            .map(|row| IntervalMetrics {
-                tick: row.tick,
-                pop: row.pop,
-                outcomes: row.counts.outcomes(),
-            })
-            .collect()
+    }
+
+    pub fn interval_count(&self) -> usize {
+        self.closed.len() + usize::from(self.open.tick > 0)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = IntervalMetrics> + '_ {
+        self.rows().map(|row| IntervalMetrics {
+            tick: row.tick,
+            pop: row.pop,
+            outcomes: row.counts.outcomes(),
+        })
+    }
+
+    pub fn scorecard(&self) -> Scorecard {
+        let n = self.interval_count();
+        let first = n - n.div_ceil(10);
+        let mut counts = Counts::default();
+        for row in self.rows().skip(first) {
+            counts.add(&row.counts);
+        }
+        let last = self.rows().next_back();
+        Scorecard {
+            window_start_tick: self.closed[..first].last().map_or(0, |row| row.tick),
+            window_end_tick: last.map_or(0, |row| row.tick),
+            survival_age: SURVIVAL_AGE,
+            living_descendants: last.map_or(0, |row| row.pop),
+            outcomes: counts.outcomes(),
+        }
     }
 }

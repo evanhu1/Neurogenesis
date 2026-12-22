@@ -1,34 +1,12 @@
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
 use config::WorldConfigSource;
-use metrics::{
-    compute_scorecard, ingest_tick, register_founders, IntervalSeries, Ledger, Scorecard,
-};
+use metrics::{ingest_tick, register_founders, IntervalSeries, Ledger, Rate, Scorecard, RATES};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use world_sim::Simulation;
-
-const METRIC_KEYS: [&str; 5] = [
-    "plant_consumption_rate",
-    "prey_consumption_rate",
-    "carrion_consumption_rate",
-    "attack_opportunity_rate",
-    "offspring_survival_rate",
-];
-
-fn metric(p: &Scorecard, key: &str) -> f64 {
-    let value = match key {
-        "plant_consumption_rate" => p.outcomes.plant_consumption_rate,
-        "prey_consumption_rate" => p.outcomes.prey_consumption_rate,
-        "carrion_consumption_rate" => p.outcomes.carrion_consumption_rate,
-        "attack_opportunity_rate" => p.outcomes.attack_opportunity_rate,
-        "offspring_survival_rate" => p.outcomes.offspring_survival_rate,
-        other => unreachable!("metric() called with key outside METRIC_KEYS: {other}"),
-    };
-    value.unwrap_or(f64::NAN)
-}
 
 struct Job {
     cell_idx: usize,
@@ -259,8 +237,7 @@ fn run_cell_seed(
         let delta = sim.tick();
         ingest_tick(&mut ledger, &mut history, &delta, sim.action_records());
     }
-    let intervals = history.snapshot();
-    Ok(compute_scorecard(&intervals))
+    Ok(history.scorecard())
 }
 
 fn cartesian(grid: &[(String, Vec<String>)]) -> Vec<Vec<(String, String)>> {
@@ -315,10 +292,10 @@ fn build_result(
         }
     }
 
-    let mean_of = |scores: &[&Scorecard], key: &str| -> Option<f64> {
+    let mean_of = |scores: &[&Scorecard], rate: Rate| -> Option<f64> {
         let vals: Vec<f64> = scores
             .iter()
-            .map(|p| metric(p, key))
+            .filter_map(|p| rate(&p.outcomes))
             .filter(|v| v.is_finite())
             .collect();
         if vals.is_empty() {
@@ -328,9 +305,9 @@ fn build_result(
         }
     };
 
-    let baseline_means: Vec<Option<f64>> = METRIC_KEYS
+    let baseline_means: Vec<Option<f64>> = RATES
         .iter()
-        .map(|k| mean_of(&by_cell[baseline_idx], k))
+        .map(|&(_, rate)| mean_of(&by_cell[baseline_idx], rate))
         .collect();
 
     let cell_values: Vec<Value> = cells
@@ -340,10 +317,10 @@ fn build_result(
             let scores = &by_cell[idx];
             let mut metrics = serde_json::Map::new();
             let mut delta = serde_json::Map::new();
-            for (mi, key) in METRIC_KEYS.iter().enumerate() {
+            for (mi, &(key, rate)) in RATES.iter().enumerate() {
                 let vals: Vec<f64> = scores
                     .iter()
-                    .map(|p| metric(p, key))
+                    .filter_map(|p| rate(&p.outcomes))
                     .filter(|v| v.is_finite())
                     .collect();
                 let mean = if vals.is_empty() {
