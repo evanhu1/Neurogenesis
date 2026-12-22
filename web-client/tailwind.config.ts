@@ -5,14 +5,13 @@ export default {
   theme: {
     extend: {
       colors: {
-        hull: '#0b2430',
-        ledge: '#133543',
-        rim: '#24505f',
-        foam: '#e4f0ef',
-        mist: '#98b4bb',
+        space: '#252428',
+        hull: '#1c1b1e',
+        ledge: '#2b292e',
+        rim: '#49454d',
+        foam: '#f1efec',
+        mist: '#aea9ae',
         lamp: '#f5e0a6',
-        sea: '#4f9fdb',
-        kelp: '#4fae6c',
         ember: '#d9743f',
         alarm: '#ffab8a',
       },
@@ -26,9 +25,6 @@ export default {
         base: ['15px', '22px'],
         lg: ['19px', '25px'],
         xl: ['25px', '30px'],
-      },
-      backgroundImage: {
-        water: 'radial-gradient(ellipse at 47% 28%, #15465a 0%, #0b2937 62%, #061b26 100%)',
       },
     },
   },

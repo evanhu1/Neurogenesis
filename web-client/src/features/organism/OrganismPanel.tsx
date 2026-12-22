@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { OrganismState } from '../../types';
 import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
 import { int, num, percent } from '../../ui/format';
-import { lineageColor } from '../../ui/lineageColors';
+import { lineageColor } from '../../ui/colors';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
@@ -83,7 +83,7 @@ function Motors({ organism }: { organism: OrganismState }) {
               <span>{motor}</span>
               <div className="relative h-1.5 bg-ledge">
                 {signed && <span className="absolute -inset-y-0.5 left-1/2 w-px bg-mist" />}
-                <span className={drive < 0 ? 'absolute h-full bg-ember' : 'absolute h-full bg-sea'}
+                <span className={drive < 0 ? 'absolute h-full bg-ember' : 'absolute h-full bg-foam'}
                   style={{ left: `${signed ? 50 + Math.min(0, drive) * 50 : 0}%`, width: `${magnitude * (signed ? 50 : 100)}%` }} />
               </div>
               <span className="text-right text-mist">{drive !== 0 && direction} {percent(magnitude)}</span>
@@ -106,10 +106,10 @@ function Details({ organism, snapshot }: {
   return (
     <>
       <div className="space-y-3.5">
-        <Meter label="Energy" value={organism.energy} max={mass + cost} color="bg-kelp"
+        <Meter label="Energy" value={organism.energy} max={mass + cost} color="bg-foam"
           note={organism.reproduction_ready ? 'Ready to reproduce' : lowEnergy ? 'Can reproduce when full' : 'Has the energy to reproduce, but no room'} />
-        <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-sea" />
-        <Meter label="Age" value={organism.age_turns} max={genome.lifecycle.max_organism_age} color="bg-mist" />
+        <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-foam" />
+        <Meter label="Age" value={organism.age_turns} max={genome.lifecycle.max_organism_age} color="bg-foam" />
       </div>
       <Facts rows={[
         ['Offspring', int(organism.reproductions_count)],

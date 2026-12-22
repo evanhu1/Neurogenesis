@@ -63,8 +63,9 @@ The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
   and organisms occupy space.
 - The lineage chart in **Evolution** stacks the share of organisms by founder
   lineage. Click a band or a name to follow a living member, then **Next member**
-  to visit the others. The chart follows the stream. Historical charts update
-  when the world is saved.
+  to visit the others. **View** can color the animals the same way.
+- Reports and **Find** read the running world. They refresh every two seconds
+  during a run.
 
 The server keeps worlds in `artifacts/worlds/` by default. The browser remembers
 the most recently opened world. The menu at the top left creates and opens

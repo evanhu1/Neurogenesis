@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { GenomeView } from '../../types';
 import { Section } from '../../ui/controls';
 import { int, num, percent } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
+import type { LineageSlots } from '../sim/lineages';
+import { Lineages } from './Lineages';
 import { ReadStatus, type ReadProps } from './read';
 
 const traitLabels: Record<string, string> = {
@@ -21,15 +23,15 @@ async function readEvolution(name: string) {
   return { lineage, genome };
 }
 
-export function EvolutionTab({ worldName, revision, active, lineages, note }: ReadProps & {
-  lineages: ReactNode;
-  note: ReactNode;
+export function EvolutionTab({ worldName, revision, active, counts, slots, onSelectLineage }: ReadProps & {
+  counts: Readonly<Record<string, number>>;
+  slots: LineageSlots;
+  onSelectLineage: (id: number) => void;
 }) {
   const read = useRead(active ? worldName : null, readEvolution, { revision, retain: true });
   return (
     <div className="space-y-8">
-      {lineages}
-      {note}
+      <Lineages history={read.data?.lineage.history ?? null} counts={counts} slots={slots} onSelect={onSelectLineage} />
       {!read.data || read.error ? <ReadStatus error={read.error} />
         : read.data.genome.population === 0 ? <p className="text-mist">No living organisms.</p>
         : <>
@@ -55,8 +57,8 @@ function Generations({ counts }: { counts: number[] }) {
       </figcaption>
       <div className="flex h-20 items-end border-b border-rim" role="img" aria-label={`Organisms by generation, from 0 to ${counts.length - 1}. Most are in generation ${mode}.`}>
         {counts.map((n, i) => (
-          <div key={i} className="flex h-full min-w-0 flex-1 items-end px-px" onPointerEnter={() => setHover(i)}>
-            <div className={`w-full rounded-t-sm ${i === at ? 'bg-lamp' : 'bg-sea'}`} style={{ height: `${(n / peak) * 100}%` }} />
+          <div key={i} className={`flex h-full min-w-0 flex-1 items-end ${counts.length <= 50 ? 'px-px' : ''}`} onPointerEnter={() => setHover(i)}>
+            <div className={`w-full rounded-t-sm ${i === at ? 'bg-lamp' : 'bg-mist'}`} style={{ height: `${(n / peak) * 100}%` }} />
           </div>
         ))}
       </div>

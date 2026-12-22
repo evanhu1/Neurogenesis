@@ -1,12 +1,11 @@
 import type { EcoTrajectory, ScorecardInterval, WorldSnapshot } from '../../types';
 import { Section } from '../../ui/controls';
 import { int, percent } from '../../ui/format';
+import { CONTRAST_SERIES, SERIES } from '../../ui/colors';
 import { TimeChart } from '../../ui/TimeChart';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
-
-const SEA = '#4f9fdb', KELP = '#4fae6c', EMBER = '#d9743f';
 
 function Now({ snapshot }: { snapshot: WorldSnapshot }) {
   let plants = 0, generation = 0;
@@ -74,13 +73,13 @@ function History({ history, turn, intervals }: {
   return (
     <>
       <TimeChart title="Population" turns={turns} format={int}
-        series={[{ name: 'Population', color: SEA, values: history.population_series }]} />
+        series={[{ name: 'Population', color: SERIES, values: history.population_series }]} />
       <TimeChart title="Food" note="plants and remains" turns={turns} format={int}
-        series={[{ name: 'Food', color: KELP, values: history.food_series }]} />
+        series={[{ name: 'Food', color: SERIES, values: history.food_series }]} />
       {intervals.length > 0 && (
         <TimeChart title="Per turn" turns={intervals.map(row => row.tick)} format={v => v == null ? '–' : v.toFixed(1)} series={[
-          { name: 'Births', color: SEA, values: rate('births') },
-          { name: 'Deaths', color: EMBER, values: rate('deaths') },
+          { name: 'Births', color: SERIES, values: rate('births') },
+          { name: 'Deaths', color: CONTRAST_SERIES, values: rate('deaths') },
         ]} />
       )}
       {deaths.total > 0 && (
@@ -91,7 +90,7 @@ function History({ history, turn, intervals }: {
                 <dt>{label}</dt>
                 <dd className="text-mist">{int(n)}</dd>
                 <dd className="text-right font-semibold">{percent(n / deaths.total)}</dd>
-                <div className="col-span-3 mt-1 h-1.5 rounded-r bg-ember" style={{ width: `${(100 * n) / deaths.total}%`, minWidth: 2 }} />
+                <div className="col-span-3 mt-1 h-1.5 rounded-r bg-mist" style={{ width: `${(100 * n) / deaths.total}%`, minWidth: 2 }} />
               </div>
             ))}
           </dl>

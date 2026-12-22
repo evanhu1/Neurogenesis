@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OrganismId, Position, WorldOrganismState, WorldSnapshot } from '../types';
+import { lineageColor } from '../ui/colors';
 import { findOrganism } from '../world';
 import {
   Batch, disposeObject, remains, sprout, organismBody, organismEyes,
@@ -22,7 +23,8 @@ type WorldRendererOptions = {
 };
 
 const TAU = Math.PI * 2;
-const DAYLIGHT = new THREE.Color(0xf5fbfd);
+const DAYLIGHT = new THREE.Color(0xf6f4f1);
+const BODY_SATURATION = 0.62;
 const DAMAGE = new THREE.Color(0xff735c);
 const CAMERA_AXIS = new THREE.Vector3(0.65, 0.42, 1).normalize();
 
@@ -50,14 +52,14 @@ export class WorldRenderer {
   private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 500);
   private readonly scene = new THREE.Scene();
   private readonly controls: OrbitControls;
-  private readonly fog = new THREE.Fog(0x0b2937, 3, 30);
-  private readonly organismBodies = new Batch(this.scene, organismBody(), surface(38, 0x627b82));
-  private readonly eyes = new Batch(this.scene, organismEyes(), surface(65, 0x233742));
-  private readonly sprouts = new Batch(this.scene, sprout(), surface(14, 0x194334));
-  private readonly carrion = new Batch(this.scene, remains(), surface(8, 0x4b3311));
+  private readonly fog = new THREE.Fog(0x252428, 3, 30);
+  private readonly organismBodies = new Batch(this.scene, organismBody(), surface(12, 0x1c1c1c));
+  private readonly eyes = new Batch(this.scene, organismEyes(), surface(40, 0x222222));
+  private readonly sprouts = new Batch(this.scene, sprout(), surface(4, 0x0a0a0a));
+  private readonly carrion = new Batch(this.scene, remains(), surface(4, 0x0a0a0a));
   private readonly bounds = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-    new THREE.LineBasicMaterial({ color: 0x8ac5d1, transparent: true, opacity: 0.44, fog: false }),
+    new THREE.LineBasicMaterial({ color: 0xaea9ae, transparent: true, opacity: 0.35, fog: false }),
   );
   private readonly ring = selectionRing();
   private cap: THREE.Group | null = null;
@@ -92,16 +94,17 @@ export class WorldRenderer {
   private dirty = true;
   private overview = false;
   private snapshot: WorldSnapshot | null = null;
+  private lineageSlots: Readonly<Record<string, number>> | null = null;
   private visibility: RenderVisibility = DEFAULT_VISIBILITY;
 
   constructor(private canvas: HTMLCanvasElement, private options: WorldRendererOptions) {
     this.gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.fog = this.fog;
-    const skylight = new THREE.HemisphereLight(0xc5ecff, 0x7282a7, 1.55);
-    const key = new THREE.DirectionalLight(0xfff7da, 2.15);
+    const skylight = new THREE.HemisphereLight(0xffffff, 0x8a878c, 1.7);
+    const key = new THREE.DirectionalLight(0xfffaf0, 1.9);
     key.position.set(-3, 5, 3);
-    const rim = new THREE.DirectionalLight(0x7ce8ff, 1.75);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.7);
     rim.position.set(2, 1, -4);
     this.ring.visible = this.bounds.visible = false;
     this.ring.renderOrder = 4;
@@ -177,6 +180,11 @@ export class WorldRenderer {
 
   setVisibility(visibility: RenderVisibility) {
     this.visibility = visibility;
+    this.dirty = true;
+  }
+
+  setLineageSlots(slots: Readonly<Record<string, number>> | null) {
+    this.lineageSlots = slots;
     this.dirty = true;
   }
 
@@ -301,7 +309,7 @@ export class WorldRenderer {
         this.matrix.compose(this.position, this.direction, this.size);
         if (food.kind === 'Plant') {
           const { r, g, b } = food.visual;
-          this.sprouts.add(this.matrix, this.color.setRGB(0.10 + r, 0.65 * g, 0.17 + b));
+          this.sprouts.add(this.matrix, this.color.setRGB(0.22 + 0.5 * r, 0.42 * g, 0.24 + 0.5 * b));
         } else this.carrion.add(this.matrix);
       }
     }
@@ -329,7 +337,13 @@ export class WorldRenderer {
         this.pickPoints[this.pickCount + 3] = index;
         this.pickCount += 4;
         const { r, g, b } = o.visual;
-        this.color.setRGB(r, g, b).lerp(DAYLIGHT, 0.055);
+        if (this.lineageSlots) this.color.set(lineageColor(this.lineageSlots[o.species_id]));
+        else {
+          const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          const mute = (channel: number) => grey + (channel - grey) * BODY_SATURATION;
+          this.color.setRGB(mute(r), mute(g), mute(b));
+        }
+        this.color.lerp(DAYLIGHT, 0.055);
         if (o.damage_taken_last_turn > 0) this.color.lerp(DAMAGE, 0.65);
         if (o.id === this.hoverId || focused) this.color.lerp(DAYLIGHT, 0.24);
         this.matrix.compose(this.position, this.direction, this.size);

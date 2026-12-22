@@ -1,7 +1,7 @@
 use crate::output::{downsample, opt, sparkline, write_json, Stats};
 use crate::ReadCtx;
 use anyhow::{anyhow, Result};
-use metrics::{EcoSample, RATES};
+use metrics::{EcoSample, LineageSample, RATES};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -13,6 +13,58 @@ struct LineageView {
     generation: GenerationDistribution,
     lineages: FounderLineages,
     generation_time: Option<f64>,
+    history: Option<LineageTrajectory>,
+}
+
+#[derive(Serialize)]
+struct LineageTrajectory {
+    turns: Vec<u64>,
+    population: Vec<u32>,
+    series: Vec<LineageSeries>,
+}
+
+#[derive(Serialize)]
+struct LineageSeries {
+    species_id: u64,
+    counts: Vec<u32>,
+}
+
+const HISTORY_LINEAGES: usize = 24;
+const HISTORY_MIN_SHARE: f64 = 0.02;
+
+fn lineage_trajectory(ctx: &ReadCtx) -> Option<LineageTrajectory> {
+    let recorded = ctx.recorder?.lineages.samples();
+    let latest = LineageSample::new(ctx.sim.turn(), ctx.sim.organisms());
+    let live = (recorded.last()?.turn < latest.turn).then_some(&latest);
+    let samples: Vec<_> = recorded.iter().chain(live).collect();
+    let population: Vec<_> = samples.iter().map(|sample| sample.population()).collect();
+    let mut peaks = BTreeMap::new();
+    for (sample, &total) in samples.iter().zip(&population) {
+        for (&id, &count) in &sample.counts {
+            let share = f64::from(count) / f64::from(total);
+            if share >= HISTORY_MIN_SHARE {
+                let peak = peaks.entry(id).or_insert(share);
+                *peak = share.max(*peak);
+            }
+        }
+    }
+    let mut ranked: Vec<_> = peaks.into_iter().collect();
+    ranked.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    ranked.truncate(HISTORY_LINEAGES);
+    Some(LineageTrajectory {
+        turns: samples.iter().map(|sample| sample.turn).collect(),
+        series: ranked
+            .into_iter()
+            .map(|(species_id, _)| LineageSeries {
+                species_id,
+                counts: samples
+                    .iter()
+                    .map(|sample| sample.counts.get(&species_id).copied().unwrap_or(0))
+                    .collect(),
+            })
+            .collect(),
+        population,
+    })
 }
 
 #[derive(Serialize)]
@@ -63,6 +115,7 @@ fn lineage_view(ctx: &ReadCtx) -> LineageView {
         generation: GenerationDistribution { stats, histogram },
         lineages: FounderLineages { distinct, top },
         generation_time: ctx.recorder.and_then(|rec| rec.ledger.generation_time()),
+        history: lineage_trajectory(ctx),
     }
 }
 

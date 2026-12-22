@@ -498,11 +498,19 @@ type GenerationDistribution = { stats: StatsSummary | null; histogram: number[] 
 type LineageCount = { species_id: number; count: number; pct: number };
 type FounderLineages = { distinct: number; top: LineageCount[] };
 
+type LineageSeries = { species_id: number; counts: number[] };
+export type LineageTrajectory = {
+  turns: number[];
+  population: number[];
+  series: LineageSeries[];
+};
+
 export type LineageView = {
   population: number;
   generation: GenerationDistribution;
   generation_time: number | null;
   lineages: FounderLineages;
+  history: LineageTrajectory | null;
 };
 
 export type GenomeGeneStat = { group: string; stats: StatsSummary | null };

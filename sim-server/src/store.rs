@@ -1,12 +1,35 @@
 use crate::AppError;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use views::{OpenMode, World};
 
 pub(super) struct WorldStore {
     root: PathBuf,
     writers: Mutex<HashSet<String>>,
+    running: Mutex<HashMap<String, Arc<Mutex<World>>>>,
+}
+
+pub(super) struct RunningWorld {
+    world: Arc<Mutex<World>>,
+    writer: Writer,
+}
+
+impl RunningWorld {
+    pub fn lock(&self) -> MutexGuard<'_, World> {
+        self.world.lock().unwrap()
+    }
+
+    pub fn save(self) -> Result<(), AppError> {
+        self.writer.save(&self.lock())
+    }
+}
+
+impl Drop for RunningWorld {
+    fn drop(&mut self) {
+        let mut running = self.writer.store.running.lock().unwrap();
+        running.remove(&self.writer.name);
+    }
 }
 
 pub(super) struct Writer {
@@ -34,6 +57,7 @@ impl WorldStore {
         Ok(Self {
             root,
             writers: Mutex::default(),
+            running: Mutex::default(),
         })
     }
 
@@ -78,8 +102,11 @@ impl WorldStore {
     ) -> Result<T, AppError> {
         valid_world_name(&name)?;
         worker(task, move || {
-            let world = self.load(&name, OpenMode::Read)?;
-            render(&world)
+            let running = self.running.lock().unwrap().get(&name).cloned();
+            match running {
+                Some(world) => render(&world.lock().unwrap()),
+                None => render(&self.load(&name, OpenMode::Read)?),
+            }
         })
         .await
     }
@@ -116,6 +143,17 @@ impl Writer {
 
     pub fn open(&self) -> Result<World, AppError> {
         self.store.load(&self.name, OpenMode::Update)
+    }
+
+    pub fn run(self) -> Result<RunningWorld, AppError> {
+        let world = Arc::new(Mutex::new(self.open()?));
+        let mut running = self.store.running.lock().unwrap();
+        running.insert(self.name.clone(), world.clone());
+        drop(running);
+        Ok(RunningWorld {
+            world,
+            writer: self,
+        })
     }
 
     pub fn save(&self, world: &World) -> Result<(), AppError> {

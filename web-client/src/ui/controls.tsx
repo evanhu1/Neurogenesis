@@ -69,7 +69,7 @@ export function Popover({ trigger, label, align = 'left', className = '', childr
         {trigger}
       </button>
       {open && (
-        <div className={`absolute top-11 z-20 rounded-lg bg-hull shadow-[0_16px_48px_rgba(2,12,18,0.55)] ring-1 ring-rim/60 ${align === 'left' ? 'left-0' : 'right-0'} ${className}`}>
+        <div className={`absolute top-11 z-20 rounded-lg bg-hull shadow-[0_16px_48px_rgba(8,7,10,0.55)] ring-1 ring-rim/60 ${align === 'left' ? 'left-0' : 'right-0'} ${className}`}>
           {children(() => setOpen(false))}
         </div>
       )}
