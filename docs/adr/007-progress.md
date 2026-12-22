@@ -465,3 +465,15 @@ a busy machine cannot establish a performance improvement.
   cache follows the Makefile's parser pins and the job supplies the Rust
   version once. Actionlint, Python format and lint checks, a clean npm
   installation and the full verification target passed locally.
+
+- **Tick throughput.** Stored the spatial index in flat columns and moved
+  collision and mouth-target searches into the worker pool. Movement and
+  interactions still commit in the original order. A target is searched
+  again when it disappears or a corpse appears. Matched tick deltas, action
+  records and saved bytes for 26 worlds with and without instrumentation.
+  They cover widths 2 to 90, one, three and eight workers, corpses, random
+  actions, recurrence and disabled plasticity. Twenty also matched with
+  AVX2 disabled. A recorded 300-tick CLI run matched its world, sidecar and
+  seven reports. In three alternating runs per world on a shared 32-thread
+  Xeon, the default configuration ran 2.2 to 2.3 times as fast with eight
+  workers and 1.5 to 1.8 times as fast with one.

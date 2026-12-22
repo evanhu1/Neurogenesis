@@ -33,7 +33,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | [`config`](../../config/) | none | Canonical world and seed TOML, defaults for omitted fields, validation and food policy. A run owns its resolved parameters. |
 | [`types`](../../types/) | config | IDs, geometry, genome, brain and tick data. Profiling counters are process-local and feature gated. |
 | [`brain`](../../brain/) | types | Generate, validate, mutate and express a genome. Evaluate and learn on an organism's runtime brain. Reuse worker scratch space. |
-| [`world-sim`](../../world-sim/) | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::tick` sequences phases. |
+| [`world-sim`](../../world-sim/) | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::run_tick` sequences phases. `tick` and `advance_n` run it inside the worker pool. |
 | [`metrics`](../../metrics/) | types | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
 | [`views`](../../views/) | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
 | [`cli`](../../cli/) | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
@@ -47,8 +47,10 @@ Cargo rejects crate cycles. Browser edges include type imports.
   genome and browser-supplied founders are mutually exclusive. Newborns
   receive inherited genes and fresh runtime state.
 - Lifecycle precedes shared sensing. Parents reserve births in ID
-  order. Movement resolution and interaction commit precede age, plasticity,
-  delta production and observation. Preserve ordering across worker counts.
+  order. Movement resolution and interaction commit precede age, delta
+  production and observation. Plasticity reads only an organism's own brain
+  and next age, so it runs with that organism's evaluation. Preserve
+  ordering across worker counts.
 - [Checkpoint semantics](../cli.md) apply to both shells and the server.
   Per-file atomic replacement plus digest verification detects a torn pair.
   Mutations have no automatic retries. The CLI writes structured errors to
@@ -97,6 +99,7 @@ replaced implementation.
 | Cockpit | Six independent reports, tab keys and routing share one implementation file. | Separate by read and derive navigation from the tab list. Compare requests, rendering and selection. | Done |
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Done |
 | Profiling | The same 23 counters appear in snapshot, state, constructor, reset and read lists. Benchmark setup repeats three times. | Define counters once and share benchmark setup. Compare call totals, disabled builds and existing workload names. | Done |
+| Tick throughput | Vision, collision and target searches chase pointers per body. Movement and interactions search on one thread. Each parallel phase wakes the pool. | Store the spatial index in flat columns and search in parallel, then commit in the original order. Compare every tick and saved bytes. | Done |
 | Query contracts | Find omits max_health. Series and default columns are restated by the client. | Check the browser query vocabulary against Rust. Exercise valid fields, empty results, errors and column toggling. | Done |
 | Source coverage | The working-tree lint allows a regenerated Cargo header, and the documentation check only covers known active paths. | Keep committed sources comment-free and identify unclassified documentation. Exercise generated and authored inputs. | Done |
 | Boundaries | The browser graph checks many direct dependencies but skips imports through shared root modules. | Check all paths to a restricted layer, preserve appropriate pure imports and inspect the graph. | Done |

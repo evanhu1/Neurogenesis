@@ -1,4 +1,4 @@
-use crate::space::{swept_distance_squared, Kind, Space, MAX_BODY_RADIUS};
+use crate::space::{swept_distance_squared, vectorized, Kind, Nearby, Space, MAX_BODY_RADIUS};
 use types::{MouthAction, OrganismState, SensoryReceptor, Vec3, VisionChannel, ORGANISM_RADIUS};
 
 struct View {
@@ -10,6 +10,8 @@ struct View {
 #[derive(Default)]
 pub(crate) struct VisionScratch {
     views: Vec<View>,
+    nearby: Nearby,
+    gains: Vec<f32>,
 }
 
 pub(crate) fn encode_sensory_inputs(
@@ -66,19 +68,21 @@ pub(crate) fn encode_sensory_inputs(
     food_in_range
 }
 
-fn contact_ahead_signal(o: &OrganismState, space: &Space) -> f32 {
-    let travel = o.facing.forward();
-    f32::from(space.any_near(
-        o.position,
-        1.0 + ORGANISM_RADIUS + MAX_BODY_RADIUS,
-        |b, offset, _| {
-            if b.kind == Kind::Organism(o.id) {
-                return false;
-            }
-            let radius = b.radius + ORGANISM_RADIUS;
-            swept_distance_squared(offset, travel, space.width) <= radius * radius
-        },
-    ))
+vectorized! {
+    fn contact_ahead_signal(o: &OrganismState, space: &Space) -> f32 {
+        let travel = o.facing.forward();
+        f32::from(space.any_near(
+            o.position,
+            1.0 + ORGANISM_RADIUS + MAX_BODY_RADIUS,
+            |b, offset, _| {
+                if b.kind == Kind::Organism(o.id) {
+                    return false;
+                }
+                let radius = b.radius + ORGANISM_RADIUS;
+                swept_distance_squared(offset, travel, space.width) <= radius * radius
+            },
+        ))
+    }
 }
 
 fn energy_signal(o: &OrganismState) -> f32 {
@@ -90,36 +94,69 @@ fn health_signal(o: &OrganismState) -> f32 {
     (o.health / o.max_health.max(1.0)).clamp(0.0, 1.0)
 }
 
-fn scan(o: &OrganismState, space: &Space, scratch: &mut VisionScratch) -> bool {
-    let views = &mut scratch.views;
-    views.clear();
-    views.extend(o.genome.topology.visual_receptors.iter().map(|r| View {
-        axis: o.facing.0 * r.axis,
-        focus: r.focus,
-        light: Vec3::ZERO,
-    }));
-    if views.is_empty() {
-        return false;
-    }
-    let range = o.genome.topology.vision_distance as f32;
-    let mut food_in_range = false;
-    space.any_near(o.position, range, |b, offset, d2| {
-        if b.kind == Kind::Organism(o.id) {
+vectorized! {
+    fn scan(o: &OrganismState, space: &Space, scratch: &mut VisionScratch) -> bool {
+        let views = &mut scratch.views;
+        views.clear();
+        views.extend(o.genome.topology.visual_receptors.iter().map(|r| View {
+            axis: o.facing.0 * r.axis,
+            focus: r.focus,
+            light: Vec3::ZERO,
+        }));
+        if views.is_empty() {
             return false;
         }
-        food_in_range |= matches!(b.kind, Kind::Food(_));
-        let distance = d2.sqrt();
-        let direction = offset / distance.max(f32::EPSILON);
-        let color = Vec3::new(b.color.r, b.color.g, b.color.b) * (1.0 - distance / range).powi(2);
-        for view in views.iter_mut() {
-            view.light += color * (view.focus * (view.axis.dot(direction) - 1.0)).exp();
+        let range = o.genome.topology.vision_distance as f32;
+        let nearby = &mut scratch.nearby;
+        space.gather(o.position, range, Kind::Organism(o.id), nearby);
+        let count = nearby.count;
+        let [xs, ys, zs] = nearby.offsets.each_mut().map(|c| &mut c[..count]);
+        let [rs, gs, bs] = nearby.colors.each_mut().map(|c| &mut c[..count]);
+        let distances = &nearby.distances[..count];
+        for i in 0..count {
+            let divisor = distances[i].max(f32::EPSILON);
+            xs[i] /= divisor;
+            ys[i] /= divisor;
+            zs[i] /= divisor;
+            let falloff = (1.0 - distances[i] / range).powi(2);
+            rs[i] *= falloff;
+            gs[i] *= falloff;
+            bs[i] *= falloff;
         }
-        false
-    });
-    for view in views {
-        view.light /= view.light + Vec3::ONE;
+        let gains = &mut scratch.gains;
+        if gains.len() < count {
+            gains.resize(count, 0.0);
+        }
+        let gains = &mut gains[..count];
+        let mut ambient = None;
+        for view in views.iter_mut() {
+            let View { axis, focus, .. } = *view;
+            let light = if focus == 0.0 {
+                *ambient.get_or_insert_with(|| {
+                    let mut light = Vec3::ZERO;
+                    for i in 0..count {
+                        light += Vec3::new(rs[i], gs[i], bs[i]);
+                    }
+                    light
+                })
+            } else {
+                for i in 0..count {
+                    let along = axis.x * xs[i] + axis.y * ys[i] + axis.z * zs[i];
+                    gains[i] = focus * (along - 1.0);
+                }
+                for gain in gains.iter_mut() {
+                    *gain = gain.exp();
+                }
+                let mut light = Vec3::ZERO;
+                for i in 0..count {
+                    light += Vec3::new(rs[i], gs[i], bs[i]) * gains[i];
+                }
+                light
+            };
+            view.light = light / (light + Vec3::ONE);
+        }
+        nearby.food
     }
-    food_in_range
 }
 
 #[cfg(test)]

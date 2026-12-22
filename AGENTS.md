@@ -98,7 +98,7 @@ records into ignored artifact directories.
   hashes of `(seed, turn, organism IDs)`. Any change to turn logic must preserve
   determinism.
 - **Canonical tick execution order** lives in
-  `world-sim/src/turn/mod.rs::Simulation::tick` — treat that as the source of
+  `world-sim/src/turn/mod.rs::Simulation::run_tick` — treat that as the source of
   truth for phase ordering.
 - The food-ecology policy is hidden/owned by `config`, not configurable in
   the world TOML beyond the documented threshold overrides.

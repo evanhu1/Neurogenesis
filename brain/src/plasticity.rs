@@ -161,13 +161,17 @@ fn should_prune_synapses(age_turns: u64, age_of_maturity: u32) -> bool {
     age_turns >= maturity_ticks && age_turns.is_multiple_of(SYNAPSE_PRUNE_INTERVAL_TICKS)
 }
 
-pub fn apply_runtime_weight_updates(organism: &mut OrganismState, learning: &LearningConfig) {
+pub fn apply_runtime_weight_updates(
+    organism: &mut OrganismState,
+    age_turns: u64,
+    learning: &LearningConfig,
+) {
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
 
     let genes = &organism.genome.plasticity;
     let params = PlasticityStepParams {
-        eta: learning.effective_eta(genes.hebb_eta_gain, organism.age_turns),
+        eta: learning.effective_eta(genes.hebb_eta_gain, age_turns),
         eligibility_retention: genes.eligibility_retention,
         max_weight_delta_per_tick: learning.max_weight_delta_per_tick,
     };
@@ -196,7 +200,7 @@ pub fn apply_runtime_weight_updates(organism: &mut OrganismState, learning: &Lea
     profiling::record_brain_stage(BrainStage::PlasticityInterTuning, stage_started.elapsed());
 
     if learning.synapse_prune_threshold > 0.0
-        && should_prune_synapses(organism.age_turns, learning.age_of_maturity)
+        && should_prune_synapses(age_turns, learning.age_of_maturity)
     {
         #[cfg(feature = "profiling")]
         let stage_started = Instant::now();
