@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { OrganismState } from '../../types';
 import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
 import { int, num, percent } from '../../ui/format';
+import { lineageColor } from '../../ui/lineageColors';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
@@ -41,18 +42,20 @@ export function OrganismPanel({ world }: { world: WorldController }) {
   const ready = organism && organism.id === focusedOrganismId && snapshot;
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-start gap-2 py-4 pl-5 pr-3">
-        <div className="mr-auto min-w-0">
-          <h2 className="text-lg font-semibold tabular-nums">Organism {focusedOrganismId}</h2>
-          {ready && (
-            <p className="flex items-center gap-2 tabular-nums text-mist">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: world.lineageColors[organism.species_id] }} />
-              Lineage {organism.species_id}, generation {organism.generation}
-            </p>
-          )}
+      <header className="shrink-0 pb-4 pl-5 pr-3 pt-4">
+        <div className="flex items-center gap-2">
+          <h2 className="mr-auto text-lg font-semibold tabular-nums">Organism {focusedOrganismId}</h2>
+          {ready && <SaveGenome world={world} organism={organism} />}
+          <Button kind="bare" className="!px-2" aria-label="Stop following" title="Stop following (Esc)" onClick={world.defocusOrganism}><CloseIcon /></Button>
         </div>
-        {ready && <SaveGenome world={world} organism={organism} />}
-        <Button kind="bare" className="!px-2" aria-label="Stop following" title="Stop following (Esc)" onClick={world.defocusOrganism}><CloseIcon /></Button>
+        {ready && (
+          <p className="mt-1 flex items-center gap-2 pr-2 tabular-nums text-mist">
+            <span className="h-3 w-3 rounded-sm" style={{ background: lineageColor(world.lineageSlots[organism.species_id]) }} />
+            Lineage {organism.species_id}, generation {organism.generation}
+            <button type="button" className="ml-auto underline underline-offset-2 hover:text-foam" title="Follow another member of this lineage"
+              onClick={() => world.focusLineage(organism.species_id)}>Next member</button>
+          </p>
+        )}
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">
         {ready ? <Details organism={organism} snapshot={snapshot} /> : <p className="text-mist">Reading the organism…</p>}
@@ -105,8 +108,8 @@ function Details({ organism, snapshot }: {
       <div className="space-y-3.5">
         <Meter label="Energy" value={organism.energy} max={mass + cost} color="bg-kelp"
           note={organism.reproduction_ready ? 'Ready to reproduce' : lowEnergy ? 'Can reproduce when full' : 'Has the energy to reproduce, but no room'} />
-        <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-ember" />
-        <Meter label="Age" value={organism.age_turns} max={genome.lifecycle.max_organism_age} color="bg-sea" />
+        <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-sea" />
+        <Meter label="Age" value={organism.age_turns} max={genome.lifecycle.max_organism_age} color="bg-mist" />
       </div>
       <Facts rows={[
         ['Offspring', int(organism.reproductions_count)],

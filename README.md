@@ -61,9 +61,10 @@ The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
   inherited traits. **Find** accepts predicates such as `reproduction_ready == 1`.
 - Green rosettes are plants and amber remains are edible carrion. Only food
   and organisms occupy space.
-- The strip beside the turn count stacks the population by founder lineage, in
-  each lineage's mean body color. Click a band to cycle through its living members.
-  The live counts follow the stream. Historical charts update when the world is saved.
+- The lineage chart in **Evolution** stacks the share of organisms by founder
+  lineage. Click a band or a name to follow a living member, then **Next member**
+  to visit the others. The chart follows the stream. Historical charts update
+  when the world is saved.
 
 The server keeps worlds in `artifacts/worlds/` by default. The browser remembers
 the most recently opened world. The menu at the top left creates and opens

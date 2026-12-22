@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Button, inputClass } from '../../ui/controls';
 import { int } from '../../ui/format';
 import type { WorldController } from '../sim/hooks/useWorld';
-import { LineageStrip } from './LineageStrip';
 
 const MAX_SKIP = 1_000_000_000;
 
@@ -21,45 +20,41 @@ export function Deck({ world }: { world: WorldController }) {
   const [skip, setSkip] = useState('1000');
   const idle = !!snapshot && !isRunning && !pending;
   return (
-    <footer className="col-span-2 flex items-center gap-7 border-t border-rim/50 px-4 py-3">
-      <Button kind="primary" className="!h-12 w-28 !rounded-lg text-base" title="Run or pause (Space)"
+    <footer className="flex items-center gap-5 border-t border-rim/50 px-4 py-3">
+      <Button kind="primary" className="!h-10 w-24 text-base" title="Run or pause (Space)"
         disabled={!snapshot || pending != null} onClick={world.toggleRun}>
         <RunIcon running={isRunning} />
         {pending === 'saving' ? 'Saving' : isRunning ? 'Pause' : 'Run'}
       </Button>
-      <div className="w-32 shrink-0">
-        <div className="text-lg font-semibold tabular-nums">Turn {int(snapshot?.turn)}</div>
-        <div className="tabular-nums text-mist">{int(snapshot?.organisms.length)} organisms</div>
+      <div role="group" aria-label="Turns per second" className="flex items-center gap-2">
+        <div className="flex rounded-md bg-ledge">
+          {world.speedLevels.map((speed, level) => (
+            <button key={speed} type="button" aria-pressed={level === world.speedLevelIndex}
+              aria-label={`${speed} turns per second`} onClick={() => world.setSpeedLevelIndex(level)}
+              className="h-8 min-w-9 rounded-md px-2 tabular-nums text-mist transition-colors hover:text-foam aria-pressed:bg-rim aria-pressed:font-semibold aria-pressed:text-foam">
+              {speed}
+            </button>
+          ))}
+        </div>
+        <span className="whitespace-nowrap text-xs text-mist">turns/s</span>
       </div>
-      <LineageStrip key={world.worldName} history={world.speciesPopulationHistory} colors={world.lineageColors}
-        selected={world.focusedOrganism?.species_id ?? null} onSelect={world.focusLineage} />
-      <div className="flex shrink-0 items-end gap-6">
-        <fieldset>
-          <legend className="mb-1 text-xs text-mist">Turns per second</legend>
-          <div className="flex rounded-md bg-ledge">
-            {world.speedLevels.map((speed, level) => (
-              <button key={speed} type="button" aria-pressed={level === world.speedLevelIndex}
-                aria-label={`${speed} turns per second`} onClick={() => world.setSpeedLevelIndex(level)}
-                className="h-8 min-w-9 rounded-md px-2 tabular-nums text-mist transition-colors hover:text-foam aria-pressed:bg-rim aria-pressed:font-semibold aria-pressed:text-foam">
-                {speed}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <form onSubmit={e => {
-          e.preventDefault();
-          const count = Math.max(1, Math.min(Number.parseInt(skip, 10) || 1, MAX_SKIP));
-          setSkip(String(count));
-          world.step(count);
-        }}>
-          <label htmlFor="skip" className="mb-1 block text-xs text-mist">Advance without watching</label>
-          <div className="flex gap-1.5">
-            <input id="skip" type="number" min={1} max={MAX_SKIP} step={1} required value={skip} disabled={!idle}
-              onChange={e => setSkip(e.target.value)} className={`${inputClass} w-20 tabular-nums`} />
-            <Button type="submit" className="w-24" disabled={!idle}>{pending === 'advancing' ? 'Working…' : 'Advance'}</Button>
-            <Button disabled={!idle} title="Advance one turn (Right arrow)" onClick={() => world.step(1)}>+1</Button>
-          </div>
-        </form>
+      <form className="ml-3 flex items-center gap-1.5" onSubmit={e => {
+        e.preventDefault();
+        const count = Math.max(1, Math.min(Number.parseInt(skip, 10) || 1, MAX_SKIP));
+        setSkip(String(count));
+        world.step(count);
+      }}>
+        <Button disabled={!idle} title="Advance one turn (Right arrow)" onClick={() => world.step(1)}>+1</Button>
+        <Button type="submit" className="w-24" disabled={!idle} title="Compute these turns without drawing them">
+          {pending === 'advancing' ? 'Working…' : 'Advance'}
+        </Button>
+        <input type="number" aria-label="Turns to advance" min={1} max={MAX_SKIP} step={1} required value={skip} disabled={!idle}
+          onChange={e => setSkip(e.target.value)} className={`${inputClass} w-20 tabular-nums`} />
+        <span className="text-xs text-mist">turns</span>
+      </form>
+      <div className="ml-auto shrink-0 text-right">
+        <div className="text-base font-semibold tabular-nums">Turn {int(snapshot?.turn)}</div>
+        <div className="text-xs tabular-nums text-mist">{int(snapshot?.organisms.length)} organisms</div>
       </div>
     </footer>
   );

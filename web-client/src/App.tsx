@@ -23,12 +23,12 @@ export default function App() {
   }, [toggleRun, step]);
 
   return (
-    <div className="grid h-dvh min-w-[1120px] grid-cols-[minmax(0,1fr)_392px] grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[minmax(0,1fr)_440px]">
+    <div className="grid h-dvh min-w-[1200px] grid-cols-[minmax(0,1fr)_392px] grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[minmax(0,1fr)_440px]">
       <main className="relative min-h-0 bg-water">
         <WorldView world={world} />
         <div className="absolute left-4 top-4"><WorldMenu world={world} /></div>
       </main>
-      <aside className="min-h-0">
+      <aside className="row-span-2 min-h-0">
         <div className={selected ? 'hidden' : 'h-full'}><WorldPanel world={world} active={!selected} /></div>
         {selected && <OrganismPanel key={world.focusedOrganismId} world={world} />}
       </aside>

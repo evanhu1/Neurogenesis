@@ -47,14 +47,16 @@ The layer toggles share one immutable default with the renderer. The brain
 renderer computes its node positions and outgoing connections once for
 each new set of inputs. Pan, zoom and resize reuse that layout.
 
-A lineage wears the mean body color of its living members, so the panels match
-the animals in the water. The renderer treats body colors as linear light, so
-the session encodes the mean for CSS. It merges each sample into the previous
-colors. Extinct lineages keep theirs until the world changes. The strip shows
-up to twelve lineages, ranked by their size now or midway through the record,
-plus the followed one. It stacks them by founder ID so that bands hold their
-order, and folds the rest together. Long histories are thinned from the newest
-sample backward, which keeps the latest count exact.
+Mean body colors were tried for lineages and rejected. Evolution produces
+near-identical hues that no contrast rule can separate. The session gives the
+leading lineages one of eight fixed palette slots instead. A lineage needs two
+percent of the population to earn a slot and keeps it when it shrinks or dies.
+A leader without a slot takes the smallest holder's once it is a quarter
+larger, which prevents flicker. All other lineages share one neutral. Bands
+stack in slot order because the palette separates neighboring slots under
+color vision deficiency. The chart shows shares, since population size has its
+own chart. Long histories are thinned from the newest sample backward, which
+keeps the latest count exact.
 
 A pending file operation names its command so the controls can say what is
 happening. If the server cannot be reached on startup, keep the remembered

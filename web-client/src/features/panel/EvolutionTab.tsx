@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { GenomeView } from '../../types';
 import { Section } from '../../ui/controls';
 import { int, num, percent } from '../../ui/format';
@@ -21,39 +21,24 @@ async function readEvolution(name: string) {
   return { lineage, genome };
 }
 
-export function EvolutionTab({ worldName, revision, active, colors, onSelectLineage }: ReadProps & {
-  colors: Readonly<Record<string, string>>;
-  onSelectLineage: (id: number) => void;
+export function EvolutionTab({ worldName, revision, active, lineages, note }: ReadProps & {
+  lineages: ReactNode;
+  note: ReactNode;
 }) {
   const read = useRead(active ? worldName : null, readEvolution, { revision, retain: true });
-  if (!read.data || read.error) return <ReadStatus error={read.error} />;
-  const { lineage: { lineages, generation, generation_time }, genome } = read.data;
-  if (genome.population === 0) return <p className="text-mist">No living organisms.</p>;
   return (
     <div className="space-y-8">
-      <Section title="Founder lineages" aside={`${int(lineages.distinct)} alive`}>
-        <ul className="-mx-2">
-          {lineages.top.map(({ species_id: id, count, pct }) => (
-            <li key={id}>
-              <button type="button" title="Follow a member" onClick={() => onSelectLineage(id)}
-                className="grid h-8 w-full grid-cols-[10px_3.25rem_1fr_3.5rem_3rem] items-center gap-2.5 rounded-md px-2 text-left tabular-nums hover:bg-ledge">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: colors[id] }} />
-                <span>{id}</span>
-                <span className="h-1.5 rounded-r" style={{ width: `${pct}%`, minWidth: 2, background: colors[id] }} />
-                <span className="text-right text-mist">{int(count)}</span>
-                <span className="text-right font-semibold">{percent(pct / 100)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {lineages.distinct > lineages.top.length && (
-          <p className="mt-1.5 text-xs text-mist">The {lineages.top.length} largest of {int(lineages.distinct)}.</p>
-        )}
-      </Section>
-      <Section title="Generations" aside={generation_time != null && `Parents are ${int(generation_time)} turns old on average`}>
-        <Generations counts={generation.histogram} />
-      </Section>
-      <Traits genome={genome} />
+      {lineages}
+      {note}
+      {!read.data || read.error ? <ReadStatus error={read.error} />
+        : read.data.genome.population === 0 ? <p className="text-mist">No living organisms.</p>
+        : <>
+          <Section title="Generations" aside={read.data.lineage.generation_time != null &&
+            `Parents are ${int(read.data.lineage.generation_time)} turns old on average`}>
+            <Generations counts={read.data.lineage.generation.histogram} />
+          </Section>
+          <Traits genome={read.data.genome} />
+        </>}
     </div>
   );
 }
@@ -80,6 +65,12 @@ function Generations({ counts }: { counts: number[] }) {
   );
 }
 
+function formatDrift(drift: number | undefined, mean: number) {
+  if (drift == null) return '–';
+  if (drift !== 0 && Math.abs(drift) < Math.abs(mean) * 0.001) return '≈0';
+  return (drift > 0 ? '+' : '') + num(drift);
+}
+
 function Traits({ genome }: { genome: GenomeView }) {
   const drifted = genome.baseline_turn != null;
   const traits = Object.entries(genome.genes).filter(([name, gene]) => name !== 'recurrent_inputs' && gene.stats);
@@ -103,7 +94,7 @@ function Traits({ genome }: { genome: GenomeView }) {
             <tr key={name} className="border-t border-rim/50">
               <th className="py-1.5 text-left font-normal">{traitLabels[name] ?? name}</th>
               <td className="text-right font-semibold">{num(stats!.mean)}</td>
-              {drifted && <td className="text-right">{drift == null ? '–' : (drift > 0 ? '+' : '') + num(drift)}</td>}
+              {drifted && <td className="text-right">{formatDrift(drift, stats!.mean)}</td>}
               <td className="text-right text-mist">{num(stats!.min)} to {num(stats!.max)}</td>
             </tr>
             );
