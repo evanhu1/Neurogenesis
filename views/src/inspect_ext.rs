@@ -52,13 +52,7 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
         "Inputs and action probabilities are from the last decision. Position and orientation are after movement."
     };
 
-    let inter_act: Vec<f64> = o
-        .brain
-        .inter
-        .iter()
-        .map(|n| n.neuron.activation as f64)
-        .collect();
-    let inter_stats = Stats::of(&inter_act);
+    let inter_stats = Stats::of(o.brain.inter.iter().map(|n| f64::from(n.neuron.activation)));
 
     if fmt.is_json() {
         let inputs: Vec<Value> = o
@@ -89,7 +83,7 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
             "id": id,
             "decided": true,
             "inputs": inputs,
-            "inter": inter_stats.map(|s| s.json()),
+            "inter": inter_stats,
             "actions": actions,
             "idle_prob": round3(idle_prob),
             "selected": format!("{:?}", rec.selected_action),
@@ -377,8 +371,8 @@ fn brain_synapses(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Resul
 
 fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Result<()> {
     let b = &o.brain;
-    let inter_vals: Vec<f64> = b.inter.iter().map(|n| n.neuron.activation as f64).collect();
-    let inter_stats = Stats::of(&inter_vals);
+    let activations = b.inter.iter().map(|n| n.neuron.activation);
+    let inter_stats = Stats::of(activations.clone().map(f64::from));
 
     if fmt.is_json() {
         let sensory: Vec<Value> = b
@@ -400,8 +394,8 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
             "id": o.id.0,
             "sensory": sensory,
             "inter": {
-                "stats": inter_stats.map(|s| s.json()),
-                "values": inter_vals.iter().map(|&x| round3(x as f32)).collect::<Vec<_>>(),
+                "stats": inter_stats,
+                "values": activations.map(round3).collect::<Vec<_>>(),
             },
             "actions": actions,
         });
@@ -421,7 +415,11 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
     match inter_stats {
         Some(st) => {
             writeln!(out, "  inter ({}): {}", b.inter.len(), st.text())?;
-            writeln!(out, "    {}", crate::output::sparkline(&inter_vals))?;
+            writeln!(
+                out,
+                "    {}",
+                crate::output::sparkline(&activations.map(f64::from).collect::<Vec<_>>())
+            )?;
         }
         None => writeln!(out, "  inter: (none)")?,
     }

@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
@@ -13,8 +13,8 @@ impl Format {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct Stats {
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(super) struct Stats {
     pub n: usize,
     pub min: f64,
     pub p50: f64,
@@ -24,11 +24,11 @@ pub struct Stats {
 }
 
 impl Stats {
-    pub fn of(vals: &[f64]) -> Option<Stats> {
-        if vals.is_empty() {
+    pub(super) fn of(values: impl Iterator<Item = f64>) -> Option<Self> {
+        let mut v: Vec<_> = values.collect();
+        if v.is_empty() {
             return None;
         }
-        let mut v: Vec<f64> = vals.to_vec();
         v.sort_by(f64::total_cmp);
         let n = v.len();
         let mean = v.iter().sum::<f64>() / n as f64;
@@ -48,23 +48,9 @@ impl Stats {
             self.min, self.p50, self.mean, self.p90, self.max
         )
     }
-
-    pub fn json(&self) -> Value {
-        json!({
-            "n": self.n,
-            "min": self.min,
-            "p50": self.p50,
-            "mean": self.mean,
-            "p90": self.p90,
-            "max": self.max,
-        })
-    }
 }
 
 fn percentile(sorted: &[f64], q: f64) -> f64 {
-    if sorted.is_empty() {
-        return f64::NAN;
-    }
     let idx = ((sorted.len() as f64 * q) as usize).min(sorted.len() - 1);
     sorted[idx]
 }
@@ -86,7 +72,7 @@ pub(super) fn spark(vals: &[f64]) -> String {
 
 const SPARK_LEVELS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
-pub fn sparkline(vals: &[f64]) -> String {
+pub(super) fn sparkline(vals: &[f64]) -> String {
     if vals.is_empty() {
         return String::new();
     }
@@ -109,11 +95,4 @@ pub fn opt(value: Option<f64>, decimals: usize) -> String {
     value
         .map(|v| format!("{v:.decimals$}"))
         .unwrap_or_else(|| "NA".to_string())
-}
-
-pub fn opt_json(value: Option<f64>) -> Value {
-    match value {
-        Some(v) => json!(v),
-        None => Value::Null,
-    }
 }

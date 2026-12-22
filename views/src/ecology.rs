@@ -238,10 +238,10 @@ pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     } = ctx.census();
     let m = sim.metrics();
 
-    let energy = Stats::of(&orgs.iter().map(|o| o.energy as f64).collect::<Vec<_>>());
-    let health = Stats::of(&orgs.iter().map(|o| o.health as f64).collect::<Vec<_>>());
-    let age = Stats::of(&orgs.iter().map(|o| o.age_turns as f64).collect::<Vec<_>>());
-    let gen = Stats::of(&orgs.iter().map(|o| o.generation as f64).collect::<Vec<_>>());
+    let energy = Stats::of(orgs.iter().map(|o| o.energy as f64));
+    let health = Stats::of(orgs.iter().map(|o| o.health as f64));
+    let age = Stats::of(orgs.iter().map(|o| o.age_turns as f64));
+    let gen = Stats::of(orgs.iter().map(|o| o.generation as f64));
 
     if fmt.is_json() {
         let mut v = json!({
@@ -249,10 +249,10 @@ pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
             "population": pop,
             "descendants": descendants,
             "founders": pop - descendants,
-            "energy": energy.map(|s| s.json()),
-            "health": health.map(|s| s.json()),
-            "age_turns": age.map(|s| s.json()),
-            "generation": gen.map(|s| s.json()),
+            "energy": energy,
+            "health": health,
+            "age_turns": age,
+            "generation": gen,
             "world": { "dimensions": 3, "width": sim.config().world_width, "volume": f64::from(sim.config().world_width).powi(3), "terrain_bodies": sim.terrain().len() },
             "food": { "regrowing": sim.regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
             "last_turn": {

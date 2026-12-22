@@ -73,7 +73,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Done |
 | Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Done |
 | Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Done |
-| Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | In progress |
+| Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | Done |
 | Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Open |
 | Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Open |
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Open |
@@ -200,6 +200,13 @@ Cargo rejects crate cycles. Browser edges include type imports.
   workers still discard per-tick samples. Verified sidecar and checkpoint
   bytes, eight reporting cutoffs, mixed and zero-length sweeps, HTTP reads,
   stream replay, 213 queries, CLI files, tests and lint.
+
+- **Presentation statistics** Stats consumes one iterator, sorts once and
+  serializes directly. Lineage counts preserve the species-ID tie break
+  without inserting into the middle of an ordered vector. Time series
+  reuse their plotting buffer. Formatting, all 213 queries, eight reporting
+  cutoffs, tests, lint and four 400-turn comparison worlds matched. The
+  wide-angle case includes the expected missing organism after a death.
 
 ### Pending confirmation
 

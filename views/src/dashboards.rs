@@ -20,35 +20,29 @@ pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let sim = ctx.sim;
     let orgs = sim.organisms();
     let pop = orgs.len();
-    let gens: Vec<f64> = orgs.iter().map(|o| o.generation as f64).collect();
-    let gen_stats = Stats::of(&gens);
+    let gen_stats = Stats::of(orgs.iter().map(|o| o.generation as f64));
     let generation_time = ctx.recorder.and_then(|rec| rec.ledger.generation_time());
 
-    let mut species: Vec<(u64, u64)> = Vec::new();
+    let mut species = BTreeMap::new();
     for o in orgs {
-        let sid = o.species_id.0;
-        match species.binary_search_by_key(&sid, |&(s, _)| s) {
-            Ok(i) => species[i].1 += 1,
-            Err(i) => species.insert(i, (sid, 1)),
-        }
+        *species.entry(o.species_id.0).or_insert(0u64) += 1;
     }
     let distinct = species.len();
-    let mut by_count = species;
-    by_count.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let top: Vec<(u64, u64)> = by_count.iter().take(8).copied().collect();
-
-    let max_gen = gens.iter().cloned().fold(0.0, f64::max) as usize;
+    let mut top: Vec<_> = species.into_iter().collect();
+    top.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    top.truncate(8);
+    let pct = |count: u64| count as f64 / pop as f64 * 100.0;
+    let max_gen = gen_stats.map_or(0, |stats| stats.max as usize);
     let mut gen_hist = vec![0u64; max_gen + 1];
     for o in orgs {
         gen_hist[o.generation as usize] += 1;
     }
-    let gen_hist_f: Vec<f64> = gen_hist.iter().map(|&c| c as f64).collect();
 
     if fmt.is_json() {
         let v = json!({
             "population": pop,
             "generation": {
-                "stats": gen_stats.map(|s| s.json()),
+                "stats": gen_stats,
                 "histogram": gen_hist,
             },
             "lineages": {
@@ -56,7 +50,7 @@ pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
                 "top": top.iter().map(|&(sid, c)| json!({
                     "species_id": sid,
                     "count": c,
-                    "pct": if pop > 0 { c as f64 / pop as f64 * 100.0 } else { 0.0 },
+                    "pct": pct(c),
                 })).collect::<Vec<_>>(),
             },
             "generation_time": generation_time,
@@ -70,17 +64,13 @@ pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
             out,
             "  generation: {}  dist {}",
             s.text(),
-            spark(&gen_hist_f)
+            spark(&gen_hist.iter().map(|&c| c as f64).collect::<Vec<_>>())
         )?,
         None => writeln!(out, "  generation: (no organisms)")?,
     }
     writeln!(out, "  founder-lineages: {distinct} distinct (diversity)")?;
     for (sid, c) in &top {
-        let pct = if pop > 0 {
-            *c as f64 / pop as f64 * 100.0
-        } else {
-            0.0
-        };
+        let pct = pct(*c);
         writeln!(out, "    species {sid:<6} count={c:<6} {pct:5.1}%")?;
     }
     if let Some(age) = generation_time {
@@ -214,7 +204,6 @@ pub fn genome(
         }
         Some(current - baseline?.gene_means_at_start.get(key)?)
     };
-    let collect = |f: Extractor| -> Vec<f64> { orgs.iter().map(f).collect() };
 
     if let Some(name) = only_gene {
         let (key, extract) = match genes.iter().find(|(g, _, _)| *g == name) {
@@ -228,10 +217,10 @@ pub fn genome(
                 (format!("mutation_rate_{rate}"), *f)
             }
         };
-        let stats = Stats::of(&collect(extract));
+        let stats = Stats::of(orgs.iter().map(extract));
         let delta = stats.and_then(|s| change(&key, s.mean));
         if fmt.is_json() {
-            let mut v = json!({ "gene": key, "stats": stats.map(|s| s.json()) });
+            let mut v = json!({ "gene": key, "stats": stats });
             if drift {
                 v["drift"] = json!(delta);
                 v["baseline_turn"] = json!(baseline.map(|r| r.started_turn));
@@ -260,11 +249,8 @@ pub fn genome(
     if fmt.is_json() {
         let mut gene_obj = serde_json::Map::new();
         for (name, group, f) in genes {
-            let s = Stats::of(&collect(*f));
-            gene_obj.insert(
-                (*name).to_string(),
-                json!({ "group": group, "stats": s.map(|s| s.json()) }),
-            );
+            let s = Stats::of(orgs.iter().map(f));
+            gene_obj.insert((*name).to_string(), json!({ "group": group, "stats": s }));
         }
         let mut mut_obj = serde_json::Map::new();
         let floor = 1e-6;
@@ -295,7 +281,7 @@ pub fn genome(
             writeln!(out, "  [{group}]")?;
             last_group = group;
         }
-        match Stats::of(&collect(*f)) {
+        match Stats::of(orgs.iter().map(f)) {
             Some(s) => writeln!(out, "    {name:<26} {}", s.text())?,
             None => writeln!(out, "    {name:<26} (none)")?,
         }
@@ -405,28 +391,33 @@ pub fn timeseries(
 
     if fmt.is_json() {
         let mut obj = serde_json::Map::new();
-        for (name, series) in &resolved {
-            let arr: Vec<Value> = series
-                .iter()
-                .map(|&v| if v.is_nan() { Value::Null } else { json!(v) })
-                .collect();
-            obj.insert((*name).to_owned(), Value::Array(arr));
+        for (name, series) in resolved {
+            obj.insert(name.to_owned(), json!(series));
         }
         return writeln!(out, "{}", Value::Object(obj)).map_err(Into::into);
     }
 
-    for (name, series) in &resolved {
-        let finite: Vec<f64> = series.iter().copied().filter(|v| v.is_finite()).collect();
-        let fill = mean(&finite);
-        let plot: Vec<f64> = series
-            .iter()
-            .map(|&v| if v.is_finite() { v } else { fill })
-            .collect();
-        let last_v = series.iter().rev().find(|v| v.is_finite()).copied();
+    for (name, mut series) in resolved {
+        let mut total = 0.0;
+        let mut count = 0;
+        let mut last_v = None;
+        for &v in series.iter().filter(|v| v.is_finite()) {
+            total += v;
+            count += 1;
+            last_v = Some(v);
+        }
+        if count < series.len() {
+            let fill = total / count.max(1) as f64;
+            for v in &mut series {
+                if !v.is_finite() {
+                    *v = fill;
+                }
+            }
+        }
         writeln!(
             out,
             "  {name:<26} {} last={} (n={})",
-            spark(&plot),
+            spark(&series),
             opt(last_v, 4),
             series.len(),
         )?;
