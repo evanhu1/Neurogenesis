@@ -415,3 +415,13 @@ a busy machine cannot establish a performance improvement.
   browser verification remains outstanding. The optimization pool retains
   the source collector, lineage display, canvas state and inspection
   ownership work for a later pass.
+
+- **Organism inspection.** Moved inspection, decision and brain readers
+  behind the same public exports. The brain view enum now supplies the
+  accepted names for the CLI and HTTP. Both activation reports use one
+  sensory projection. Both graph and synapse reports use the same edge
+  order. Reviewed the relocated function against its original body, removed
+  temporary vectors and verified 504 text and JSON requests from seven
+  worlds. All matched the 3D baseline, including missing IDs, missing
+  decisions and invalid views. Also ran 68 CLI invocations, HTTP and stream
+  comparisons, sidecar and report checks, workspace tests and lints.

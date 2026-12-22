@@ -71,11 +71,7 @@ impl ReadCommand {
                 while let Some(arg) = args.next() {
                     match arg {
                         "--view" => {
-                            view = BrainView::parse(required(
-                                &mut args,
-                                arg,
-                                "summary|synapses|activations|dot",
-                            )?)?
+                            view = BrainView::parse(required(&mut args, arg, &BrainView::names())?)?
                         }
                         other => bail!("unknown brain arg `{other}`"),
                     }

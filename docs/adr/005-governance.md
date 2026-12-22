@@ -105,7 +105,7 @@ replaced implementation.
 | Genome reports | Mean, group, mutation state and optional drift are assembled as JSON and described separately in the browser. | Use the same typed statistics for both renderers and check omitted versus null baselines. | Done |
 | Lineage display | A process-wide color cache outlives sessions. The chart duplicates lookup and builds a transient map of all selected series. | Keep colors pure and compare ranking, pins, ties, history extremes and display output. | Open |
 | Canvas state | Camera mode and visibility defaults have multiple owners. Brain layout recomputes on redraw and resize. | Trace the drawing lifetimes and compare recorded rendering operations with retained settings. | Open |
-| Reader ownership | The root of views mixes per-organism inspection with scorecards and context. Inspect and extended inspection use different source files. | Join related read functions under their existing public names. Review public exports and compare CLI and API results. | Open |
+| Reader ownership | The root of views mixes per-organism inspection with scorecards and context. Inspect and extended inspection use different source files. | Join related read functions under their existing public names. Review public exports and compare CLI and API results. | Done |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 
 ### Pending confirmation
