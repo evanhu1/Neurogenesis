@@ -1,4 +1,25 @@
-# Working with simulation worlds
+# ADR 002 · Make each world an explicit checkpoint
+
+**Status** Accepted
+
+## Context
+
+A researcher needs to branch a population at a known turn, reproduce runs,
+and compare the same measurements across the terminal and browser. A process
+identifier cannot recover a population once the process exits.
+
+## Decision
+
+Make the checkpoint the unit of exchange. Run one command per invocation,
+allow several reads to share a load, and keep a world in memory only for an
+interactive session or live stream. Pair resumable observations with the
+exact simulation bytes. Use the same read functions for HTTP and the CLI.
+
+## Consequences
+
+Forks can be moved and replayed without a service. A world and its optional
+history require a single writer. The server coordinates its own writers.
+Independent CLI processes must use distinct output paths.
 
 Build and run the CLI from the repository root.
 

@@ -1,4 +1,20 @@
-# NeuroGenesis research workspace
+# ADR 003 · Separate research evidence from generated runs
+
+**Status** Accepted
+
+## Context
+
+Simulation runs generate large, replaceable worlds and logs. A conclusion
+also depends on the protocol, inputs, negative findings and the code revision
+that produced those outputs. Those records must survive cleanup.
+
+## Decision
+
+Keep hypotheses, proposals, the experiment index and conclusions in Git.
+Link each experiment to [generated output](../artifacts/research/README.md)
+by a stable slug. Preserve historical evidence under its original protocol.
+
+## Consequences
 
 This directory is the tracked source of truth for hypotheses, experimental
 contracts, conclusions, and decision history. Generated results and logs live

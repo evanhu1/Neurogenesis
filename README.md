@@ -1,4 +1,23 @@
-# NeuroGenesis
+# ADR 001 · NeuroGenesis runs one continuous 3D ecology
+
+**Status** Accepted
+
+## Context
+
+A saved population must behave the same in a headless experiment, a terminal
+and an interactive viewer. Earlier versions included a grid world and a
+separate symbolic task engine. Those experiments remain useful evidence,
+but they use different world and controller representations.
+
+## Decision
+
+Use a deterministic Rust simulation with one [tick pipeline](world-sim/src/turn/mod.rs).
+Expose it through [file-based commands](docs/cli.md) and an HTTP/WebSocket
+viewer. Keep experiments and their [evidence](research/README.md) separate
+from runtime policy. See the [ownership map and change ledger](docs/adr/005-governance.md)
+before changing a boundary.
+
+## Consequences
 
 NeuroGenesis simulates a population of neural organisms living in a continuous
 three-dimensional habitat. Organisms look around, steer, eat plants and carrion,

@@ -1,4 +1,19 @@
-# Generated research artifacts
+# ADR 004 · Give each generated run a stable home
+
+**Status** Accepted
+
+## Context
+
+Multiple workers can generate worlds and reports from one checkout. A shared
+scratch filename can silently replace evidence from another run.
+
+## Decision
+
+Use the [research ledger](../../research/INDEX.md) to choose the experiment
+slug. Store outputs below the corresponding lifecycle directory. Use distinct
+destinations for concurrent runs and retain the settings needed for replay.
+
+## Consequences
 
 This directory contains untracked machine outputs. The git-tracked research
 ledger, proposals, and conclusions live in [`../../research/`](../../research/).
