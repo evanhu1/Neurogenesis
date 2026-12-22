@@ -1,7 +1,6 @@
 num_neurons = 0
 recurrent_inputs = false
 num_synapses = 10
-vision_distance = 5
 
 
 body_mass = 300

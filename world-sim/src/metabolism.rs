@@ -29,10 +29,9 @@ fn organism_base_metabolic_cost(
 ) -> f32 {
     let inter_neuron_count = organism.brain.inter.len() as f32;
     let sensory_neuron_count = organism.brain.sensory.len() as f32;
-    let vision_distance_cost_units = organism.genome.topology.vision_distance as f32 / 3.0;
     let body_mass_cost_units =
         body_mass_metabolic_cost_units(organism.max_health, body_mass_metabolic_cost_coeff);
-    inter_neuron_count + sensory_neuron_count + vision_distance_cost_units + body_mass_cost_units
+    inter_neuron_count + sensory_neuron_count + body_mass_cost_units
 }
 
 fn body_mass_metabolic_cost_units(max_health: f32, coeff: f32) -> f32 {

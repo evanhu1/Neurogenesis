@@ -16,7 +16,6 @@ pub fn generate_seed_genome<R: Rng + ?Sized>(
     let genome = OrganismGenome {
         topology: TopologyGenes {
             visual_receptors: vec![VisualReceptor::default()],
-            vision_distance: config.vision_distance,
             recurrent_inputs: config.recurrent_inputs,
         },
         lifecycle: LifecycleGenes {

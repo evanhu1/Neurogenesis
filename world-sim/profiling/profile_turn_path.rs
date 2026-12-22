@@ -155,7 +155,7 @@ fn print_report(
         "config_summary: world_width={} num_organisms={} vision_distance={} neurons={} synapses={} runtime_plasticity_enabled={} intent_parallel_threads={}",
         config.world_width,
         config.num_organisms,
-        config.seed_genome_config.vision_distance,
+        config.vision_distance,
         config.seed_genome_config.num_neurons,
         config.seed_genome_config.num_synapses,
         config.runtime_plasticity_enabled,

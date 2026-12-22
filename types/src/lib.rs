@@ -3,7 +3,7 @@ pub mod profiling;
 mod space;
 pub use config::{
     EvolutionConfig, LearningConfig, SeedGenomeConfig, WorldConfig, MAX_BODY_MASS,
-    MAX_MUTATED_LIFESPAN, MAX_VISION_DISTANCE, MIN_BODY_MASS, MIN_VISION_DISTANCE,
+    MAX_MUTATED_LIFESPAN, MIN_BODY_MASS,
 };
 use serde::{Deserialize, Serialize};
 pub use space::*;
@@ -172,29 +172,12 @@ pub enum SensoryReceptor {
         receptor: u32,
         channel: VisionChannel,
     },
-    ContactAhead,
     Energy,
     Health,
-    EnergyDelta,
-    LastThrust,
-    LastMouth,
-    ReproductionReady,
 }
 
 impl SensoryReceptor {
-    pub fn requires_recurrence(self) -> bool {
-        matches!(self, Self::LastThrust | Self::LastMouth)
-    }
-
-    const SCALARS: &'static [Self] = &[
-        Self::ContactAhead,
-        Self::Energy,
-        Self::Health,
-        Self::EnergyDelta,
-        Self::LastThrust,
-        Self::LastMouth,
-        Self::ReproductionReady,
-    ];
+    const SCALARS: &'static [Self] = &[Self::Energy, Self::Health];
     pub const SCALAR_COUNT: u32 = Self::SCALARS.len() as u32;
     pub const CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
 
@@ -228,15 +211,7 @@ mod tests {
     #[test]
     fn sensory_receptors_include_scalars_plus_rgb_per_visual_receptor() {
         let receptors = SensoryReceptor::ordered(2).collect::<Vec<_>>();
-        let mut expected = vec![
-            SensoryReceptor::ContactAhead,
-            SensoryReceptor::Energy,
-            SensoryReceptor::Health,
-            SensoryReceptor::EnergyDelta,
-            SensoryReceptor::LastThrust,
-            SensoryReceptor::LastMouth,
-            SensoryReceptor::ReproductionReady,
-        ];
+        let mut expected = vec![SensoryReceptor::Energy, SensoryReceptor::Health];
         for receptor in 0..2 {
             for channel in [
                 VisionChannel::Red,
@@ -279,7 +254,6 @@ impl NeuronId {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TopologyGenes {
     pub visual_receptors: Vec<VisualReceptor>,
-    pub vision_distance: u32,
     pub recurrent_inputs: bool,
 }
 
@@ -329,7 +303,6 @@ impl OrganismGenome {
         Self {
             topology: TopologyGenes {
                 visual_receptors: vec![VisualReceptor::default()],
-                vision_distance: 2,
                 recurrent_inputs: false,
             },
             lifecycle: LifecycleGenes {
@@ -445,8 +418,6 @@ pub struct OrganismState {
     #[serde(default)]
     pub max_health: f32,
     #[serde(default)]
-    pub energy_at_last_sensing: f32,
-    #[serde(default)]
     pub damage_taken_last_turn: f32,
     #[serde(default)]
     pub consumptions_count: u64,
@@ -503,7 +474,6 @@ impl OrganismState {
             energy,
             health: max_health,
             max_health,
-            energy_at_last_sensing: energy,
             damage_taken_last_turn: 0.0,
             consumptions_count: 0,
             plant_consumptions_count: 0,

@@ -34,7 +34,6 @@ export type VisualReceptor = {
 
 export type TopologyGenes = {
   visual_receptors: VisualReceptor[];
-  vision_distance: number;
   recurrent_inputs: boolean;
 };
 
@@ -52,7 +51,6 @@ export type PlasticityGenes = {
 export type SeedGenomeConfig = {
   num_neurons: number;
   num_synapses: number;
-  vision_distance: number;
   recurrent_inputs: boolean;
   body_mass: number;
   max_organism_age: number;
@@ -87,6 +85,7 @@ export type LearningConfig = {
 export type WorldConfig = {
   world_width: number;
   interaction_fov_deg: number;
+  vision_distance: number;
   num_organisms: number;
   food_energy: number;
   passive_metabolism_cost_per_unit: number;
@@ -146,13 +145,8 @@ export type NeuronState = {
 
 export type SensoryReceptor =
   | { receptor_type: 'Vision'; receptor: number; channel: VisionChannel }
-  | { receptor_type: 'ContactAhead' }
   | { receptor_type: 'Energy' }
-  | { receptor_type: 'Health' }
-  | { receptor_type: 'EnergyDelta' }
-  | { receptor_type: 'ReproductionReady' }
-  | { receptor_type: 'LastThrust' }
-  | { receptor_type: 'LastMouth' };
+  | { receptor_type: 'Health' };
 
 export type SensoryNeuronState = {
   neuron: NeuronState;
@@ -199,7 +193,6 @@ export type ApiOrganismState = {
   energy: number;
   health: number;
   max_health: number;
-  energy_at_last_sensing: number;
   damage_taken_last_turn: number;
   consumptions_count: number;
   plant_consumptions_count: number;
@@ -232,7 +225,6 @@ export type WorldOrganismState = {
   prey_consumptions_count: number;
   reproductions_count: number;
   color: RgbColor;
-  vision_distance: number;
 };
 
 export type FoodState = {
@@ -546,7 +538,7 @@ export const DEFAULT_SERIES: readonly SeriesColumn[] = [
 export const FIND_FIELDS = [
   'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation', 'species',
   'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'receptors',
-  'vision', 'body_mass', 'reproduction_ready', 'recurrent_inputs', 'hebb_eta', 'hue',
+  'body_mass', 'reproduction_ready', 'recurrent_inputs', 'hebb_eta', 'hue',
 ] as const;
 export type FindField = (typeof FIND_FIELDS)[number];
 

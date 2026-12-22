@@ -25,7 +25,6 @@ fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
     cfg.num_organisms = 32;
 
     let mut founder_a = test_genome();
-    founder_a.topology.vision_distance = 7;
     founder_a.brain.inter = vec![
         types::HiddenGene {
             bias: 0.1,
@@ -38,7 +37,6 @@ fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
     ];
 
     let mut founder_b = founder_a.clone();
-    founder_b.topology.vision_distance = 9;
     founder_b.brain.inter = vec![
         types::HiddenGene {
             bias: 0.3,
@@ -87,7 +85,6 @@ fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
     cfg.num_organisms = 16;
 
     let mut founder = test_genome();
-    founder.topology.vision_distance = 10;
     founder.brain.inter = vec![
         types::HiddenGene {
             bias: 0.0,

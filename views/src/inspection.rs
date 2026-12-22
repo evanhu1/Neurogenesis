@@ -55,9 +55,9 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     let g = &o.genome;
     writeln!(
         out,
-        "  genome: hidden={} inherited_synapses={} expressed_synapses={} visual_receptors={} vision_distance={} recurrent_inputs={} | hebb_eta={:.4} elig_ret={:.3} | body_mass={} max_age={}",
+        "  genome: hidden={} inherited_synapses={} expressed_synapses={} visual_receptors={} recurrent_inputs={} | hebb_eta={:.4} elig_ret={:.3} | body_mass={} max_age={}",
         g.brain.inter.len(), g.brain.edges.len(), o.brain.synapse_count,
-        g.topology.visual_receptors.len(), g.topology.vision_distance, g.topology.recurrent_inputs,
+        g.topology.visual_receptors.len(), g.topology.recurrent_inputs,
         g.plasticity.hebb_eta_gain, g.plasticity.eligibility_retention,
         g.lifecycle.body_mass,
         g.lifecycle.max_organism_age,
@@ -232,13 +232,8 @@ fn receptor_label(r: &SensoryReceptor) -> String {
         SensoryReceptor::Vision { receptor, channel } => {
             format!("vis{receptor}:{}", channel_label(*channel))
         }
-        SensoryReceptor::ContactAhead => "ContactAhead".into(),
-        SensoryReceptor::ReproductionReady => "ReproductionReady".into(),
         SensoryReceptor::Energy => "Energy".into(),
         SensoryReceptor::Health => "Health".into(),
-        SensoryReceptor::EnergyDelta => "EnergyDelta".into(),
-        SensoryReceptor::LastThrust => "LastThrust".into(),
-        SensoryReceptor::LastMouth => "LastMouth".into(),
     }
 }
 

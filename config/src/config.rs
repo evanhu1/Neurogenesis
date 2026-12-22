@@ -16,8 +16,8 @@ pub struct FoodEcologyPolicy {
 
 pub const MIN_BODY_MASS: u32 = 100;
 pub const MAX_BODY_MASS: u32 = 1100;
-pub const MIN_VISION_DISTANCE: u32 = 1;
-pub const MAX_VISION_DISTANCE: u32 = 10;
+const MIN_VISION_DISTANCE: u32 = 1;
+const MAX_VISION_DISTANCE: u32 = 10;
 
 pub const MAX_MUTATED_LIFESPAN: u32 = 100_000;
 
@@ -36,7 +36,6 @@ pub fn food_ecology_policy() -> FoodEcologyPolicy {
 pub struct SeedGenomeConfig {
     pub num_neurons: u32,
     pub num_synapses: u32,
-    pub vision_distance: u32,
     pub recurrent_inputs: bool,
     pub body_mass: u32,
     #[serde(default = "default_max_organism_age")]
@@ -127,6 +126,7 @@ impl LearningConfig {
 pub struct WorldConfig {
     pub world_width: u32,
     pub interaction_fov_deg: f32,
+    pub vision_distance: u32,
     pub num_organisms: u32,
     pub food_energy: f32,
     #[serde(default = "default_passive_metabolism_cost_per_unit")]
@@ -171,6 +171,7 @@ impl WorldConfig {
         Self {
             world_width: 10,
             interaction_fov_deg: 90.0,
+            vision_distance: 2,
             num_organisms: 10,
             food_energy: 10.0,
             passive_metabolism_cost_per_unit: 0.005,
@@ -197,7 +198,6 @@ impl WorldConfig {
             seed_genome_config: SeedGenomeConfig {
                 num_neurons: 1,
                 num_synapses: 0,
-                vision_distance: 2,
                 recurrent_inputs: false,
                 body_mass: 300,
                 max_organism_age: 500,
@@ -225,6 +225,7 @@ struct WorldConfigToml {
 struct WorldGeometryToml {
     world_width: u32,
     interaction_fov_deg: f32,
+    vision_distance: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -275,6 +276,7 @@ impl WorldConfigToml {
         WorldConfig {
             world_width: self.world.world_width,
             interaction_fov_deg: self.world.interaction_fov_deg,
+            vision_distance: self.world.vision_distance,
             num_organisms: self.population.num_organisms,
             food_energy: self.food.food_energy,
             passive_metabolism_cost_per_unit: self.lifecycle.passive_metabolism_cost_per_unit,
@@ -329,6 +331,11 @@ pub fn load_world_config_from_path(path: &Path) -> Result<WorldConfig> {
 pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
     if !(config.interaction_fov_deg > 0.0 && config.interaction_fov_deg <= 180.0) {
         return Err("interaction_fov_deg must be positive and at most 180 degrees".into());
+    }
+    if !(MIN_VISION_DISTANCE..=MAX_VISION_DISTANCE).contains(&config.vision_distance) {
+        return Err(format!(
+            "vision_distance must be in [{MIN_VISION_DISTANCE}, {MAX_VISION_DISTANCE}]"
+        ));
     }
     if config.world_width < 2 {
         return Err("world_width must be at least two body strides".to_owned());
@@ -400,9 +407,6 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
         return Err(format!(
             "seed_genome_config.body_mass must be in [{MIN_BODY_MASS}, {MAX_BODY_MASS}]"
         ));
-    }
-    if !(MIN_VISION_DISTANCE..=MAX_VISION_DISTANCE).contains(&seed.vision_distance) {
-        return Err(format!("seed_genome_config.vision_distance must be in [{MIN_VISION_DISTANCE}, {MAX_VISION_DISTANCE}]"));
     }
     Ok(())
 }

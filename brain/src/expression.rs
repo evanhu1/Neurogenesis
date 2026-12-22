@@ -76,9 +76,6 @@ fn wire_birth_synapses_from_genome(
             let Some(pre) = sensory.get_mut(edge.pre_neuron_id.0 as usize) else {
                 continue;
             };
-            if !genome.topology.recurrent_inputs && pre.receptor.requires_recurrence() {
-                continue;
-            }
             pre.synapses.push(runtime_edge_from_gene(edge));
             continue;
         }

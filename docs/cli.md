@@ -59,12 +59,13 @@ $CLI scorecard --in "$DIR/run.bin"
   fail. The hidden food policy belongs to the config crate.
 - `--set interaction_fov_deg=60` sets the full width of the shared Eat and
   Attack cone. It must be positive and at most 180°. The default is 90°.
+- `--set vision_distance=5` sets how far every organism sees, from 1 to 10 units.
 - `--set mutation_rate_receptor=0.1` sets the chance per birth of shifting the
   axis and focus of one visual receptor. `mutation_rate_add_receptor` and
   `mutation_rate_remove_receptor` duplicate or delete one. Set all three to 0
   to keep the founder's single all-around receptor.
-- `--set seed.recurrent_inputs=true` enables previous-action inputs and hidden
-  recurrence in generated founders. The default is off. The shared setting
+- `--set seed.recurrent_inputs=true` enables hidden recurrence in generated
+  founders. The default is off. The shared setting
   `--set mutation_rate_recurrent_inputs=0` locks the inherited switch in each
   lineage. Its default flip probability is 1% per birth.
 - `--set global_mutation_rate_modifier=0` copies the parent's complete genome
@@ -77,7 +78,7 @@ $CLI scorecard --in "$DIR/run.bin"
   off requires a direct enabled sensor-to-action link. An ineligible draw
   skips the split. `mutation_rate_neuron` covers separate draws for hidden
   biases, action biases and time constants. `mutation_rate_body` covers
-  separate draws for mass, lifespan, sight range and color.
+  separate draws for mass, lifespan and color.
 - `--set seed.hebb_eta_gain=0.02 --set seed.eligibility_retention=0.95` sets
   the two heritable learning traits on generated founders. `age_of_maturity`,
   `juvenile_eta_scale`, `max_weight_delta_per_tick` and `synapse_prune_threshold`
@@ -164,7 +165,7 @@ $CLI hist z --in "$DIR/run.bin"
 ```
 
 Supported fields are `id x y z energy health max_health age generation species
-consumptions plant prey reproductions neurons synapses receptors vision body_mass
+consumptions plant prey reproductions neurons synapses receptors body_mass
 reproduction_ready recurrent_inputs hebb_eta hue`. `species` is the founder's
 ID. An individual's `reproductions` counts offspring born. Its lifetime `prey`
 count includes scavenged meals. Both binary fields accept 0 or 1.
@@ -172,7 +173,7 @@ count includes scavenged meals. Both binary fields accept 0 or 1.
 `genome --gene num_neurons` counts hidden neurons and `genome --gene num_synapses`
 counts inherited links, including dormant ones. The other names are
 `num_receptors`, `receptor_focus` (the mean over one genome),
-`vision_distance`, `recurrent_inputs`, `body_mass`, `max_organism_age`,
+`recurrent_inputs`, `body_mass`, `max_organism_age`,
 `hebb_eta_gain` and `eligibility_retention`. `--drift` uses the actual
 initial population at the start of recording. The `synapses` field in `find`
 and `inspect` counts expressed links after masking and pruning. `inspect` and
@@ -180,7 +181,7 @@ and `inspect` counts expressed links after masking and pruning. `inspect` and
 shared learning schedule from the organism's learning traits.
 
 `inspect` and `find` report readiness at the saved position and energy.
-`ReproductionReady` records availability at sensing. In `decide`,
+In `decide`,
 `reproduction_available` includes motion and mouth costs and earlier site
 claims. `motor_outputs` shows the five bounded drives. `motors` records the
 commands issued. Mouth and reproduction use separate draws. Positive mouth

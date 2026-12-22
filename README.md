@@ -106,19 +106,17 @@ along all three axes. The simulation has no gravity or fluid dynamics.
 - **Receptor evolution.** Births can shift a receptor, duplicate one with its
   connections, or delete one. A duplicate shares its parent's connection
   weights equally, so behavior changes little at first. Every sensory input
-  adds to metabolism. A genome can hold up to 32 receptors, or none. Sight
-  range starts at five units and can evolve between one and ten.
+  adds to metabolism. A genome can hold up to 32 receptors, or none.
+- **Sight range** is the same for every organism. `vision_distance` sets it,
+  from one to ten units. The default is five.
 - **Reach.** Eat and Attack share a 90° cone and a reach of 1.45 units.
   `interaction_fov_deg` sets the full angle of that cone.
-- The **brain** has seven body inputs, plus red, green and blue inputs for
-  each visual receptor. The body inputs are
-  contact ahead, energy, health, energy change, reproduction readiness and
-  two feedback inputs. Five motor neurons activate independently. All five
+- The **brain** senses energy and health, plus red, green and blue light for
+  each visual receptor. Five motor neurons activate independently. All five
   can fire in one turn. Zero effort means rest.
 - **Recurrence** starts off in generated founders. A gene with a 1% default
-  flip probability per birth enables both previous thrust and signed mouth
-  commands, along with hidden recurrence. With the gene off these inputs read
-  zero, hidden-to-hidden links stay dormant and hidden state resets each tick.
+  flip probability per birth enables it. With the gene off, hidden-to-hidden
+  links stay dormant and hidden state resets each tick.
 - **Movement.** Thrust ranges from 0 to 1 world unit per turn. Yaw and pitch
   share one 45° turn limit. Positive yaw steers right and positive pitch steers
   up. The organism turns once, then moves along its new heading. Higher thrust
@@ -155,8 +153,8 @@ pruned during life remain heritable.
   changes one existing link. Other operations have independent draws.
   With recurrence off, inserting a hidden neuron requires a direct connection
   from an enabled sensor to a motor. An ineligible draw leaves the link
-  intact. Body mass, lifespan, visible color, visual receptors and sight
-  range still evolve.
+  intact. Body mass, lifespan, visible color and visual receptors
+  still evolve.
 - **During life**, the learning gain and eligibility trace retention come from
   the genome. The world's `[learning]` settings double the gain before age 50,
   limit each weight change to 0.05 per turn, and allow pruning every ten turns

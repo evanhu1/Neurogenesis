@@ -1,6 +1,7 @@
 [world]
 world_width = 40
 interaction_fov_deg = 90.0
+vision_distance = 5
 
 [population]
 num_organisms = 2000

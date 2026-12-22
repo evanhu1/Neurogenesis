@@ -12,8 +12,6 @@ pub fn valid_genome(genome: &OrganismGenome) -> bool {
         && receptors
             .iter()
             .all(|r| r.axis.is_normalized() && (0.0..=types::MAX_RECEPTOR_FOCUS).contains(&r.focus))
-        && (types::MIN_VISION_DISTANCE..=types::MAX_VISION_DISTANCE)
-            .contains(&genome.topology.vision_distance)
         && (types::MIN_BODY_MASS..=types::MAX_BODY_MASS).contains(&genome.lifecycle.body_mass)
         && genome.lifecycle.max_organism_age > 0
         && [color.r, color.g, color.b]
