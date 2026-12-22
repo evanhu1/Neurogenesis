@@ -355,3 +355,11 @@ a busy machine cannot establish a performance improvement.
   A local exercise caught all 26 comment sites in 18 temporary inputs
   without rejecting shebangs, URLs, literal delimiters or color values.
   Checked formatting, Ruff, actionlint and the clean repository lint.
+
+- **Decision coverage.** Linked the owner map in place of a second
+  component table. The documentation check now uses the retained inventory
+  in ADR 005. It flags unclassified material throughout the tree, duplicate
+  decision numbers and missing local targets. Confirmed that five disposable
+  mistakes failed while one new valid decision passed. Reviewed the complete
+  documentation diff. Only the five approved images were deleted. Comment
+  and architecture checks and Ruff passed.

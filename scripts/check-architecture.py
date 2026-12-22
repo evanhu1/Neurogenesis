@@ -3,6 +3,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from fnmatch import fnmatchcase
 from graphlib import CycleError, TopologicalSorter
 from os.path import normpath
 from pathlib import Path
@@ -149,17 +150,56 @@ def layout(files, errors):
             errors.append(f"{path}: keep the simulation baseline in config/")
         if path.name in {"pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}:
             errors.append(f"{path}: use the npm lockfile")
-        if path.suffix == ".md" and (
-            path.parts[0] == "docs"
-            or str(path)
-            in {"README.md", "research/README.md", "artifacts/research/README.md"}
+
+
+def documentation(files, errors):
+    index = Path("docs/adr/005-governance.md")
+    if index not in files:
+        errors.append(f"{index}: missing ADR and record inventory")
+        return
+    inventory = index.read_text().partition("### Non-ADR inventory")[2]
+    patterns = [
+        pattern
+        for line in inventory.splitlines()
+        if line.startswith("| ") and line.count("|") >= 4
+        for pattern in re.findall(r"`([^`]+)`", line.split("|")[2])
+    ]
+    numbers = {}
+    for path in sorted(files):
+        if path == Path("web-client/index.html"):
+            continue
+        if path.parts[0] != "docs" and path.suffix.lower() not in {
+            ".md",
+            ".mdx",
+            ".markdown",
+            ".rst",
+            ".adoc",
+            ".html",
+        }:
+            continue
+        if any(fnmatchcase(str(path), pattern) for pattern in patterns):
+            continue
+        if path.suffix != ".md":
+            errors.append(f"{path}: unclassified documentation, flag for review")
+            continue
+        text = path.read_text()
+        title = re.match(r"^# ADR (\d+) · .+", text)
+        required = {"## Context", "## Decision", "## Consequences"}
+        if (
+            not title
+            or not required.issubset(text.splitlines())
+            or "**Status**" not in text
         ):
-            text = path.read_text()
-            required = {"## Context", "## Decision", "## Consequences"}
-            if not text.startswith("# ADR ") or not required.issubset(
-                text.splitlines()
-            ):
-                errors.append(f"{path}: record project documentation as a decision")
+            errors.append(f"{path}: record as an ADR or flag for owner review")
+            continue
+        number = int(title[1])
+        if number in numbers:
+            errors.append(f"{path}: duplicate ADR number with {numbers[number]}")
+        numbers[number] = path
+        for link in re.findall(r"\]\(([^\s)]+)\)", text):
+            target = link.partition("#")[0]
+            if target and ":" not in target and not (path.parent / target).exists():
+                errors.append(f"{path}: missing local link {target}")
 
 
 def main():
@@ -167,6 +207,7 @@ def main():
     graph = {}
     errors = []
     layout(files, errors)
+    documentation(files, errors)
     crates(graph, errors)
     browser(graph, files, errors)
     try:

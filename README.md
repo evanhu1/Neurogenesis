@@ -151,24 +151,13 @@ $CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$
 
 ## Workspace
 
-Use Rust, Node.js with npm and `uv` for [source linting](docs/adr/006-source-policy.md).
-The Make targets use the checked-in dependency versions.
-
-
-| Component | Responsibility |
-| --- | --- |
-| [config](config/) and [types](types/) | Configuration, shared geometry, genomes and world data |
-| [brain](brain/) | Genome mutation and expression, optional recurrence and plasticity |
-| [world-sim](world-sim/) | Habitat generation, perception, interactions and lifecycle |
-| [metrics](metrics/) and [views](views/) | Lifetime accounting, reporting intervals and shared queries |
-| [cli](cli/) | Headless simulation, comparison runs and interactive terminal |
-| [sim-server](sim-server/) | HTTP snapshots, persisted worlds and live WebSocket updates |
-| [web-client](web-client/) | React controls, Three.js habitat and brain inspector |
-
-[ADR 005](docs/adr/005-governance.md) maps state, dependencies and pending
-decisions. Use Rust with Clippy and rustfmt, Node 22, npm and uv. After a
-clean install, `make verify` runs the same checks as CI. `make graph` emits
-the current workspace and browser dependency graph in DOT format.
+[ADR 005](docs/adr/005-governance.md) links every component to its state,
+dependencies and outstanding decisions. Use Rust with rustfmt and Clippy,
+Node 22, npm and uv. After a clean install, `make verify` runs the CI
+checks, including the [comment policy](docs/adr/006-source-policy.md)
+and [wire contracts](docs/adr/008-wire-contract.md). Run `make fmt` after
+a dependency change. Use `make graph` for the current Cargo and browser
+dependency graph in DOT format.
 
 ```sh
 make web-install

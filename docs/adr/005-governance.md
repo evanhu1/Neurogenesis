@@ -30,15 +30,15 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Owner | Depends on | Responsibilities and lifetime |
 | --- | --- | --- |
-| `config` | none | Canonical world and seed TOML, defaults for omitted fields, validation and terrain/food policies. A run owns its resolved parameters. |
-| `types` | config | IDs, geometry, genome, brain and tick data. Profiling counters are process-local and feature gated. |
-| `brain` | types | Generate, validate, mutate and express a genome. Evaluate and learn on an organism's runtime brain. Reuse worker scratch space. |
-| `world-sim` | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::tick` sequences phases. |
-| `metrics` | types | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
-| `views` | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
-| `cli` | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
-| `sim-server` | config, types, views, world-sim | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
-| Browser | HTTP and WebSocket | `worldClient` and `protocol.ts` translate transport. The [session](009-browser-session.md) tracks selection, last save and live state. React presents samples. Three.js owns camera and GPU resources. |
+| [`config`](../../config/) | none | Canonical world and seed TOML, defaults for omitted fields, validation and terrain/food policies. A run owns its resolved parameters. |
+| [`types`](../../types/) | config | IDs, geometry, genome, brain and tick data. Profiling counters are process-local and feature gated. |
+| [`brain`](../../brain/) | types | Generate, validate, mutate and express a genome. Evaluate and learn on an organism's runtime brain. Reuse worker scratch space. |
+| [`world-sim`](../../world-sim/) | brain, config, types | Simulation owns RNG, live entities, regrowth queue, metrics, spatial index and worker pool. Restore transient state on load. Only `Simulation::tick` sequences phases. |
+| [`metrics`](../../metrics/) | types | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
+| [`views`](../../views/) | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
+| [`cli`](../../cli/) | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
+| [`sim-server`](../../sim-server/) | config, types, views, world-sim | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
+| [Browser](../../web-client/) | HTTP and WebSocket | `worldClient` and `protocol.ts` translate transport. The [session](009-browser-session.md) tracks selection, last save and live state. React presents samples. Three.js owns camera and GPU resources. |
 | Research and tooling | CLI, archived protocols | Proposals, methods and results are indexed in [research](../../research/README.md). Historical scripts and visualizations do not participate in a simulation tick. |
 
 ### Change boundaries
@@ -98,7 +98,7 @@ replaced implementation.
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Done |
 | Profiling | The same 23 counters appear in snapshot, state, constructor, reset and read lists. Benchmark setup repeats three times. | Define counters once and share benchmark setup. Compare call totals, disabled builds and existing workload names. | Done |
 | Query contracts | Find omits max_health. Series and default columns are restated by the client. | Check the browser query vocabulary against Rust. Exercise valid fields, empty results, errors and column toggling. | Open |
-| Source coverage | The working-tree lint allows a regenerated Cargo header, and the documentation check only covers known active paths. | Keep committed sources comment-free and identify unclassified documentation. Exercise generated and authored inputs. | In progress |
+| Source coverage | The working-tree lint allows a regenerated Cargo header, and the documentation check only covers known active paths. | Keep committed sources comment-free and identify unclassified documentation. Exercise generated and authored inputs. | Done |
 | Boundaries | The browser graph checks many direct dependencies but skips imports through shared root modules. | Check all paths to a restricted layer, preserve appropriate pure imports and inspect the graph. | Open |
 | Source tools | The context collector guesses Rust module paths and emits comment-shaped file delimiters. | Compare bundled modules and distinguish human-readable output from checked source. | Open |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
@@ -115,8 +115,10 @@ slightly different floating-point values in debug and release mode.
 
 ### Non-ADR inventory
 
-The owner approved retaining the non-ADR material below except the five
-images. Counts refer to the starting revision.
+The owner retained the material below. The architecture check reads the
+Paths column to distinguish these records from new project documentation.
+Flag additional exceptions for review before extending this table. Counts
+refer to the starting revision.
 
 | Group | Paths | Purpose |
 | --- | --- | --- |
@@ -125,4 +127,7 @@ images. Counts refer to the starting revision.
 | Research evidence | `research/archive/experiments/*.md` (91), `research/archive/reports/*.md` (21), `research/proposed/*.md` (11) | Empirical results, audits and unexecuted proposals |
 | Historical design | `research/archive/redesign.md`, `research/archive/legacy-operating-procedure.md` | Superseded designs and operational history |
 | Exhibits | `research/archive/atlas.html`, `research/demos/README.md`, `research/demos/learning.html` | Historical interactive presentations and replay instructions |
-| Images | `docs/demo.gif`, `docs/evaluation.png`, `docs/hero.png`, `docs/inspector.png`, `docs/world.png` | Removed with owner approval |
+
+The only approved documentation removals were `docs/demo.gif`,
+`docs/evaluation.png`, `docs/hero.png`, `docs/inspector.png` and
+`docs/world.png`.
