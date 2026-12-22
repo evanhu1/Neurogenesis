@@ -99,7 +99,7 @@ replaced implementation.
 | Profiling | The same 23 counters appear in snapshot, state, constructor, reset and read lists. Benchmark setup repeats three times. | Define counters once and share benchmark setup. Compare call totals, disabled builds and existing workload names. | Done |
 | Query contracts | Find omits max_health. Series and default columns are restated by the client. | Check the browser query vocabulary against Rust. Exercise valid fields, empty results, errors and column toggling. | Open |
 | Source coverage | The working-tree lint allows a regenerated Cargo header, and the documentation check only covers known active paths. | Keep committed sources comment-free and identify unclassified documentation. Exercise generated and authored inputs. | Done |
-| Boundaries | The browser graph checks many direct dependencies but skips imports through shared root modules. | Check all paths to a restricted layer, preserve appropriate pure imports and inspect the graph. | Open |
+| Boundaries | The browser graph checks many direct dependencies but skips imports through shared root modules. | Check all paths to a restricted layer, preserve appropriate pure imports and inspect the graph. | Done |
 | Source tools | The context collector guesses Rust module paths and emits comment-shaped file delimiters. | Compare bundled modules and distinguish human-readable output from checked source. | Open |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 

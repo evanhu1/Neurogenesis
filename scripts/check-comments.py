@@ -2,21 +2,14 @@ import re
 import sys
 from pathlib import Path
 
-from sources import nodes, parser, project_files
+from sources import WEB_LANGUAGES, nodes, parser, project_files
 
 LANGUAGES = {
     ".rs": "rust",
     ".py": "python",
     ".toml": "toml",
     "Cargo.lock": "toml",
-    ".ts": "typescript",
-    ".mts": "typescript",
-    ".cts": "typescript",
-    ".tsx": "tsx",
-    ".js": "javascript",
-    ".mjs": "javascript",
-    ".cjs": "javascript",
-    ".jsx": "javascript",
+    **WEB_LANGUAGES,
     ".json": "json",
     ".jsonc": "json",
     ".css": "css",

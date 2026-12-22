@@ -8,7 +8,7 @@ from graphlib import CycleError, TopologicalSorter
 from os.path import normpath
 from pathlib import Path
 
-from sources import nodes, parser, project_files
+from sources import WEB_LANGUAGES, nodes, parser, project_files
 
 ALLOWED = {
     "config": set(),
@@ -23,6 +23,13 @@ ALLOWED = {
 WEB = Path("web-client/src")
 TRANSPORT = "features/sim/api/worldClient.ts"
 STORAGE = {"features/sim/founders.ts", "features/sim/storage.ts"}
+WEB_DEPENDENCIES = {
+    "model": {"model"},
+    "transport": {"model", "transport"},
+    "session": {"model", "transport", "session"},
+    "renderer": {"model", "renderer"},
+    "ui": {"model", "transport", "session", "renderer", "ui"},
+}
 
 
 def crates(graph, errors):
@@ -50,10 +57,10 @@ def module_specifier(node):
         source = node.child_by_field_name("source")
         if source:
             return source.text[1:-1].decode()
-    if (
-        node.type == "call_expression"
-        and node.child_by_field_name("function").type == "import"
-    ):
+    if node.type == "call_expression" and node.child_by_field_name("function").text in {
+        b"import",
+        b"require",
+    }:
         args = node.child_by_field_name("arguments").named_children
         if args and args[0].type == "string":
             return args[0].text[1:-1].decode()
@@ -64,33 +71,45 @@ def resolve(path, specifier, files):
     base = Path(normpath(path.parent / specifier))
     if base in files:
         return base
-    for ext in (".ts", ".tsx"):
+    for ext in WEB_LANGUAGES:
         for candidate in (base.with_suffix(ext), base / ("index" + ext)):
             if candidate in files:
                 return candidate
     return None
 
 
+def layer(path):
+    name = str(path)
+    if path.suffix in {".tsx", ".jsx"}:
+        return "ui"
+    if name.startswith("rendering/"):
+        return "renderer"
+    if name.startswith("features/sim/api/"):
+        return "transport"
+    if name.startswith("features/sim/") and not name.startswith("features/sim/hooks/"):
+        return "session"
+    if name.startswith("features/"):
+        return "ui"
+    return "model"
+
+
 def browser(graph, files, errors):
     modules = {
         p.relative_to(WEB)
         for p in files
-        if p.is_relative_to(WEB) and p.suffix in {".ts", ".tsx"}
+        if p.is_relative_to(WEB) and p.suffix in WEB_LANGUAGES
     }
     for path in sorted(modules):
         name = str(path)
         graph[name] = set()
-        core = name in {"types.ts", "protocol.ts", "world.ts"}
-        simulation = name.startswith("features/sim/") and not name.startswith(
-            "features/sim/hooks/"
-        )
-        language = "tsx" if path.suffix == ".tsx" else "typescript"
+        owner = layer(path)
+        language = WEB_LANGUAGES[path.suffix]
         for node in nodes(parser(language).parse((WEB / path).read_bytes()).root_node):
             if node.type in {"identifier", "type_identifier", "property_identifier"}:
                 symbol = node.text.decode()
                 if symbol in {"fetch", "WebSocket"} and name != TRANSPORT:
                     errors.append(f"{name}: move {symbol} to {TRANSPORT}")
-                if name.startswith("rendering/") and symbol in {
+                if owner in {"renderer", "ui"} and symbol in {
                     "applyTickDelta",
                     "TickDelta",
                 }:
@@ -107,37 +126,32 @@ def browser(graph, files, errors):
                     )
 
             specifier = module_specifier(node)
-            if (
-                specifier
-                and (simulation or core)
-                and specifier.split("/")[0] in {"react", "react-dom", "three"}
+            if not specifier:
+                continue
+            library = specifier.split("/")[0]
+            if owner != "ui" and (
+                library in {"react", "react-dom"}
+                or (library == "three" and owner != "renderer")
             ):
-                errors.append(
-                    f"{name}: keep UI dependencies outside the simulation model"
-                )
-            if not specifier or not specifier.startswith("."):
+                errors.append(f"{name}: keep UI dependencies outside the {owner}")
+            if not specifier.startswith("."):
                 continue
             target = resolve(path, specifier, modules)
             if not target:
-                if Path(specifier).suffix in {"", ".js", ".ts", ".tsx"}:
+                if (
+                    not Path(specifier).suffix
+                    or Path(specifier).suffix in WEB_LANGUAGES
+                ):
                     errors.append(f"{name}: unresolved internal module {specifier}")
                 continue
             graph[name].add(str(target))
-            if name.startswith("rendering/") and target.parts[0] == "features":
-                errors.append(f"{name}: renderer must not depend on {target}")
-            if simulation and (
-                target.parts[0] == "rendering"
-                or (
-                    target.parts[0] == "features"
-                    and (target.parts[1] != "sim" or "hooks" in target.parts)
+            dependency = layer(target)
+            if dependency not in WEB_DEPENDENCIES[owner]:
+                errors.append(
+                    f"{name}: {owner} must not depend on {dependency} {target}"
                 )
-            ):
-                errors.append(f"{name}: keep the session independent of {target}")
-            if core and target.parts[0] in {
-                "features",
-                "rendering",
-            }:
-                errors.append(f"{name}: data contracts must not depend on {target}")
+            if target == Path("protocol.ts") and name not in {TRANSPORT, "world.ts"}:
+                errors.append(f"{name}: consume normalized data through {TRANSPORT}")
 
 
 def layout(files, errors):
@@ -213,7 +227,7 @@ def main():
     try:
         TopologicalSorter(graph).prepare()
     except CycleError as cycle:
-        errors.append("dependency cycle: " + " -> ".join(cycle.args[1]))
+        errors.append("dependency cycle: " + " -> ".join(reversed(cycle.args[1])))
     if "--graph" in sys.argv:
         print("digraph NeuroGenesis {")
         for name, dependencies in sorted(graph.items()):

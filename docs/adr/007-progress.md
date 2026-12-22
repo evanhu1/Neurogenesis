@@ -363,3 +363,11 @@ a busy machine cannot establish a performance improvement.
   mistakes failed while one new valid decision passed. Reviewed the complete
   documentation diff. Only the five approved images were deleted. Comment
   and architecture checks and Ruff passed.
+
+- **Browser boundaries.** Classified every module and shared the web
+  language list between the architecture and comment checkers. The initial
+  44-node, 113-edge graph stayed identical. Nine previously missed edges
+  through JSX, shared modules, CommonJS, re-exports and dynamic imports now
+  fail. Repeated the eight earlier violations, the 26 comment locations and
+  a three-file cycle. Cycle reports now follow imports in the same direction
+  as the graph. Ruff and the real architecture, comment and wire lints passed.

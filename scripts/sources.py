@@ -4,6 +4,17 @@ from pathlib import Path
 
 from tree_sitter_language_pack import get_parser
 
+WEB_LANGUAGES = {
+    ".ts": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
+    ".tsx": "tsx",
+    ".js": "javascript",
+    ".jsx": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+}
+
 
 def project_files():
     paths = subprocess.check_output(["git", "ls-files", "-coz", "--exclude-standard"])

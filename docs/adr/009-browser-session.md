@@ -41,6 +41,14 @@ searches keep their last result while loading. Search takes a snapshot of
 the submitted predicate and limit, and resets on a world switch. This needs
 neither a shared cache nor retries for failed commands.
 
+Classify every browser module by its responsibility. Model code depends
+only on other pure model code. Transport can also use other transport
+modules. The session uses the model and transport. Rendering depends on
+the model and other rendering code. Components and hooks compose these
+layers. Only the client and the pure world transition call normalizers.
+Resolve type imports, re-exports and literal dynamic imports in the same
+graph so a shared helper cannot pull UI code back into a lower layer.
+
 ## Consequences
 
 There is no process-wide store or UI library dependency in the session.
