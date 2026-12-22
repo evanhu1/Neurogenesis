@@ -58,6 +58,11 @@ Cargo rejects crate cycles. Browser edges include type imports.
   `SIM_SERVER_ADDR` changes the bind address. `RUST_LOG` sets the trace filter.
   Vite uses `VITE_API_BASE` for HTTP and derives the stream URL. Exposure
   outside a trusted environment requires a separate access-policy decision.
+- Profiling counters aggregate across worker threads only with the
+  `profiling` feature. Reset between workloads. The phase report accepts
+  `WORLD_SIM_INTENT_PARALLEL_THREADS` for the performance fixture. An
+  explicit `--config` takes precedence. Criterion uses its normal output
+  directory under `target` unless an environment override is supplied.
 - Browser local storage holds a last-world hint and selected inherited genomes.
   A full snapshot starts a sequence of consecutive deltas. Match survivors
   by ID before appending births. Saved-world reads refresh after a save,
@@ -91,6 +96,11 @@ replaced implementation.
 | UI commands | Focus takes IDs in some panels and whole organisms in others. Busy flags are combined differently by controls. | Use one selection input and derive availability from the active operation. | Done |
 | Cockpit | Six independent reports, tab keys and routing share one implementation file. | Separate by read and derive navigation from the tab list. Compare requests, rendering and selection. | Done |
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Done |
+| Profiling | The same 23 counters appear in snapshot, state, constructor, reset and read lists. Benchmark setup repeats three times. | Define counters once and share benchmark setup. Compare call totals, disabled builds and existing workload names. | Done |
+| Query contracts | Find omits max_health. Series and default columns are restated by the client. | Check the browser query vocabulary against Rust. Exercise valid fields, empty results, errors and column toggling. | Open |
+| Source coverage | The working-tree lint allows a regenerated Cargo header, and the documentation check only covers known active paths. | Keep committed sources comment-free and identify unclassified documentation. Exercise generated and authored inputs. | Open |
+| Boundaries | The browser graph checks many direct dependencies but skips imports through shared root modules. | Check all paths to a restricted layer, preserve appropriate pure imports and inspect the graph. | Open |
+| Source tools | The context collector guesses Rust module paths and emits comment-shaped file delimiters. | Compare bundled modules and distinguish human-readable output from checked source. | Open |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 
 ### Pending confirmation

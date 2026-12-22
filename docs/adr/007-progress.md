@@ -335,3 +335,14 @@ a busy machine cannot establish a performance improvement.
   by selector matched after the palette rename. Compared eight static views
   and 13 panel captures with the renamed classes and adjacent percent text
   normalized. The rest of the web verification passed.
+
+- **Profiling.** One counter declaration supplies the 23 snapshot fields,
+  atomics, initialization, reset and reads. Kept field order, the five
+  recording functions and the relaxed atomic operations. Shared setup
+  across the three Criterion workloads. A separate review compared all
+  phase names, brain call counts, help, missing-feature and invalid flag
+  diagnostics. Five turns after warmup recorded 10,060 inter-activation
+  calls at one, three and eight workers. An explicit file also matched.
+  All three benchmark names ran unchanged in Criterion test mode. Setting
+  its output directory avoids a second unlocked Cargo metadata invocation.
+  Formatting, all lints and the 24 workspace tests passed.

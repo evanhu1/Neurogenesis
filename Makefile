@@ -33,7 +33,7 @@ verify: check lint test web-build
 	cargo fmt --all -- --check
 
 perf-test:
-	cargo bench --locked -p world-sim --bench turn_throughput -- --quick
+	CRITERION_HOME="$${CRITERION_HOME:-$${CARGO_TARGET_DIR:-target}/criterion}" cargo bench --locked -p world-sim --bench turn_throughput -- --quick
 
 web-install:
 	cd web-client && npm ci

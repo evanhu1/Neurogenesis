@@ -12,7 +12,6 @@ use world_sim::profiling::{self, PhaseCounterSnapshot, ProfilingSnapshot};
 use world_sim::Simulation;
 
 #[cfg(feature = "profiling")]
-#[derive(Clone)]
 struct Args {
     turns: u32,
     warmup_turns: u32,
@@ -54,7 +53,7 @@ fn run() -> Result<(), String> {
         }
         cfg
     };
-    let mut sim = Simulation::new(config.clone(), args.seed)
+    let mut sim = Simulation::new(config, args.seed)
         .map_err(|err| format!("failed to initialize simulation: {err}"))?;
 
     if args.warmup_turns > 0 {
@@ -67,7 +66,7 @@ fn run() -> Result<(), String> {
     let elapsed = started.elapsed();
     let snapshot = profiling::snapshot();
 
-    print_report(args, &config, &snapshot, elapsed);
+    print_report(&args, sim.config(), &snapshot, elapsed);
     Ok(())
 }
 
@@ -135,13 +134,13 @@ fn print_help() {
 
 #[cfg(feature = "profiling")]
 fn print_report(
-    args: Args,
+    args: &Args,
     config: &WorldConfig,
     snapshot: &ProfilingSnapshot,
     wall_elapsed: Duration,
 ) {
     let tick_ns = snapshot.tick_total.total_ns.max(1);
-    let wall_ns = duration_to_ns(wall_elapsed);
+    let wall_ns = profiling::duration_to_ns(wall_elapsed);
 
     println!("== world-sim turn profile ==");
     if let Some(path) = args.config.as_ref() {
@@ -207,28 +206,19 @@ fn print_report(
         "{:<24} {:>12} {:>10} {:>14} {:>10}",
         "section", "total_ms", "%intents", "avg_us/call", "calls"
     );
-    println!(
-        "{:<24} {:>12.3} {:>9.2}% {:>14.3} {:>10}",
-        "evaluate_brain_total",
-        ns_to_ms(snapshot.brain_eval_total.total_ns),
-        pct(
-            snapshot.brain_eval_total.total_ns,
-            snapshot.intents.total_ns.max(1)
-        ),
-        avg_us(snapshot.brain_eval_total),
-        snapshot.brain_eval_total.calls
-    );
-    println!(
-        "{:<24} {:>12.3} {:>9.2}% {:>14.3} {:>10}",
-        "apply_plasticity_total",
-        ns_to_ms(snapshot.brain_plasticity_total.total_ns),
-        pct(
-            snapshot.brain_plasticity_total.total_ns,
-            snapshot.intents.total_ns.max(1)
-        ),
-        avg_us(snapshot.brain_plasticity_total),
-        snapshot.brain_plasticity_total.calls
-    );
+    for (label, counter) in [
+        ("evaluate_brain_total", snapshot.brain_eval_total),
+        ("apply_plasticity_total", snapshot.brain_plasticity_total),
+    ] {
+        println!(
+            "{:<24} {:>12.3} {:>9.2}% {:>14.3} {:>10}",
+            label,
+            ns_to_ms(counter.total_ns),
+            pct(counter.total_ns, snapshot.intents.total_ns.max(1)),
+            avg_us(counter),
+            counter.calls
+        );
+    }
     println!();
 
     let mut brain_rows = vec![
@@ -296,9 +286,4 @@ fn pct(part: u64, whole: u64) -> f64 {
         return 0.0;
     }
     part as f64 * 100.0 / whole as f64
-}
-
-#[cfg(feature = "profiling")]
-fn duration_to_ns(duration: Duration) -> u64 {
-    duration.as_nanos().min(u128::from(u64::MAX)) as u64
 }
