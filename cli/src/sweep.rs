@@ -1,25 +1,15 @@
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
-use config::WorldConfigSource;
+use config::{WorldConfig, WorldConfigSource};
 use metrics::{ingest_tick, register_founders, IntervalSeries, Ledger, Rate, Scorecard, RATES};
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::json;
+use std::collections::BTreeMap;
 use std::io::Write;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use world_sim::Simulation;
 
-struct Job {
-    cell_idx: usize,
-    overrides: Vec<(String, String)>,
-    seed: u64,
-}
-
-struct JobOutcome {
-    cell_idx: usize,
-    seed: u64,
-    scorecard: Option<Scorecard>,
-    error: Option<String>,
-}
+type Run = Result<Scorecard, String>;
 
 pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<()> {
     let mut grid: Vec<(String, Vec<String>)> = Vec::new();
@@ -136,75 +126,62 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
         None => 0,
     };
 
-    let jobs: Vec<Job> = cells
-        .iter()
-        .enumerate()
-        .flat_map(|(cell_idx, overrides)| {
-            seeds.iter().map(move |&seed| Job {
-                cell_idx,
-                overrides: overrides.clone(),
-                seed,
-            })
+    let total_jobs = cells
+        .len()
+        .checked_mul(seeds.len())
+        .ok_or_else(|| anyhow!("too many sweep runs"))?;
+    let workers = jobs_cap
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
         })
-        .collect();
-
-    let parallelism = jobs_cap.unwrap_or_else(|| {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-    });
-    let total_jobs = jobs.len();
+        .clamp(1, total_jobs);
     writeln!(
         out,
-        "sweep: {} cells × {} seeds = {} runs to tick {to}, {} parallel (threads/run={threads})…",
+        "sweep: {} cells × {} seeds = {total_jobs} runs to tick {to}, {workers} parallel (threads/run={threads})…",
         cells.len(),
         seeds.len(),
-        total_jobs,
-        parallelism.min(total_jobs).max(1),
     )?;
     out.flush()?;
 
-    let next = AtomicUsize::new(0);
-    let outcomes: Mutex<Vec<JobOutcome>> = Mutex::new(Vec::with_capacity(total_jobs));
-    let n_workers = parallelism.clamp(1, total_jobs.max(1));
-
-    std::thread::scope(|scope| {
-        for _ in 0..n_workers {
-            scope.spawn(|| loop {
-                let idx = next.fetch_add(1, Ordering::Relaxed);
-                if idx >= jobs.len() {
-                    break;
+    let configs: Vec<_> = cells
+        .iter()
+        .map(|overrides| {
+            source
+                .resolve(overrides)
+                .map(|mut config| {
+                    config.intent_parallel_threads = threads;
+                    config
+                })
+                .map_err(|e| e.to_string())
+        })
+        .collect();
+    let outcomes = run_grid(&configs, &seeds, to, report_every, workers);
+    let summaries = summarize(&cells, &outcomes, seeds.len(), baseline_idx);
+    let mut runs = Vec::new();
+    let mut errors = Vec::new();
+    for (summary, results) in summaries.iter().zip(outcomes.chunks_exact(seeds.len())) {
+        for (seed, result) in seeds.iter().zip(results) {
+            match result {
+                Ok(card) => runs
+                    .push(json!({"overrides": summary.overrides, "seed": seed, "scorecard": card})),
+                Err(error) => {
+                    errors.push(json!({"cell": summary.overrides, "seed": seed, "error": error}))
                 }
-                let job = &jobs[idx];
-                let outcome = match run_cell_seed(
-                    &source,
-                    &job.overrides,
-                    job.seed,
-                    to,
-                    report_every,
-                    threads,
-                ) {
-                    Ok(scorecard) => JobOutcome {
-                        cell_idx: job.cell_idx,
-                        seed: job.seed,
-                        scorecard: Some(scorecard),
-                        error: None,
-                    },
-                    Err(e) => JobOutcome {
-                        cell_idx: job.cell_idx,
-                        seed: job.seed,
-                        scorecard: None,
-                        error: Some(e.to_string()),
-                    },
-                };
-                outcomes.lock().unwrap().push(outcome);
-            });
+            }
         }
+    }
+    let result = json!({
+        "mode": "sweep",
+        "config": config_path,
+        "to": to,
+        "seeds": seeds,
+        "baseline": summaries[baseline_idx].overrides,
+        "cells": summaries,
+        "runs": runs,
+        "errors": errors,
     });
-
-    let outcomes = outcomes.into_inner().unwrap();
-    let result = build_result(&cells, baseline_idx, &seeds, to, &config_path, &outcomes);
-
     let path = run_output_path(out_dir, "sweep")?;
     let file = std::fs::File::create(&path).map_err(|e| anyhow!("writing {path:?}: {e}"))?;
     serde_json::to_writer_pretty(file, &result)?;
@@ -214,22 +191,38 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
         "{}",
         json!({ "wrote": path.to_string_lossy(), "runs": total_jobs })
     )?;
-    print_table(out, &result)?;
-    Ok(())
+    print_table(out, &summaries)
 }
 
-fn run_cell_seed(
-    source: &WorldConfigSource,
-    overrides: &[(String, String)],
-    seed: u64,
+fn run_grid(
+    configs: &[Result<WorldConfig, String>],
+    seeds: &[u64],
     to: u64,
     report_every: u64,
-    threads: u32,
-) -> Result<Scorecard> {
-    let mut config = source.resolve(overrides)?;
-    config.intent_parallel_threads = threads;
-    let mut sim = Simulation::new(config, seed).map_err(|e| anyhow!("{e}"))?;
+    workers: usize,
+) -> Vec<Run> {
+    let mut slots = vec![None; configs.len() * seeds.len()];
+    let queue = Mutex::new(slots.iter_mut().enumerate());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let Some((index, slot)) = queue.lock().unwrap().next() else {
+                    break;
+                };
+                let seed = seeds[index % seeds.len()];
+                let config = configs[index / seeds.len()].clone();
+                *slot = Some(config.and_then(|c| run_cell_seed(c, seed, to, report_every)));
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|slot| slot.expect("sweep worker did not finish"))
+        .collect()
+}
 
+fn run_cell_seed(config: WorldConfig, seed: u64, to: u64, report_every: u64) -> Run {
+    let mut sim = Simulation::new(config, seed).map_err(|e| e.to_string())?;
     let mut ledger = Ledger::new();
     register_founders(&mut ledger, sim.organisms());
     let mut history = IntervalSeries::new(report_every);
@@ -271,148 +264,110 @@ fn same_overrides(a: &[(String, String)], b: &[(String, String)]) -> bool {
             .all(|(k, v)| a.iter().any(|(ak, av)| ak == k && av == v))
 }
 
-fn build_result(
-    cells: &[Vec<(String, String)>],
-    baseline_idx: usize,
-    seeds: &[u64],
-    to: u64,
-    config_path: &str,
-    outcomes: &[JobOutcome],
-) -> Value {
-    let mut by_cell: Vec<Vec<&Scorecard>> = vec![Vec::new(); cells.len()];
-    let mut errors: Vec<Value> = Vec::new();
-    for o in outcomes {
-        match &o.scorecard {
-            Some(p) => by_cell[o.cell_idx].push(p),
-            None => errors.push(json!({
-                "cell": overrides_obj(&cells[o.cell_idx]),
-                "seed": o.seed,
-                "error": o.error.clone().unwrap_or_default(),
-            })),
-        }
+#[derive(Serialize)]
+struct Aggregate {
+    mean: Option<f64>,
+    min: Option<f64>,
+    max: Option<f64>,
+    n: usize,
+}
+
+fn aggregate(runs: &[Run], rate: Rate) -> Aggregate {
+    let values = runs
+        .iter()
+        .flatten()
+        .filter_map(|card| rate(&card.outcomes))
+        .filter(|v| v.is_finite());
+    let mut sum = 0.0;
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut n = 0;
+    for value in values {
+        n += 1;
+        sum += value;
+        min = min.min(value);
+        max = max.max(value);
     }
+    Aggregate {
+        mean: (n > 0).then(|| sum / n as f64),
+        min: (n > 0).then_some(min),
+        max: (n > 0).then_some(max),
+        n,
+    }
+}
 
-    let mean_of = |scores: &[&Scorecard], rate: Rate| -> Option<f64> {
-        let vals: Vec<f64> = scores
-            .iter()
-            .filter_map(|p| rate(&p.outcomes))
-            .filter(|v| v.is_finite())
-            .collect();
-        if vals.is_empty() {
-            None
-        } else {
-            Some(vals.iter().sum::<f64>() / vals.len() as f64)
-        }
-    };
+#[derive(Serialize)]
+struct Cell<'a> {
+    overrides: BTreeMap<&'a str, &'a str>,
+    is_baseline: bool,
+    metrics: BTreeMap<&'static str, Aggregate>,
+    delta_vs_baseline: BTreeMap<&'static str, f64>,
+}
 
-    let baseline_means: Vec<Option<f64>> = RATES
+fn summarize<'a>(
+    cells: &'a [Vec<(String, String)>],
+    runs: &[Run],
+    seed_count: usize,
+    baseline_idx: usize,
+) -> Vec<Cell<'a>> {
+    let mut summaries: Vec<_> = cells
         .iter()
-        .map(|&(_, rate)| mean_of(&by_cell[baseline_idx], rate))
-        .collect();
-
-    let cell_values: Vec<Value> = cells
-        .iter()
+        .zip(runs.chunks_exact(seed_count))
         .enumerate()
-        .map(|(idx, overrides)| {
-            let scores = &by_cell[idx];
-            let mut metrics = serde_json::Map::new();
-            let mut delta = serde_json::Map::new();
-            for (mi, &(key, rate)) in RATES.iter().enumerate() {
-                let vals: Vec<f64> = scores
-                    .iter()
-                    .filter_map(|p| rate(&p.outcomes))
-                    .filter(|v| v.is_finite())
-                    .collect();
-                let mean = if vals.is_empty() {
-                    None
-                } else {
-                    Some(vals.iter().sum::<f64>() / vals.len() as f64)
-                };
-                let min = vals.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                metrics.insert(
-                    key.to_string(),
-                    json!({
-                        "mean": mean,
-                        "min": if vals.is_empty() { Value::Null } else { json!(min) },
-                        "max": if vals.is_empty() { Value::Null } else { json!(max) },
-                        "n": vals.len(),
-                    }),
-                );
-                if let (Some(m), Some(b)) = (mean, baseline_means[mi]) {
-                    delta.insert(key.to_string(), json!(m - b));
-                }
-            }
-            json!({
-                "overrides": overrides_obj(overrides),
-                "is_baseline": idx == baseline_idx,
-                "metrics": metrics,
-                "delta_vs_baseline": delta,
-            })
+        .map(|(idx, (overrides, results))| Cell {
+            overrides: overrides
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect(),
+            is_baseline: idx == baseline_idx,
+            metrics: RATES
+                .iter()
+                .map(|&(key, rate)| (key, aggregate(results, rate)))
+                .collect(),
+            delta_vs_baseline: BTreeMap::new(),
         })
         .collect();
 
-    json!({
-        "mode": "sweep",
-        "config": config_path,
-        "to": to,
-        "seeds": seeds,
-        "baseline": overrides_obj(&cells[baseline_idx]),
-        "cells": cell_values,
-        "runs": outcomes.iter().filter_map(|run| run.scorecard.as_ref().map(|card| json!({
-            "overrides": overrides_obj(&cells[run.cell_idx]),
-            "seed": run.seed, "scorecard": card,
-        }))).collect::<Vec<_>>(),
-        "errors": errors,
-    })
-}
-
-fn overrides_obj(overrides: &[(String, String)]) -> Value {
-    let mut m = serde_json::Map::new();
-    for (k, v) in overrides {
-        m.insert(k.clone(), json!(v));
+    for (name, _) in RATES {
+        if let Some(baseline) = summaries[baseline_idx].metrics[name].mean {
+            for cell in &mut summaries {
+                if let Some(mean) = cell.metrics[name].mean {
+                    cell.delta_vs_baseline.insert(name, mean - baseline);
+                }
+            }
+        }
     }
-    Value::Object(m)
+    summaries
 }
 
-fn print_table(out: &mut impl Write, result: &Value) -> Result<()> {
-    let cells = result["cells"].as_array().cloned().unwrap_or_default();
+fn print_table(out: &mut impl Write, cells: &[Cell]) -> Result<()> {
     writeln!(
         out,
         "{:<32} {:>9} {:>9} {:>9} {:>9} {:>9} {:>12}",
         "cell", "plant", "prey", "carrion", "attack", "survival", "Δplant_rate"
     )?;
-    for c in &cells {
-        let label = c["overrides"]
-            .as_object()
-            .map(|o| {
-                o.iter()
-                    .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or("")))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            })
-            .unwrap_or_default();
-        let m = |key: &str| c["metrics"][key]["mean"].as_f64();
-        let fmt = |v: Option<f64>| v.map(|x| format!("{x:.4}")).unwrap_or_else(|| "NA".into());
-        let dplant = c["delta_vs_baseline"]["plant_consumption_rate"].as_f64();
-        let star = if c["is_baseline"].as_bool().unwrap_or(false) {
-            "*"
-        } else {
-            " "
-        };
-        writeln!(
-            out,
-            "{star}{:<31} {:>9} {:>9} {:>9} {:>9} {:>9} {:>12}",
-            label,
-            fmt(m("plant_consumption_rate")),
-            fmt(m("prey_consumption_rate")),
-            fmt(m("carrion_consumption_rate")),
-            fmt(m("attack_opportunity_rate")),
-            fmt(m("offspring_survival_rate")),
-            dplant
-                .map(|x| format!("{x:+.4}"))
-                .unwrap_or_else(|| "—".into()),
-        )?;
+    for cell in cells {
+        let label = cell
+            .overrides
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let star = if cell.is_baseline { "*" } else { " " };
+        write!(out, "{star}{label:<31}")?;
+        for (name, _) in RATES {
+            write!(
+                out,
+                " {:>9}",
+                views::output::opt(cell.metrics[name].mean, 4)
+            )?;
+        }
+        let delta = cell
+            .delta_vs_baseline
+            .get("plant_consumption_rate")
+            .map(|x| format!("{x:+.4}"))
+            .unwrap_or_else(|| "—".into());
+        writeln!(out, " {delta:>12}")?;
     }
     Ok(())
 }

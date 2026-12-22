@@ -214,7 +214,10 @@ Supply additional `KEY=v1,v2` tokens after `--grid` for more dimensions. The
 optional `--baseline` identifies a cell for reporting differences. `--jobs`
 limits concurrent worlds and `--threads` sets the intent workers per world.
 The result file keeps each seed's pooled scorecard under `runs` alongside
-the summary for each configuration.
+the summary for each configuration. The grid order and then the supplied seed
+order determine both successful and failed rows. Each mean uses only finite
+values from that configuration, in seed order. A missing denominator gives
+a missing rate. A difference requires means for both cells.
 
 ## Interactive terminal
 

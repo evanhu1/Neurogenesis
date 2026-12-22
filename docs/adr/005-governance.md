@@ -183,6 +183,16 @@ Cargo rejects crate cycles. Browser edges include type imports.
   new world and transitions between ten and eleven windows. Persisted CLI
   results, the six-run sweep, 213 queries, lint and tests passed.
 
+- **Sweep order** Reproduced a seed reordering at three workers. Keep the
+  scoped workers separate from the simulation's internal pool. Each worker
+  takes an exclusive result slot in grid and seed order. Resolve TOML once
+  per cell and carry either a scorecard or an error per run. The same
+  aggregate supports baseline differences, terminal output and persisted
+  results. A three-worker six-run sweep matched the original serial result
+  byte for byte. One and three workers also matched for four zero-turn runs
+  and a grid with eight successes and four errors. Tests, lint and all query
+  comparisons passed.
+
 ### Pending confirmation
 
 Keep the active 170° and 90° full apertures. The historical cone comparison
