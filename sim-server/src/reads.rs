@@ -1,11 +1,11 @@
-use crate::{load_bundle, AppError, AppState};
+use crate::{AppError, AppState};
 use axum::extract::{Path, Query, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, MethodRouter};
 use axum::Router;
 use serde::Deserialize;
-use views::{output::Format, OpenMode, ReadCtx};
+use views::{output::Format, ReadCtx};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -35,15 +35,15 @@ async fn read(
     name: String,
     render: impl FnOnce(&ReadCtx, &mut Vec<u8>) -> anyhow::Result<()> + Send + 'static,
 ) -> Result<Response, AppError> {
-    let bytes = tokio::task::spawn_blocking(move || {
-        let world = load_bundle(&state.world_root, &name, OpenMode::Read)?;
-        let mut bytes = Vec::new();
-        render(&world.read(Format::Json), &mut bytes)
-            .map_err(|e| AppError::BadRequest(e.to_string()))?;
-        Ok::<_, AppError>(bytes)
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("read worker join error: {e}")))??;
+    let bytes = state
+        .worlds
+        .read(name, "read", move |world| {
+            let mut bytes = Vec::new();
+            render(&world.read(Format::Json), &mut bytes)
+                .map_err(|e| AppError::BadRequest(e.to_string()))?;
+            Ok(bytes)
+        })
+        .await?;
     Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
 }
 

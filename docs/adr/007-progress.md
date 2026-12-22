@@ -209,3 +209,20 @@ a busy machine cannot establish a performance improvement.
   histories. Corrupt/trailing data, a bincode founder, explicit and disabled
   histories, 68 commands, 213 queries, HTTP and live-stream captures matched
   main. Lint and all 24 tests passed.
+
+- **Server store.** A writer now holds authority over one validated
+  name, including generated names. Only that guard saves the file and
+  releases the process-local lease on drop. Snapshot, organism and research
+  reads use a shared blocking worker. Step and run-to share a transaction
+  while preserving step zero as one tick and past targets as no-ops. The
+  server uses config directly. No callers used the redundant default loader
+  or the server config re-export. Local checks covered 37 HTTP captures,
+  writer conflict and release, invalid names, sorted listings, automatic
+  names, submitted and fixed founders, unchanged modification times on
+  no-ops, 24 tests and lint.
+- **Build profiles.** Main showed different floating-point bytes between a
+  debug server and a release CLI for a 31-turn fixed-founder run on seed 87.
+  State and scorecard reports matched. CLI and server pairs matched exactly
+  within debug and within release. Splitting the release run after turn one
+  produced the same bytes. Keep comparisons within profile and defer any
+  change to floating-point behavior.

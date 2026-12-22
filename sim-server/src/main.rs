@@ -1,4 +1,5 @@
 mod reads;
+mod store;
 
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
@@ -12,93 +13,21 @@ use serde::{Deserialize, Serialize};
 use sim_server::protocol::{
     ApiError, OrganismDetail, StreamControl, StreamFrame, TickDeltaView, WorldSnapshotView,
 };
-use std::collections::HashSet;
-use std::path::{Path as FsPath, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
+use store::{worker, WorldStore, Writer};
 use tower_http::cors::CorsLayer;
 use tracing::{error, info, warn};
 use types::OrganismGenome;
 use uuid::Uuid;
-use views::{NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
+use views::{NewWorldParams, World, DEFAULT_REPORT_EVERY};
 use world_sim::Simulation;
 
 #[derive(Clone)]
 struct AppState {
-    world_root: Arc<PathBuf>,
-    founder_genome_pool: Arc<Vec<OrganismGenome>>,
-    writers: Arc<Mutex<HashSet<String>>>,
-}
-
-struct Writer {
-    name: String,
-    writers: Arc<Mutex<HashSet<String>>>,
-}
-
-impl AppState {
-    fn writer(&self, name: &str) -> Result<Writer, AppError> {
-        valid_world_name(name)?;
-        if !self.writers.lock().unwrap().insert(name.to_owned()) {
-            return Err(AppError::Conflict(format!(
-                "world `{name}` is already running or saving"
-            )));
-        }
-        Ok(Writer {
-            name: name.to_owned(),
-            writers: self.writers.clone(),
-        })
-    }
-}
-
-impl Drop for Writer {
-    fn drop(&mut self) {
-        self.writers.lock().unwrap().remove(&self.name);
-    }
-}
-
-fn valid_world_name(name: &str) -> Result<(), AppError> {
-    if name.is_empty() || name.len() > 128 {
-        return Err(AppError::BadRequest(
-            "world name must be 1..=128 chars".to_owned(),
-        ));
-    }
-    if name.contains("..") {
-        return Err(AppError::BadRequest(
-            "world name may not contain `..`".to_owned(),
-        ));
-    }
-    if !name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    {
-        return Err(AppError::BadRequest(
-            "world name may only contain [A-Za-z0-9._-]".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-fn world_bin_path(root: &FsPath, name: &str) -> PathBuf {
-    root.join(format!("{name}.bin"))
-}
-
-fn load_bundle(root: &FsPath, name: &str, mode: OpenMode) -> Result<World, AppError> {
-    valid_world_name(name)?;
-    let path = world_bin_path(root, name);
-    if !path.exists() {
-        return Err(AppError::NotFound(format!("world '{name}' not found")));
-    }
-    let path = path.to_string_lossy();
-    World::open(&path, Some(&views::sibling_metrics_path(&path)), mode)
-        .map_err(|e| AppError::BadRequest(format!("loading world '{name}': {e:#}")))
-}
-
-fn save_bundle(root: &FsPath, name: &str, world: &World) -> Result<(), AppError> {
-    let path = world_bin_path(root, name);
-    let path = path.to_string_lossy();
-    world
-        .save(&path, Some(&views::sibling_metrics_path(&path)))
-        .map_err(|e| AppError::Internal(format!("saving world '{name}': {e:#}")))
+    worlds: Arc<WorldStore>,
+    fixed_founder: Option<Arc<OrganismGenome>>,
 }
 
 #[derive(Debug)]
@@ -205,7 +134,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let app = build_app(new_state(&cli)?);
+    let app = build_app(new_state(cli)?);
 
     let addr = std::env::var("SIM_SERVER_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
@@ -214,26 +143,19 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn new_state(cli: &Cli) -> Result<AppState, AppError> {
-    std::fs::create_dir_all(&cli.world_root).map_err(|err| {
-        AppError::Internal(format!(
-            "failed to create world root {}: {err}",
-            cli.world_root.display()
-        ))
-    })?;
-
-    let founder_genome_pool = if let Some(snapshot_path) = &cli.seed_genome_snapshot {
+fn new_state(cli: Cli) -> Result<AppState, AppError> {
+    let worlds = Arc::new(WorldStore::new(cli.world_root)?);
+    let fixed_founder = if let Some(snapshot_path) = &cli.seed_genome_snapshot {
         let genome = views::load_founder_genome(snapshot_path)
             .map_err(|err| AppError::Internal(err.to_string()))?;
         info!("seeding worlds from snapshot {}", snapshot_path.display());
-        vec![genome]
+        Some(Arc::new(genome))
     } else {
-        Vec::new()
+        None
     };
     Ok(AppState {
-        world_root: Arc::new(cli.world_root.clone()),
-        founder_genome_pool: Arc::new(founder_genome_pool),
-        writers: Arc::default(),
+        worlds,
+        fixed_founder,
     })
 }
 
@@ -256,67 +178,33 @@ async fn health() -> Json<HealthResponse> {
 }
 
 async fn list_worlds(State(state): State<AppState>) -> Result<Json<Vec<String>>, AppError> {
-    let root = state.world_root.clone();
-    let names = tokio::task::spawn_blocking(move || -> Result<Vec<String>, AppError> {
-        let mut names = Vec::new();
-        match std::fs::read_dir(root.as_ref().as_path()) {
-            Ok(read_dir) => {
-                for entry in read_dir.flatten() {
-                    let path = entry.path();
-                    if path.extension().and_then(|e| e.to_str()) == Some("bin") {
-                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                            names.push(stem.to_owned());
-                        }
-                    }
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(AppError::Internal(err.to_string())),
-        }
-        names.sort();
-        Ok(names)
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("list worker join error: {e}")))??;
-    Ok(Json(names))
+    state.worlds.list().await.map(Json)
 }
 
 async fn create_world(
     State(state): State<AppState>,
-    Json(req): Json<NewWorldRequest>,
+    Json(mut req): Json<NewWorldRequest>,
 ) -> Result<Json<WorldResponse>, AppError> {
-    let root = state.world_root.clone();
-    let pool = state.founder_genome_pool.clone();
-    let writer = req
-        .name
-        .as_deref()
-        .map(|name| state.writer(name))
-        .transpose()?;
-    let response = tokio::task::spawn_blocking(move || {
-        let _writer = writer;
-        build_new_world(&root, &pool, req)
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("create worker join error: {e}")))??;
-    Ok(Json(response))
-}
-
-fn build_new_world(
-    root: &FsPath,
-    pool: &[OrganismGenome],
-    req: NewWorldRequest,
-) -> Result<WorldResponse, AppError> {
     let seed = req.seed.unwrap_or(0);
     let name = req
         .name
+        .take()
         .unwrap_or_else(|| format!("seed-{seed}-{}", Uuid::new_v4().simple()));
-    valid_world_name(&name)?;
-    if world_bin_path(root, &name).exists() {
-        return Err(AppError::Conflict(format!("world `{name}` already exists")));
-    }
+    let writer = state.worlds.writer(&name)?;
+    worker("create", move || {
+        let world = writer.create(|| build_new_world(state.fixed_founder.as_deref(), seed, req))?;
+        Ok(Json(WorldResponse::new(name, &world)))
+    })
+    .await
+}
 
+fn build_new_world(
+    fixed_founder: Option<&OrganismGenome>,
+    seed: u64,
+    req: NewWorldRequest,
+) -> Result<World, AppError> {
     let config_path = req.config.unwrap_or_else(|| {
-        sim_server::default_world_config_path()
+        config::default_world_config_path()
             .to_string_lossy()
             .into_owned()
     });
@@ -330,7 +218,7 @@ fn build_new_world(
         .collect::<Result<_, _>>()?;
 
     let report_every = req.report_every.unwrap_or(DEFAULT_REPORT_EVERY);
-    if !req.founder_genomes.is_empty() && !pool.is_empty() {
+    if !req.founder_genomes.is_empty() && fixed_founder.is_some() {
         return Err(AppError::BadRequest(
             "the server already has a fixed founder genome".into(),
         ));
@@ -340,12 +228,11 @@ fn build_new_world(
             "expected at most 32 founder genomes".into(),
         ));
     }
-    let founders = if pool.is_empty() {
-        req.founder_genomes
-    } else {
-        pool.to_vec()
+    let founders = match fixed_founder {
+        Some(genome) => vec![genome.clone()],
+        None => req.founder_genomes,
     };
-    let world = World::create(NewWorldParams {
+    World::create(NewWorldParams {
         config_path: &config_path,
         seed,
         report_every: Some(report_every),
@@ -354,24 +241,28 @@ fn build_new_world(
         sets: &sets,
         founder_genome_pool: founders,
     })
-    .map_err(|err| AppError::BadRequest(err.to_string()))?;
-    save_bundle(root, &name, &world)?;
-    let snapshot = WorldSnapshotView::from(world.simulation());
-    Ok(WorldResponse { name, snapshot })
+    .map_err(|err| AppError::BadRequest(err.to_string()))
+}
+
+impl WorldResponse {
+    fn new(name: String, world: &World) -> Self {
+        Self {
+            name,
+            snapshot: world.simulation().into(),
+        }
+    }
 }
 
 async fn get_snapshot(
     Path(name): Path<String>,
     State(state): State<AppState>,
 ) -> Result<Json<WorldSnapshotView>, AppError> {
-    let root = state.world_root.clone();
-    let view = tokio::task::spawn_blocking(move || -> Result<WorldSnapshotView, AppError> {
-        let world = load_bundle(&root, &name, OpenMode::Read)?;
-        Ok(WorldSnapshotView::from(world.simulation()))
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("snapshot worker join error: {e}")))??;
-    Ok(Json(view))
+    state
+        .worlds
+        .read(name, "snapshot", |world| {
+            Ok(Json(world.simulation().into()))
+        })
+        .await
 }
 
 fn organism_detail(sim: &Simulation, id: types::OrganismId) -> Option<OrganismDetail> {
@@ -388,15 +279,33 @@ async fn get_organism(
     Path((name, id)): Path<(String, u64)>,
     State(state): State<AppState>,
 ) -> Result<Json<OrganismDetail>, AppError> {
-    let root = state.world_root.clone();
-    let detail = tokio::task::spawn_blocking(move || -> Result<OrganismDetail, AppError> {
-        let world = load_bundle(&root, &name, OpenMode::Read)?;
-        organism_detail(world.simulation(), types::OrganismId(id))
-            .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
+    state
+        .worlds
+        .read(name, "organism", move |world| {
+            organism_detail(world.simulation(), types::OrganismId(id))
+                .map(Json)
+                .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
+        })
+        .await
+}
+
+async fn advance(
+    state: AppState,
+    name: String,
+    task: &'static str,
+    ticks: impl FnOnce(u64) -> u64 + Send + 'static,
+) -> Result<Json<WorldResponse>, AppError> {
+    let writer = state.worlds.writer(&name)?;
+    worker(task, move || {
+        let mut world = writer.open()?;
+        let count = ticks(world.simulation().turn());
+        if count > 0 {
+            world.advance(count);
+            writer.save(&world)?;
+        }
+        Ok(Json(WorldResponse::new(name, &world)))
     })
     .await
-    .map_err(|e| AppError::Internal(format!("organism worker join error: {e}")))??;
-    Ok(Json(detail))
 }
 
 async fn step_world(
@@ -404,21 +313,7 @@ async fn step_world(
     State(state): State<AppState>,
     Json(req): Json<StepRequest>,
 ) -> Result<Json<WorldResponse>, AppError> {
-    let root = state.world_root.clone();
-    let writer = state.writer(&name)?;
-    let response = tokio::task::spawn_blocking(move || -> Result<WorldResponse, AppError> {
-        let _writer = writer;
-        let mut loaded = load_bundle(&root, &name, OpenMode::Update)?;
-        loaded.advance(u64::from(req.count.max(1)));
-        save_bundle(&root, &name, &loaded)?;
-        Ok(WorldResponse {
-            name,
-            snapshot: WorldSnapshotView::from(loaded.simulation()),
-        })
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("step worker join error: {e}")))??;
-    Ok(Json(response))
+    advance(state, name, "step", move |_| u64::from(req.count.max(1))).await
 }
 
 async fn run_to_world(
@@ -426,24 +321,10 @@ async fn run_to_world(
     State(state): State<AppState>,
     Json(req): Json<RunToRequest>,
 ) -> Result<Json<WorldResponse>, AppError> {
-    let root = state.world_root.clone();
-    let writer = state.writer(&name)?;
-    let response = tokio::task::spawn_blocking(move || -> Result<WorldResponse, AppError> {
-        let _writer = writer;
-        let mut loaded = load_bundle(&root, &name, OpenMode::Update)?;
-        let current = loaded.simulation().turn();
-        if req.turn > current {
-            loaded.advance(req.turn - current);
-            save_bundle(&root, &name, &loaded)?;
-        }
-        Ok(WorldResponse {
-            name,
-            snapshot: WorldSnapshotView::from(loaded.simulation()),
-        })
+    advance(state, name, "run-to", move |current| {
+        req.turn.saturating_sub(current)
     })
     .await
-    .map_err(|e| AppError::Internal(format!("run-to worker join error: {e}")))??;
-    Ok(Json(response))
 }
 
 async fn stream_world(
@@ -452,14 +333,13 @@ async fn stream_world(
     Query(q): Query<StreamQuery>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
-    let writer = state.writer(&name)?;
-    let root = state.world_root.clone();
-    let loaded = tokio::task::spawn_blocking(move || load_bundle(&root, &name, OpenMode::Update))
-        .await
-        .map_err(|e| AppError::Internal(format!("stream load worker join error: {e}")))??;
-    Ok(ws.on_upgrade(move |socket| {
-        stream_loop(socket, state.world_root, writer, loaded, q.tps.unwrap_or(0))
-    }))
+    let writer = state.worlds.writer(&name)?;
+    let (writer, world) = worker("stream load", move || {
+        let world = writer.open()?;
+        Ok((writer, world))
+    })
+    .await?;
+    Ok(ws.on_upgrade(move |socket| stream_loop(socket, writer, world, q.tps.unwrap_or(0))))
 }
 
 fn delay(tps: u32) -> Duration {
@@ -470,13 +350,7 @@ fn delay(tps: u32) -> Duration {
     }
 }
 
-async fn stream_loop(
-    socket: WebSocket,
-    root: Arc<PathBuf>,
-    writer: Writer,
-    mut world: World,
-    tps: u32,
-) {
+async fn stream_loop(socket: WebSocket, writer: Writer, mut world: World, tps: u32) {
     use tokio::time::Instant;
     let (mut sender, mut receiver) = socket.split();
     let initial = StreamFrame::StateSnapshot(WorldSnapshotView::from(world.simulation()));
@@ -535,7 +409,7 @@ async fn stream_loop(
 
     let turn = world.simulation().turn();
     let result = tokio::task::spawn_blocking(move || {
-        let result = save_bundle(&root, &writer.name, &world);
+        let result = writer.save(&world);
         drop(writer);
         result
     })

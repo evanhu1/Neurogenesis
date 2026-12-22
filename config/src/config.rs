@@ -348,10 +348,6 @@ pub fn default_world_config_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_WORLD_CONFIG_REL_PATH)
 }
 
-pub fn load_default_world_config() -> Result<WorldConfig> {
-    load_world_config_from_path(&default_world_config_path())
-}
-
 pub fn load_world_config_from_path(path: &Path) -> Result<WorldConfig> {
     crate::WorldConfigSource::read(path)?.resolve(&[])
 }
