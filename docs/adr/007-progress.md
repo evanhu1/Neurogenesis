@@ -388,3 +388,12 @@ a busy machine cannot establish a performance improvement.
   for all 17 means. Compared the original JSON bytes with and without
   drift as part of 120 requests across six world states. Reviewed the
   historical mean function and repeated 184 gene queries and 24 tests.
+
+- **Saved report contracts.** Scorecard, ecology and lineage now serialize
+  typed projections through one ordered JSON writer. Interval text uses the
+  same rate table as series. The lineage plot samples its histogram directly.
+  The check now covers 63 declarations and rejects six more injected shape
+  mismatches. Compared 120 requests across extinction, missing history,
+  partial history, zero, nine and 230 turns. Also checked eight cutoffs,
+  custom and disabled sidecars, CLI, HTTP, stream and cockpit comparisons,
+  24 tests, Clippy, architecture lints and production builds. All matched.

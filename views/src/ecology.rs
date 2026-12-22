@@ -1,4 +1,4 @@
-use crate::output::{downsample, opt, sparkline, Stats};
+use crate::output::{downsample, opt, sparkline, write_json, Stats};
 use crate::ReadCtx;
 use anyhow::Result;
 use metrics::EcoSample;
@@ -6,6 +6,15 @@ use serde::Serialize;
 use serde_json::json;
 use std::io::Write;
 use world_sim::Simulation;
+
+#[derive(Serialize)]
+struct EcoView {
+    #[serde(flatten)]
+    census: Census,
+    trajectory: Option<Trajectory>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<&'static str>,
+}
 
 #[derive(Serialize)]
 struct Census {
@@ -120,12 +129,14 @@ pub fn eco(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let summary = ctx.recorder.and_then(|rec| trajectory(&rec.samples));
     let note = "Advance with recording enabled to see historical data.";
     if ctx.format.is_json() {
-        let mut v = json!(counts);
-        v["trajectory"] = json!(summary);
-        if summary.is_none() {
-            v["note"] = json!(note);
-        }
-        return writeln!(out, "{v}").map_err(Into::into);
+        return write_json(
+            out,
+            EcoView {
+                census: counts,
+                note: summary.is_none().then_some(note),
+                trajectory: summary,
+            },
+        );
     }
 
     let Census {

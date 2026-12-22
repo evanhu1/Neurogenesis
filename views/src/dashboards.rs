@@ -1,71 +1,101 @@
 use crate::genes::{gene_stats, PopulationGenes, GENES};
-use crate::output::{opt, spark, Stats};
+use crate::output::{downsample, opt, sparkline, write_json, Stats};
 use crate::ReadCtx;
 use anyhow::{anyhow, Result};
 use metrics::{EcoSample, RATES};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 
-pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let sim = ctx.sim;
-    let orgs = sim.organisms();
-    let pop = orgs.len();
-    let gen_stats = Stats::of(orgs.iter().map(|o| o.generation as f64));
-    let generation_time = ctx.recorder.and_then(|rec| rec.ledger.generation_time());
+#[derive(Serialize)]
+struct LineageView {
+    population: usize,
+    generation: GenerationDistribution,
+    lineages: FounderLineages,
+    generation_time: Option<f64>,
+}
 
+#[derive(Serialize)]
+struct GenerationDistribution {
+    stats: Option<Stats>,
+    histogram: Vec<u64>,
+}
+
+#[derive(Serialize)]
+struct FounderLineages {
+    distinct: usize,
+    top: Vec<LineageCount>,
+}
+
+#[derive(Serialize)]
+struct LineageCount {
+    species_id: u64,
+    count: u64,
+    pct: f64,
+}
+
+fn lineage_view(ctx: &ReadCtx) -> LineageView {
+    let orgs = ctx.sim.organisms();
+    let population = orgs.len();
+    let stats = Stats::of(orgs.iter().map(|o| o.generation as f64));
+    let max_gen = stats.map_or(0, |s| s.max as usize);
+    let mut histogram = vec![0; max_gen + 1];
     let mut species = BTreeMap::new();
     for o in orgs {
+        histogram[o.generation as usize] += 1;
         *species.entry(o.species_id.0).or_insert(0u64) += 1;
     }
+
     let distinct = species.len();
-    let mut top: Vec<_> = species.into_iter().collect();
-    top.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    top.truncate(8);
-    let pct = |count: u64| count as f64 / pop as f64 * 100.0;
-    let max_gen = gen_stats.map_or(0, |stats| stats.max as usize);
-    let mut gen_hist = vec![0u64; max_gen + 1];
-    for o in orgs {
-        gen_hist[o.generation as usize] += 1;
+    let mut ranked: Vec<_> = species.into_iter().collect();
+    ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let top = ranked
+        .into_iter()
+        .take(8)
+        .map(|(species_id, count)| LineageCount {
+            species_id,
+            count,
+            pct: count as f64 / population as f64 * 100.0,
+        })
+        .collect();
+    LineageView {
+        population,
+        generation: GenerationDistribution { stats, histogram },
+        lineages: FounderLineages { distinct, top },
+        generation_time: ctx.recorder.and_then(|rec| rec.ledger.generation_time()),
+    }
+}
+
+pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let report = lineage_view(ctx);
+    if ctx.format.is_json() {
+        return write_json(out, report);
     }
 
-    if fmt.is_json() {
-        let v = json!({
-            "population": pop,
-            "generation": {
-                "stats": gen_stats,
-                "histogram": gen_hist,
-            },
-            "lineages": {
-                "distinct": distinct,
-                "top": top.iter().map(|&(sid, c)| json!({
-                    "species_id": sid,
-                    "count": c,
-                    "pct": pct(c),
-                })).collect::<Vec<_>>(),
-            },
-            "generation_time": generation_time,
-        });
-        return writeln!(out, "{v}").map_err(Into::into);
-    }
-
-    writeln!(out, "lineage @ population {pop}:")?;
-    match gen_stats {
+    writeln!(out, "lineage @ population {}:", report.population)?;
+    match report.generation.stats {
         Some(s) => writeln!(
             out,
             "  generation: {}  dist {}",
             s.text(),
-            spark(&gen_hist.iter().map(|&c| c as f64).collect::<Vec<_>>())
+            sparkline(&downsample(&report.generation.histogram, |&count| count as f64))
         )?,
         None => writeln!(out, "  generation: (no organisms)")?,
     }
-    writeln!(out, "  founder-lineages: {distinct} distinct (diversity)")?;
-    for (sid, c) in &top {
-        let pct = pct(*c);
-        writeln!(out, "    species {sid:<6} count={c:<6} {pct:5.1}%")?;
+    writeln!(
+        out,
+        "  founder-lineages: {} distinct (diversity)",
+        report.lineages.distinct
+    )?;
+    for row in report.lineages.top {
+        writeln!(
+            out,
+            "    species {:<6} count={:<6} {:5.1}%",
+            row.species_id, row.count, row.pct
+        )?;
     }
-    if let Some(age) = generation_time {
+    if let Some(age) = report.generation_time {
         writeln!(out, "  mean parent age at birth = {age:.2} turns")?;
     }
     Ok(())
@@ -295,7 +325,7 @@ pub fn timeseries(
         writeln!(
             out,
             "  {name:<26} {} last={} (n={})",
-            spark(&series),
+            sparkline(&downsample(&series, |v| *v)),
             opt(last_v, 4),
             series.len(),
         )?;

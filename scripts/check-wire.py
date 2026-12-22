@@ -12,6 +12,9 @@ RUST = (
     "config/src/config.rs",
     "views/src/selection.rs",
     "views/src/dashboards.rs",
+    "views/src/scorecard.rs",
+    "views/src/ecology.rs",
+    "views/src/output.rs",
     "metrics/src/intervals.rs",
 )
 CLIENT = Path("web-client/src/types.ts")
@@ -22,13 +25,22 @@ ROOTS = {
     "WorldResponse",
     "StreamFrame",
     "StreamControl",
+    "ScorecardView",
+    "EcoView",
+    "LineageView",
 }
 ALIASES = {
     "ApiError": "ApiErrorData",
     "WorldSnapshotView": "ApiWorldSnapshot",
     "TickDeltaView": "ApiTickDelta",
     "Vec3": "Position",
+    "Stats": "StatsSummary",
+    "Trajectory": "EcoTrajectory",
+    "IntervalMetrics": "ScorecardInterval",
 }
+
+
+SKIP_NONE = '#[serde(skip_serializing_if = "Option::is_none")]'
 
 
 def name(node):
@@ -72,8 +84,10 @@ def rust_shape(item, resolve, tuple_fields):
     def value(text):
         if re.fullmatch(r"[uif]\d+|usize", text):
             return "number"
-        if text in {"String", "bool"}:
-            return "string" if text == "String" else "boolean"
+        if text in {"String", "&'static str"}:
+            return "string"
+        if text == "bool":
+            return "boolean"
         if text.startswith("Vec<"):
             return value(text[4:-1]) + "[]"
         if text.startswith("Option<"):
@@ -91,11 +105,11 @@ def rust_shape(item, resolve, tuple_fields):
             if "serde(flatten)" in attrs:
                 yield "&" + value(raw)
                 continue
-            optional = False
+            optional = SKIP_NONE in attrs
             if name(item).endswith("Request"):
                 optional |= "serde(default)" in attrs or raw.startswith("Option<")
-                if raw.startswith("Option<"):
-                    raw = raw[7:-1]
+            if optional and raw.startswith("Option<"):
+                raw = raw[7:-1]
             yield name(field) + ("?" if optional else "") + ":" + value(raw)
 
     body = item.child_by_field_name("body")
@@ -240,7 +254,7 @@ def main():
             continue
         node = client[alias]
         item = rust[key]
-        attrs = attributes(item) + item.text.decode()
+        attrs = (attributes(item) + item.text.decode()).replace(SKIP_NONE, "")
         if re.search(r"serde\([^)]*(?:rename|skip|with|untagged|transparent)", attrs):
             errors.append(f"{key} uses an unsupported serialization attribute")
             continue

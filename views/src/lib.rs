@@ -4,6 +4,7 @@ mod ecology;
 mod genes;
 mod inspect_ext;
 pub mod output;
+mod scorecard;
 mod selection;
 mod world;
 
@@ -11,13 +12,13 @@ pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_
 pub use dashboards::{genome, lineage, timeseries};
 pub use ecology::{eco, food, state, watch_row};
 pub use inspect_ext::{brain, decide, BrainView};
+pub use scorecard::scorecard;
 pub use selection::{find, hist, top, Field};
 use world::Recorder;
 pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
 
 use anyhow::{anyhow, Result};
-use metrics::Scorecard;
-use output::{opt, Format};
+use output::Format;
 use serde_json::json;
 use std::io::Write;
 use world_sim::Simulation;
@@ -28,36 +29,11 @@ pub struct ReadCtx<'a> {
     format: Format,
 }
 
-#[derive(serde::Serialize)]
-struct RecordedScorecard {
-    #[serde(flatten)]
-    scorecard: Scorecard,
-    intervals: usize,
-    partial: bool,
-}
-
-impl Recorder {
-    fn scorecard(&self) -> RecordedScorecard {
-        let mut scorecard = self.intervals.scorecard();
-        scorecard.window_start_tick = scorecard.window_start_tick.max(self.started_turn);
-        scorecard.window_end_tick = scorecard.window_end_tick.max(self.started_turn);
-        RecordedScorecard {
-            scorecard,
-            intervals: self.intervals.interval_count(),
-            partial: self.started_turn > 0,
-        }
-    }
-}
-
 impl ReadCtx<'_> {
     fn organism(&self, id: u64) -> Result<&types::OrganismState> {
         self.sim
             .organism(types::OrganismId(id))
             .ok_or_else(|| anyhow!("no live organism with id {id}"))
-    }
-
-    fn live_scorecard(&self) -> Option<RecordedScorecard> {
-        self.recorder.map(Recorder::scorecard)
     }
 }
 
@@ -69,87 +45,6 @@ pub fn turn(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     } else {
         writeln!(out, "turn = {t}").map_err(Into::into)
     }
-}
-
-pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let Some(rec) = ctx.recorder else {
-        anyhow::bail!("recording is off; advance a world with a metric sidecar before `scorecard`");
-    };
-    let report = rec.scorecard();
-    let p = &report.scorecard;
-    let n_intervals = report.intervals;
-    let report_every = rec.intervals.report_every();
-    if fmt.is_json() {
-        let mut v = json!(report);
-        v["scaled"] = json!(ctx.sim.experiment_scaled());
-        v["granular"] = json!({
-            "report_every": report_every,
-            "window_start_tick": p.window_start_tick,
-            "window_end_tick": p.window_end_tick,
-            "intervals": rec.intervals.iter().collect::<Vec<_>>(),
-        });
-        return writeln!(out, "{v}").map_err(Into::into);
-    }
-    let tag = match (report.partial, ctx.sim.experiment_scaled()) {
-        (true, true) => "  [PARTIAL window; scaled: non-canonical]",
-        (true, false) => "  [PARTIAL window]",
-        (false, true) => "  [scaled: non-canonical]",
-        (false, false) => "",
-    };
-    writeln!(
-        out,
-        "scorecard over ({}, {}]  ({n_intervals} interval(s), report_every={}){tag}",
-        p.window_start_tick, p.window_end_tick, report_every
-    )?;
-    let outcomes = p.outcomes;
-    let c = outcomes.counts;
-    writeln!(
-        out,
-        "  {} active organism-turns, {} births, {} deaths, {} kills",
-        c.organism_turns, c.births, c.deaths, c.kills
-    )?;
-    writeln!(
-        out,
-        "  meals per organism-turn   plants {}   direct prey {}   carrion {}",
-        opt(outcomes.plant_consumption_rate, 4),
-        opt(outcomes.prey_consumption_rate, 4),
-        opt(outcomes.carrion_consumption_rate, 4)
-    )?;
-    writeln!(
-        out,
-        "  attacked when prey in reach   {}/{} ({})",
-        c.attacks_in_reach,
-        c.prey_opportunities,
-        opt(outcomes.attack_opportunity_rate, 4)
-    )?;
-    writeln!(
-        out,
-        "  offspring alive at age {}   {}/{} ({})",
-        p.survival_age,
-        c.survived,
-        c.survival_eligible,
-        opt(outcomes.offspring_survival_rate, 4)
-    )?;
-    writeln!(
-        out,
-        "  intervals (turn, plants, direct prey, carrion, attack frequency, survival)"
-    )?;
-    for m in rec.intervals.iter() {
-        let in_window = m.tick > p.window_start_tick && m.tick <= p.window_end_tick;
-        writeln!(
-            out,
-            "  {}{:>7}  {} {} {} {} {}",
-            if in_window { "*" } else { " " },
-            m.tick,
-            opt(m.outcomes.plant_consumption_rate, 4),
-            opt(m.outcomes.prey_consumption_rate, 4),
-            opt(m.outcomes.carrion_consumption_rate, 4),
-            opt(m.outcomes.attack_opportunity_rate, 4),
-            opt(m.outcomes.offspring_survival_rate, 4),
-        )?;
-    }
-    Ok(())
 }
 
 pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {

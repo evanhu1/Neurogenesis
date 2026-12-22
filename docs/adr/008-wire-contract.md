@@ -32,6 +32,13 @@ Derive TypeScript request keys and the Find hint from those checked lists.
 Keep free-form predicates as input to the Rust expression parser. The
 search table selects positions in addition to the CLI defaults.
 
+Keep the saved scorecard, ecology and lineage reports typed through the
+view layer. The text and JSON paths share their statistics. JSON output
+retains its sorted keys and final newline for file and command consumers.
+A missing trajectory is null. Its explanatory note is absent when the
+trajectory exists. A partial scorecard keeps the original start of recording
+as the lower bound of its reporting window.
+
 Use the existing source parsers for this check. Deriving bindings with a
 new Rust code generator would require annotations across domain crates and
 special handling for geometry and UI-only types.

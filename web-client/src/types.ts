@@ -444,7 +444,22 @@ export type StatsSummary = {
   max: number;
 };
 
-export type OutcomeRates = {
+type Counts = {
+  organism_turns: number;
+  plant_meals: number;
+  prey_meals: number;
+  carrion_meals: number;
+  prey_opportunities: number;
+  attacks_in_reach: number;
+  kills: number;
+  births: number;
+  deaths: number;
+  survival_eligible: number;
+  survived: number;
+};
+
+type Outcomes = {
+  counts: Counts;
   plant_consumption_rate: number | null;
   prey_consumption_rate: number | null;
   carrion_consumption_rate: number | null;
@@ -452,41 +467,43 @@ export type OutcomeRates = {
   offspring_survival_rate: number | null;
 };
 
-type Outcomes = OutcomeRates & {
-  counts: {
-    organism_turns: number;
-    plant_meals: number;
-    prey_meals: number;
-    carrion_meals: number;
-    prey_opportunities: number;
-    attacks_in_reach: number;
-    kills: number;
-    births: number;
-    deaths: number;
-    survival_eligible: number;
-    survived: number;
-  };
-};
+export type OutcomeRates = Omit<Outcomes, 'counts'>;
 
 export type ScorecardInterval = Outcomes & {
   tick: number;
   pop: number;
 };
 
-export type ScorecardView = Outcomes & {
+type Scorecard = Outcomes & {
   window_start_tick: number;
   window_end_tick: number;
-  intervals: number;
-  partial: boolean;
-  scaled: boolean;
   survival_age: number;
   living_descendants: number;
-  granular: {
-    report_every: number;
-    window_start_tick: number;
-    window_end_tick: number;
-    intervals: ScorecardInterval[];
-  };
+};
+
+type RecordedScorecard = Scorecard & {
+  intervals: number;
+  partial: boolean;
+};
+
+type ScorecardHistory = {
+  report_every: number;
+  window_start_tick: number;
+  window_end_tick: number;
+  intervals: ScorecardInterval[];
+};
+
+export type ScorecardView = RecordedScorecard & {
+  scaled: boolean;
+  granular: ScorecardHistory;
+};
+
+type Deaths = {
+  total: number;
+  starvation: number;
+  age: number;
+  predation: number;
+  other: number;
 };
 
 export type EcoTrajectory = {
@@ -495,33 +512,35 @@ export type EcoTrajectory = {
   food_series: number[];
   births_per_tick: number;
   deaths_per_tick: number;
-  deaths_by_cause: {
-    total: number;
-    starvation: number;
-    age: number;
-    predation: number;
-    other: number;
-  };
+  deaths_by_cause: Deaths;
   consumptions_per_tick: number;
   predations_per_tick: number;
   carrying_capacity_est: number;
 };
 
-export type EcoView = {
+type Food = { plants: number; corpses: number; total_energy: number };
+
+type Census = {
   turn: number;
   population: number;
   descendants: number;
-  food: { plants: number; corpses: number; total_energy: number };
+  food: Food;
+};
+
+export type EcoView = Census & {
   trajectory: EcoTrajectory | null;
   note?: string;
 };
 
+type GenerationDistribution = { stats: StatsSummary | null; histogram: number[] };
+type LineageCount = { species_id: number; count: number; pct: number };
+type FounderLineages = { distinct: number; top: LineageCount[] };
+
 export type LineageView = {
   population: number;
-  generation: { stats: StatsSummary | null; histogram: number[] };
+  generation: GenerationDistribution;
   generation_time: number | null;
-  lineages: { distinct: number; top: { species_id: number; count: number; pct: number }[] };
-  note?: string;
+  lineages: FounderLineages;
 };
 
 export type GenomeGeneStat = { group: string; stats: StatsSummary | null };

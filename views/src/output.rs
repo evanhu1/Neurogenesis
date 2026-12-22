@@ -1,4 +1,11 @@
 use serde::Serialize;
+use std::io::Write;
+
+pub(super) fn write_json(out: &mut impl Write, report: impl Serialize) -> anyhow::Result<()> {
+    let ordered = serde_json::to_value(report)?;
+    writeln!(out, "{ordered}")?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
@@ -64,10 +71,6 @@ pub(super) fn downsample<T>(rows: &[T], value: impl Fn(&T) -> f64) -> Vec<f64> {
             rows[lo..hi].iter().map(&value).sum::<f64>() / (hi - lo) as f64
         })
         .collect()
-}
-
-pub(super) fn spark(vals: &[f64]) -> String {
-    sparkline(&downsample(vals, |v| *v))
 }
 
 const SPARK_LEVELS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
