@@ -79,7 +79,7 @@ replaced implementation.
 | Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Done |
 | Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | Done |
 | CLI state | The terminal caches turn, width, population and a dirty flag independently. Flags are parsed repeatedly. | Derive display state from the active world and share option handling. Check command diagnostics and scripted saves. | Done |
-| Checkpoint | Repeated serialization paths handle digesting and ordinary saves. | Share the codec path while retaining one-pass hashing, partial histories and atomic file replacement. | Open |
+| Checkpoint | Repeated serialization paths handle digesting and ordinary saves. | Share the codec path while retaining one-pass hashing, partial histories and atomic file replacement. | Done |
 | Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Done |
 | Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Open |
 | Data contracts | The web client has extensive wire aliases and handwritten field mirrors. | Keep a normalized boundary and check field drift against the Rust schema. | Open |

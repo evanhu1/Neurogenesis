@@ -200,3 +200,12 @@ a busy machine cannot establish a performance improvement.
   still errors in file mode and leaves a resident world in place. Compared
   68 invocations, 213 queries, scripted help and invalid inputs, world files
   and sidecars with main. Workspace lint and 24 tests passed.
+
+- **Checkpoint codecs.** Both history modes use the same buffered world read,
+  trailing-byte check and explicitly flushed write. A file adapter computes
+  the digest in one pass only for recorded data. The alternative of hashing
+  all worlds would add work to reads without a sidecar. Review covered staged
+  failures, nested destinations, rejected aliases, stale files and partial
+  histories. Corrupt/trailing data, a bincode founder, explicit and disabled
+  histories, 68 commands, 213 queries, HTTP and live-stream captures matched
+  main. Lint and all 24 tests passed.

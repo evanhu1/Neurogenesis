@@ -19,6 +19,19 @@ struct HashedFile<'a> {
     hash: Sha256,
 }
 
+impl<'a> HashedFile<'a> {
+    fn new(file: &'a mut File) -> Self {
+        Self {
+            file,
+            hash: Sha256::new(),
+        }
+    }
+
+    fn digest(self) -> [u8; 32] {
+        self.hash.finalize().into()
+    }
+}
+
 impl Read for HashedFile<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.file.read(buf)?;
@@ -49,6 +62,23 @@ fn validate_history(sim: &Simulation, recorder: &Recorder) -> Result<()> {
     Ok(())
 }
 
+fn read_world(file: impl Read, path: &str) -> Result<Simulation> {
+    let mut reader = BufReader::new(file);
+    let sim = Simulation::load(&mut reader).with_context(|| format!("loading world '{path}'"))?;
+    ensure!(
+        reader.fill_buf()?.is_empty(),
+        "trailing data in world '{path}'"
+    );
+    Ok(sim)
+}
+
+fn write_world(sim: &Simulation, file: impl Write) -> Result<()> {
+    let mut writer = BufWriter::new(file);
+    sim.save(&mut writer)?;
+    writer.flush()?;
+    Ok(())
+}
+
 pub(super) fn load_checkpoint(
     world: &str,
     metrics: Option<&str>,
@@ -63,25 +93,10 @@ pub(super) fn load_checkpoint(
         None => None,
     };
     let Some((path, sidecar)) = sidecar else {
-        let mut reader = BufReader::new(file);
-        let sim =
-            Simulation::load(&mut reader).with_context(|| format!("loading world '{world}'"))?;
-        ensure!(
-            reader.fill_buf()?.is_empty(),
-            "trailing data in world '{world}'"
-        );
-        return Ok((sim, None));
+        return Ok((read_world(file, world)?, None));
     };
-    let mut reader = BufReader::new(HashedFile {
-        file: &mut file,
-        hash: Sha256::new(),
-    });
-    let sim = Simulation::load(&mut reader).with_context(|| format!("loading world '{world}'"))?;
-    ensure!(
-        reader.fill_buf()?.is_empty(),
-        "trailing data in world '{world}'"
-    );
-    let digest: [u8; 32] = reader.into_inner().hash.finalize().into();
+    let mut hashed = HashedFile::new(&mut file);
+    let sim = read_world(&mut hashed, world)?;
     let mut history = BufReader::new(sidecar);
     let saved: Sidecar<Recorder> =
         ciborium::from_reader(&mut history).with_context(|| format!("loading metrics '{path}'"))?;
@@ -89,9 +104,11 @@ pub(super) fn load_checkpoint(
         history.fill_buf()?.is_empty(),
         "trailing data in metrics '{path}'"
     );
-    ensure!(saved.world_sha256 == digest,
+    ensure!(
+        saved.world_sha256 == hashed.digest(),
         "metrics '{path}' do not match world '{world}' at turn {}. Restore the matching pair or move the metrics file aside to start a partial history.",
-        sim.turn());
+        sim.turn()
+    );
     validate_history(&sim, &saved.recorder)?;
     Ok((sim, Some(saved.recorder)))
 }
@@ -182,17 +199,10 @@ pub(super) fn save_checkpoint(
         let path = output_path(Path::new(path))?;
         let mut staged = stage(&path)?;
         ensure!(world != path, "world and metrics must have different paths");
-        let mut hashed = HashedFile {
-            file: staged_world.as_file_mut(),
-            hash: Sha256::new(),
-        };
-        {
-            let mut writer = BufWriter::new(&mut hashed);
-            sim.save(&mut writer)?;
-            writer.flush()?;
-        }
+        let mut hashed = HashedFile::new(staged_world.as_file_mut());
+        write_world(sim, &mut hashed)?;
         let saved = Sidecar {
-            world_sha256: hashed.hash.finalize().into(),
+            world_sha256: hashed.digest(),
             recorder,
         };
         {
@@ -202,16 +212,13 @@ pub(super) fn save_checkpoint(
         }
         Some((staged, path))
     } else {
-        let mut writer = BufWriter::new(staged_world.as_file_mut());
-        sim.save(&mut writer)?;
-        writer.flush()?;
+        write_world(sim, staged_world.as_file_mut())?;
         None
     };
 
-    let replaces_sibling = match &staged_metrics {
-        Some((_, path)) => *path == sibling,
-        None => false,
-    };
+    let replaces_sibling = staged_metrics
+        .as_ref()
+        .is_some_and(|(_, path)| *path == sibling);
     if !replaces_sibling && sibling.is_dir() {
         bail!("expected a file at '{}'", sibling.display());
     }
