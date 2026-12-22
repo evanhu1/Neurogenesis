@@ -29,7 +29,7 @@ export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, 
     let renderer: WorldRenderer;
     try {
       renderer = new WorldRenderer(canvasRef.current, {
-        onPick: (o) => o ? focusOrganism(o) : defocusOrganism(),
+        onPick: (id) => id != null ? focusOrganism(id) : defocusOrganism(),
         onHover: setHover,
       });
     } catch (err) {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { colorForSpeciesId } from '../../speciesColor';
 import type {
-  OutcomeRates, WorldSnapshot, WorldOrganismState,
+  OutcomeRates, WorldSnapshot, OrganismId,
   StatsSummary,
 } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
@@ -120,9 +120,9 @@ const DEATH_CAUSES = [
   { key: 'other', label: 'Other', color: 'bg-[#8a8374]' },
 ] as const;
 
-function Habitat({ snapshot, onSelect }: {
+function Habitat({ snapshot, onFocusOrganism }: {
   snapshot: WorldSnapshot;
-  onSelect: (o: WorldOrganismState) => void;
+  onFocusOrganism: (id: OrganismId) => void;
 }) {
   const { organisms, foods, config, metrics } = snapshot;
   let plants = 0, descendants = 0, maxGeneration = 0;
@@ -167,7 +167,7 @@ function Habitat({ snapshot, onSelect }: {
       </div>
       {featured ? (
         <button className="flex w-full items-center justify-between rounded-xl border border-line bg-void px-3 py-2.5 text-left hover:bg-surface"
-          onClick={() => { setCursor(cursor + 1); onSelect(featured); }}>
+          onClick={() => { setCursor(cursor + 1); onFocusOrganism(featured.id); }}>
           <span>
             <span className="block text-[13px] font-semibold text-accent">Follow organism #{featured.id}</span>
             <span className="block text-[11px] text-ink/70">Gen {featured.generation} · {featured.reproductions_count} offspring · {featured.consumptions_count} meals</span>
@@ -179,15 +179,15 @@ function Habitat({ snapshot, onSelect }: {
   );
 }
 
-export function EcologyTab({ worldName, revision, active, snapshot, onSelect }: TabProps & {
+export function EcologyTab({ worldName, revision, active, snapshot, onFocusOrganism }: TabProps & {
   snapshot: WorldSnapshot | null;
-  onSelect: (o: WorldOrganismState) => void;
+  onFocusOrganism: (id: OrganismId) => void;
 }) {
   const read = useWorldRead(active, worldName, revision, () => worldClient.getEco(worldName!));
   const e = read.data;
   return (
     <>
-    {snapshot && <Habitat snapshot={snapshot} onSelect={onSelect} />}
+    {snapshot && <Habitat snapshot={snapshot} onFocusOrganism={onFocusOrganism} />}
     <TabFrame state={{ loading: read.loading, error: read.error, hasData: !!e }}>
       {e && (
         <>
@@ -454,7 +454,7 @@ export function SeriesTab({ worldName, revision, active }: TabProps) {
 export function FindTab({
   worldName,
   onFocusOrganism,
-}: TabProps & { onFocusOrganism: (id: number) => void }) {
+}: TabProps & { onFocusOrganism: (id: OrganismId) => void }) {
   const [expr, setExpr] = useState('reproduction_ready == 1');
   const [limit, setLimit] = useState(20);
   const [result, setResult] = useState<{ matched: number; shown: number; rows: Record<string, number | boolean>[] } | null>(null);

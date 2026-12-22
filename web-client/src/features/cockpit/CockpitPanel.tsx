@@ -79,11 +79,11 @@ export function CockpitPanel({ world }: { world: WorldController }) {
           />
         )}
         {tab === 'scorecard' && <ScorecardTab {...tabProps} />}
-        {tab === 'ecology' && <EcologyTab {...tabProps} snapshot={world.snapshot} onSelect={world.focusOrganism} />}
+        {tab === 'ecology' && <EcologyTab {...tabProps} snapshot={world.snapshot} onFocusOrganism={world.focusOrganism} />}
         {tab === 'lineage' && <LineageTab {...tabProps} />}
         {tab === 'genome' && <GenomeTab {...tabProps} />}
         {tab === 'series' && <SeriesTab {...tabProps} />}
-        {tab === 'find' && <FindTab key={world.worldName} {...tabProps} onFocusOrganism={world.focusOrganismById} />}
+        {tab === 'find' && <FindTab key={world.worldName} {...tabProps} onFocusOrganism={world.focusOrganism} />}
       </div>
     </aside>
   );

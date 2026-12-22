@@ -17,6 +17,13 @@ const PauseIcon = (
   </svg>
 );
 
+const RUN_BUTTON = {
+  idle: { label: 'Run', pending: false },
+  running: { label: 'Pause', pending: false },
+  pending: { label: 'Preparing…', pending: true },
+  pausing: { label: 'Saving…', pending: true },
+} satisfies Record<WorldController['activity'], { label: string; pending: boolean }>;
+
 const INPUT_CLASSES =
   'rounded-lg border border-line bg-surface/60 px-2 py-1 font-mono text-[11px] text-ink/85 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-40';
 
@@ -33,7 +40,7 @@ type SimulationControlsPanelProps = {
 };
 
 export function SimulationControlsPanel({ world }: SimulationControlsPanelProps) {
-  const { snapshot, isRunning, isStepPending, speedLevelIndex, speedLevels } = world;
+  const { snapshot, isRunning, activity, speedLevelIndex, speedLevels } = world;
   const [skipCountInput, setSkipCountInput] = useState('1000');
   const [seedInput, setSeedInput] = useState('');
   const [seedFromFounders, setSeedFromFounders] = useState(false);
@@ -51,7 +58,9 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
     return () => { current = false; };
   }, [world.worldName, refresh]);
 
-  const stepDisabled = isRunning || isStepPending || !snapshot;
+  const filesBusy = activity !== 'idle';
+  const stepDisabled = filesBusy || !snapshot;
+  const runButton = RUN_BUTTON[activity];
 
   useEffect(() => {
     if (!snapshot) return;
@@ -80,9 +89,9 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
         <ControlButton
           variant="primary"
           className="h-10 flex-1"
-          disabled={isStepPending || !snapshot}
+          disabled={runButton.pending || !snapshot}
           icon={isRunning ? PauseIcon : PlayIcon}
-          label={isStepPending ? (isRunning ? 'Saving…' : 'Preparing…') : isRunning ? 'Pause' : 'Run'}
+          label={runButton.label}
           onClick={world.toggleRun}
         />
       </div>
@@ -137,7 +146,7 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
             onClick={() => setRefresh(n => n + 1)}>Refresh</button>
         </div>
         <select className={`mt-1.5 w-full truncate ${INPUT_CLASSES}`} aria-label="Open saved world"
-          value={world.worldName ?? ''} disabled={isRunning || isStepPending}
+          value={world.worldName ?? ''} disabled={filesBusy}
           onChange={event => void world.openWorld(event.target.value)}>
           {!world.worldName && <option value="">Open a world…</option>}
           {world.worldName && !saved.includes(world.worldName) &&
@@ -152,7 +161,7 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
         <div className="mt-1.5 flex items-center gap-1.5">
           <input
             aria-label="World seed"
-            disabled={isRunning || isStepPending}
+            disabled={filesBusy}
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
@@ -161,12 +170,12 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
             placeholder="Seed"
             className={`min-w-0 flex-1 ${INPUT_CLASSES}`}
           />
-          <ControlButton label="New world" disabled={isRunning || isStepPending} onClick={() => void world.createWorld(seedInput, seedFromFounders && world.founderPool.length > 0)} />
+          <ControlButton label="New world" disabled={filesBusy} onClick={() => void world.createWorld(seedInput, seedFromFounders && world.founderPool.length > 0)} />
         </div>
         {world.founderPool.length > 0 && (
           <label className="mt-2 flex items-center gap-2 text-[11px] text-ink/75">
             <input type="checkbox" className="accent-accent" checked={seedFromFounders}
-              disabled={isRunning || isStepPending} onChange={e => setSeedFromFounders(e.target.checked)} />
+              disabled={filesBusy} onChange={e => setSeedFromFounders(e.target.checked)} />
             Use saved founders
           </label>
         )}

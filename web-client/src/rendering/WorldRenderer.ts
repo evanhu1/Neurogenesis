@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Position, WorldOrganismState, WorldSnapshot } from '../types';
+import type { OrganismId, Position, WorldOrganismState, WorldSnapshot } from '../types';
 import { findOrganism } from '../world';
 import {
   Batch, disposeObject, outcrop, remains, sprout, organismBody, organismEyes, urchin,
@@ -8,8 +8,8 @@ import {
 } from './worldCanvas';
 
 export type WorldRendererOptions = {
-  onPick: (organism: WorldOrganismState | null) => void;
-  onHover: (id: number | null) => void;
+  onPick: (id: OrganismId | null) => void;
+  onHover: (id: OrganismId | null) => void;
 };
 
 const TAU = Math.PI * 2;
@@ -377,7 +377,7 @@ export class WorldRenderer {
       best = distance;
       found = this.drawnOrganisms[this.pickPoints[i + 3]];
     }
-    return found ? findOrganism(snapshot, found.id) : null;
+    return found && findOrganism(snapshot, found.id) ? found.id : null;
   }
 
   private setHover(id: number | null) {
@@ -395,7 +395,7 @@ export class WorldRenderer {
 
   private onMove = (event: PointerEvent) => {
     if (event.buttons || event.pointerType === 'touch') return;
-    this.setHover(this.pick(event)?.id ?? null);
+    this.setHover(this.pick(event));
   };
 
   private onUp = (event: PointerEvent) => {
@@ -403,7 +403,7 @@ export class WorldRenderer {
     this.pointerStart = null;
     if (start && Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 4) {
       const picked = this.pick(event);
-      if (picked || this.focusedId != null) this.options.onPick(picked);
+      if (picked != null || this.focusedId != null) this.options.onPick(picked);
     }
   };
 

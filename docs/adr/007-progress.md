@@ -302,3 +302,11 @@ a busy machine cannot establish a performance improvement.
   chart inputs and all eight dependency violations in disposable files.
   The wire and comment checks, build, recorded frames, adapter and static
   markup comparisons passed. Dia inspection remains outstanding.
+
+- **Selection and busy controls.** Search, habitat, chart and picking now
+  pass one organism ID to the same command. ID zero remains selectable.
+  UI availability and the run button label use the four explicit session
+  activities, eliminating the overloaded step flag. Checked delayed focus
+  for IDs zero and two, 20 session states, 21 display notifications, command
+  concurrency, storage, replay, markup, live HTTP and WebSocket results,
+  architecture lints, type checking and the Vite build.

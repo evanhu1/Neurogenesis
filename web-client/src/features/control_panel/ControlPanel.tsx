@@ -25,7 +25,7 @@ export function ControlPanel({ world }: ControlPanelProps) {
         previous && previous.speciesId === speciesId ? (previous.index + 1) % candidates.length : 0;
 
       speciesCycleRef.current = { speciesId, index };
-      focusOrganism(candidates[index]);
+      focusOrganism(candidates[index].id);
     },
     [focusOrganism, snapshot],
   );
@@ -58,7 +58,7 @@ export function ControlPanel({ world }: ControlPanelProps) {
         entries={world.founderPool}
         selected={world.focusedOrganism}
         onSave={world.saveFounder}
-        disabled={!world.snapshot || world.isRunning || world.isStepPending}
+        disabled={!world.snapshot || world.activity !== 'idle'}
         onDeleteEntry={world.deleteFounderEntry}
         onClearAll={world.clearFounderPool}
       />

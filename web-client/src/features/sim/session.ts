@@ -2,7 +2,7 @@ import { applyTickDelta, findOrganism } from '../../world';
 import type {
   FounderEntry,
   OrganismDetail,
-  WorldOrganismState,
+  OrganismId,
   WorldResponse,
   WorldSnapshot,
 } from '../../types';
@@ -29,7 +29,7 @@ type State = {
   activity: Activity;
   worldName: string | null;
   snapshot: WorldSnapshot | null;
-  focus: { id: number; detail: OrganismDetail | null } | null;
+  focus: { id: OrganismId; detail: OrganismDetail | null } | null;
   speciesPopulationHistory: SpeciesPopulationPoint[];
   speedLevelIndex: number;
   founderPool: FounderEntry[];
@@ -79,7 +79,7 @@ export function createWorldSession() {
     return {
       ...view,
       isRunning: 'stream' in activity,
-      isStepPending: activity.kind === 'pending' || activity.kind === 'pausing',
+      activity: activity.kind,
       speedLevels: SPEED_LEVELS,
       focusedOrganismId: focus?.id ?? null,
       focusedOrganism: focus?.detail?.organism ?? null,
@@ -91,7 +91,6 @@ export function createWorldSession() {
       setSpeedLevelIndex,
       step,
       focusOrganism,
-      focusOrganismById,
       defocusOrganism,
       saveFounder,
       deleteFounderEntry,
@@ -178,7 +177,7 @@ export function createWorldSession() {
     }
   }
 
-  function focusOrganismById(id: number) {
+  function focusOrganism(id: OrganismId) {
     if (!findOrganism(latest, id)) {
       update({ errorText: `Organism #${id} is no longer alive.` });
       return;
@@ -186,10 +185,6 @@ export function createWorldSession() {
     display?.setFocusedOrganismId(id);
     if (state.focus?.id !== id) update({ focus: { id, detail: null } });
     void refreshFocus();
-  }
-
-  function focusOrganism(organism: WorldOrganismState) {
-    focusOrganismById(organism.id);
   }
 
   function startStream(name: string) {
