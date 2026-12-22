@@ -77,7 +77,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Open |
 | Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Open |
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Open |
-| Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | In progress |
+| Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 
 ### Progress and evidence
 
@@ -137,6 +137,11 @@ Cargo rejects crate cycles. Browser edges include type imports.
   workspace tests, all-feature Clippy, minimal engine compilation, HTTP
   and WebSocket comparisons. npm reported 12 advisories to review separately.
 
+- **Documentation review** The owner chose to remove only the five image
+  assets in `docs/`. They had no references outside this inventory. Removed
+  9 MiB in this checkout. Retain all listed instructions, historical records,
+  proposals and exhibits in their original locations.
+
 ### Pending confirmation
 
 Keep the active 170° and 90° full apertures. The historical cone comparison
@@ -144,8 +149,10 @@ also explores 60°. Changing the default, changing founder selection,
 introducing authentication, changing file formats or making locks span
 processes would alter behavior or deployment assumptions.
 
-The following material serves purposes outside ADRs. Retain it pending an
-owner decision. Counts refer to the starting revision.
+### Non-ADR inventory
+
+The owner approved retaining the non-ADR material below except the five
+images. Counts refer to the starting revision.
 
 | Group | Paths | Purpose |
 | --- | --- | --- |
@@ -154,4 +161,4 @@ owner decision. Counts refer to the starting revision.
 | Research evidence | `research/archive/experiments/*.md` (91), `research/archive/reports/*.md` (21), `research/proposed/*.md` (11) | Empirical results, audits and unexecuted proposals |
 | Historical design | `research/archive/redesign.md`, `research/archive/legacy-operating-procedure.md` | Superseded designs and operational history |
 | Exhibits | `research/archive/atlas.html`, `research/demos/README.md`, `research/demos/learning.html` | Historical interactive presentations and replay instructions |
-| Images | `docs/demo.gif`, `docs/evaluation.png`, `docs/hero.png`, `docs/inspector.png`, `docs/world.png` | Existing visual assets |
+| Images | `docs/demo.gif`, `docs/evaluation.png`, `docs/hero.png`, `docs/inspector.png`, `docs/world.png` | Removed with owner approval |
