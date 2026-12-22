@@ -1,4 +1,4 @@
-import { hasFounder, MAX_FOUNDERS } from '../sim/founders';
+import { founderStatus, MAX_FOUNDERS } from '../sim/founders';
 import type { FounderEntry, OrganismState } from '../../types';
 
 type FounderPoolPanelProps = {
@@ -18,8 +18,7 @@ export function FounderPoolPanel({
   selected,
   disabled,
 }: FounderPoolPanelProps) {
-  const saved = !disabled && !!selected && hasFounder(entries, selected.genome);
-  const full = entries.length >= MAX_FOUNDERS;
+  const { saved, full, canSave } = founderStatus(entries, selected, disabled);
   return (
     <section className="mt-3 border-t border-line pt-3">
       <div className="flex items-center justify-between">
@@ -27,7 +26,7 @@ export function FounderPoolPanel({
           Founders
           <span className="ml-1.5 font-mono text-ink/50">{entries.length}/{MAX_FOUNDERS}</span>
         </h3>
-        <button type="button" disabled={disabled || !selected || saved || full} onClick={onSave}
+        <button type="button" disabled={!canSave} onClick={onSave}
           className="ml-auto mr-2 text-[11px] font-semibold text-accent disabled:opacity-40">
           {saved ? 'Saved' : full ? 'Full' : selected ? 'Save #' + selected.id : 'Save selected'}
         </button>

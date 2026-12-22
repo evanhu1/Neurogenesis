@@ -9,7 +9,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
 use serde::{Deserialize, Serialize};
-use sim_server::protocol::{ApiError, OrganismDetail, WorldSnapshotView};
+use sim_server::protocol::{ApiError, OrganismDetail, WorldSnapshotView, MAX_FOUNDERS};
 use std::path::PathBuf;
 use std::sync::Arc;
 use store::{worker, WorldStore};
@@ -213,10 +213,10 @@ fn build_new_world(
             "the server already has a fixed founder genome".into(),
         ));
     }
-    if req.founder_genomes.len() > 32 {
-        return Err(AppError::BadRequest(
-            "expected at most 32 founder genomes".into(),
-        ));
+    if req.founder_genomes.len() > MAX_FOUNDERS {
+        return Err(AppError::BadRequest(format!(
+            "expected at most {MAX_FOUNDERS} founder genomes"
+        )));
     }
     let founders = match fixed_founder {
         Some(genome) => vec![genome.clone()],

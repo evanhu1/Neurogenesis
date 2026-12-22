@@ -7,11 +7,11 @@ import type {
   WorldSnapshot,
 } from '../../../types';
 import { openStream, RequestError, worldClient, type WorldStream } from '../api/worldClient';
-import { SPEED_LEVELS } from '../constants';
-import { clearPersistedWorldName, loadPersistedWorldName, persistWorldName } from '../storage';
-import { hasFounder, loadFounders, MAX_FOUNDERS, storeFounders } from '../founders';
+import { loadPersistedWorldName, persistWorldName } from '../storage';
+import { founderStatus, loadFounders, storeFounders } from '../founders';
 import { captureError } from './captureError';
 
+const SPEED_LEVELS = [2, 8, 30, 60, 120] as const;
 const DEFAULT_SPEED_LEVEL_INDEX = 1;
 const MAX_SPECIES_HISTORY_POINTS = 2048;
 const OVERVIEW_SAMPLE_INTERVAL_MS = 200;
@@ -413,10 +413,9 @@ export function useWorld(): WorldController {
     const current = latestSnapshotRef.current;
     const name = worldNameRef.current;
     const selected = focusedOrganism;
-    if (!current || !name || isRunningRef.current || isStepPending ||
-        !selected || selected.id !== focusedOrganismIdRef.current ||
+    if (!current || !name || !selected || selected.id !== focusedOrganismIdRef.current ||
         !findOrganism(current, selected.id) ||
-        founderPool.length >= MAX_FOUNDERS || hasFounder(founderPool, selected.genome)) return;
+        !founderStatus(founderPool, selected, isRunningRef.current || isStepPending).canSave) return;
     updateFounders([...founderPool, {
       genome: selected.genome,
       organism_id: selected.id,
@@ -444,7 +443,7 @@ export function useWorld(): WorldController {
           adoptWorld(persisted, view);
           return;
         } catch {
-          clearPersistedWorldName();
+          persistWorldName(null);
         }
       }
       await createWorld();

@@ -1,4 +1,4 @@
-import { WORLD_NAME_STORAGE_KEY } from './constants';
+const WORLD_NAME_STORAGE_KEY = 'neurogenesis.3d.world_name';
 
 export function loadPersistedWorldName(): string | null {
   try {
@@ -8,16 +8,11 @@ export function loadPersistedWorldName(): string | null {
   }
 }
 
-export function persistWorldName(name: string) {
+export function persistWorldName(name: string | null) {
   try {
-    localStorage.setItem(WORLD_NAME_STORAGE_KEY, name);
+    if (name === null) localStorage.removeItem(WORLD_NAME_STORAGE_KEY);
+    else localStorage.setItem(WORLD_NAME_STORAGE_KEY, name);
   } catch {
-  }
-}
-
-export function clearPersistedWorldName() {
-  try {
-    localStorage.removeItem(WORLD_NAME_STORAGE_KEY);
-  } catch {
+    return;
   }
 }

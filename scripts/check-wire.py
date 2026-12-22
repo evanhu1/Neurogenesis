@@ -133,6 +133,7 @@ def main():
     rust = {}
     vitals = []
     ids = set()
+    max_founders = None
     for path in RUST:
         root = parser("rust").parse(Path(path).read_bytes()).root_node
         for item in root.named_children:
@@ -148,6 +149,8 @@ def main():
             if item.text.startswith(b"id_newtype!"):
                 macro = item.named_children[0]
                 ids.add(macro.named_children[1].named_children[0].text.decode())
+            if item.type == "const_item" and name(item) == "MAX_FOUNDERS":
+                max_founders = item.child_by_field_name("value").text
             if item.type in {"struct_item", "enum_item"}:
                 rust[name(item)] = item
     root = parser("typescript").parse(CLIENT.read_bytes()).root_node
@@ -159,6 +162,15 @@ def main():
     pending = ROOTS.copy()
     visited = set()
     errors = []
+
+    founders = Path("web-client/src/features/sim/founders.ts")
+    if not max_founders or not any(
+        item.type == "variable_declarator"
+        and name(item) == "MAX_FOUNDERS"
+        and item.child_by_field_name("value").text == max_founders
+        for item in nodes(parser("typescript").parse(founders.read_bytes()).root_node)
+    ):
+        errors.append("MAX_FOUNDERS must match the server protocol")
 
     for key in ids:
         if key not in client or client[key].text != b"number":

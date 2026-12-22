@@ -6,6 +6,8 @@ use types::{
 };
 use world_sim::Simulation;
 
+pub const MAX_FOUNDERS: usize = 32;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ApiError {
     pub code: String,

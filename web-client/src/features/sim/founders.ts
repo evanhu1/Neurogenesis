@@ -1,4 +1,4 @@
-import type { FounderEntry, OrganismGenome } from '../../types';
+import type { FounderEntry, OrganismState } from '../../types';
 
 const STORAGE_KEY = 'neurogenesis.3d.selected-founders.v1';
 export const MAX_FOUNDERS = 32;
@@ -25,7 +25,14 @@ export function storeFounders(entries: FounderEntry[]) {
   else localStorage.removeItem(STORAGE_KEY);
 }
 
-export function hasFounder(entries: FounderEntry[], genome: OrganismGenome) {
-  const key = JSON.stringify(genome);
-  return entries.some(entry => JSON.stringify(entry.genome) === key);
+export function founderStatus(
+  entries: FounderEntry[],
+  selected: OrganismState | null,
+  disabled: boolean,
+) {
+  const full = entries.length >= MAX_FOUNDERS;
+  if (disabled || !selected) return { full, saved: false, canSave: false };
+  const key = JSON.stringify(selected.genome);
+  const saved = entries.some(entry => JSON.stringify(entry.genome) === key);
+  return { full, saved, canSave: !saved && !full };
 }

@@ -279,3 +279,13 @@ a busy machine cannot establish a performance improvement.
   snapshot directly. Lint rejects renderer access to tick deltas. All 426
   replayed frames, 29 live client results, the saved snapshot and eight
   static markup captures matched. Production build and type check passed.
+
+- **Founder policy.** The save command and its button share eligibility,
+  duplicate and capacity checks. Rust owns the submission limit and the
+  lint verifies the browser value. Both storage keys remain unchanged.
+  Saving a genome still reports quota errors. The optional last-world hint
+  can fail silently. Compared 30 storage observations including corruption,
+  truncation and blocked storage. The live server accepted submitted
+  founders and rejected excess or conflicting founders as before. Updated
+  the temporary drift probes for the cap. Lint, all 24 tests, client replay,
+  29 adapter results, eight markup states and the web build passed.
