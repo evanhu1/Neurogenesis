@@ -1,20 +1,22 @@
 mod checkpoint;
 mod dashboards;
+mod ecology;
 mod inspect_ext;
 pub mod output;
 mod selection;
 mod world;
 
 pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_path};
-pub use dashboards::{eco, genome, lineage, timeseries};
+pub use dashboards::{genome, lineage, timeseries};
+pub use ecology::{eco, food, state, watch_row};
 pub use inspect_ext::{brain, decide, BrainView};
 pub use selection::{find, hist, top, Field};
+use world::Recorder;
 pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
-use world::{EcoSample, Recorder};
 
 use anyhow::{anyhow, Result};
 use metrics::Scorecard;
-use output::{opt, Format, Stats};
+use output::{opt, Format};
 use serde_json::json;
 use std::io::Write;
 use world_sim::Simulation;
@@ -25,16 +27,24 @@ pub struct ReadCtx<'a> {
     format: Format,
 }
 
+#[derive(serde::Serialize)]
+struct RecordedScorecard {
+    #[serde(flatten)]
+    scorecard: Scorecard,
+    intervals: usize,
+    partial: bool,
+}
+
 impl Recorder {
-    fn scorecard(&self) -> (Scorecard, usize, bool) {
-        let mut scores = self.intervals.scorecard();
-        scores.window_start_tick = scores.window_start_tick.max(self.started_turn);
-        scores.window_end_tick = scores.window_end_tick.max(self.started_turn);
-        (
-            scores,
-            self.intervals.interval_count(),
-            self.started_turn > 0,
-        )
+    fn scorecard(&self) -> RecordedScorecard {
+        let mut scorecard = self.intervals.scorecard();
+        scorecard.window_start_tick = scorecard.window_start_tick.max(self.started_turn);
+        scorecard.window_end_tick = scorecard.window_end_tick.max(self.started_turn);
+        RecordedScorecard {
+            scorecard,
+            intervals: self.intervals.interval_count(),
+            partial: self.started_turn > 0,
+        }
     }
 }
 
@@ -45,7 +55,7 @@ impl ReadCtx<'_> {
             .ok_or_else(|| anyhow!("no live organism with id {id}"))
     }
 
-    pub fn live_scorecard(&self) -> Option<(Scorecard, usize, bool)> {
+    fn live_scorecard(&self) -> Option<RecordedScorecard> {
         self.recorder.map(Recorder::scorecard)
     }
 }
@@ -65,10 +75,12 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let Some(rec) = ctx.recorder else {
         anyhow::bail!("recording is off; advance a world with a metric sidecar before `scorecard`");
     };
-    let (p, n_intervals, partial) = rec.scorecard();
+    let report = rec.scorecard();
+    let p = &report.scorecard;
+    let n_intervals = report.intervals;
     let report_every = rec.intervals.report_every();
     if fmt.is_json() {
-        let mut v = scorecard_value(&p, n_intervals, partial);
+        let mut v = json!(report);
         v["scaled"] = json!(ctx.sim.experiment_scaled());
         v["granular"] = json!({
             "report_every": report_every,
@@ -78,7 +90,7 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         });
         return writeln!(out, "{v}").map_err(Into::into);
     }
-    let tag = match (partial, ctx.sim.experiment_scaled()) {
+    let tag = match (report.partial, ctx.sim.experiment_scaled()) {
         (true, true) => "  [PARTIAL window; scaled: non-canonical]",
         (true, false) => "  [PARTIAL window]",
         (false, true) => "  [scaled: non-canonical]",
@@ -137,128 +149,6 @@ pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         )?;
     }
     Ok(())
-}
-
-pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let scorecard = ctx.live_scorecard();
-    let scaled = ctx.sim.experiment_scaled();
-    let sim = ctx.sim;
-    let orgs = sim.organisms();
-    let pop = orgs.len();
-    let descendants = orgs.iter().filter(|o| o.generation > 0).count();
-    let m = sim.metrics().clone();
-    let turn = sim.turn();
-
-    let energy = Stats::of(&orgs.iter().map(|o| o.energy as f64).collect::<Vec<_>>());
-    let health = Stats::of(&orgs.iter().map(|o| o.health as f64).collect::<Vec<_>>());
-    let age = Stats::of(&orgs.iter().map(|o| o.age_turns as f64).collect::<Vec<_>>());
-    let gen = Stats::of(&orgs.iter().map(|o| o.generation as f64).collect::<Vec<_>>());
-
-    let (plants, corpses, food_energy) = food_summary(sim);
-
-    if fmt.is_json() {
-        let mut v = json!({
-            "turn": turn,
-            "population": pop,
-            "descendants": descendants,
-            "founders": pop - descendants,
-            "energy": energy.map(|s| s.json()),
-            "health": health.map(|s| s.json()),
-            "age_turns": age.map(|s| s.json()),
-            "generation": gen.map(|s| s.json()),
-            "world": { "dimensions": 3, "width": sim.config().world_width, "volume": f64::from(sim.config().world_width).powi(3), "terrain_bodies": sim.terrain().len() },
-            "food": { "regrowing": sim.regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
-            "last_turn": {
-                "consumptions": m.consumptions_last_turn,
-                "predations": m.predations_last_turn,
-                "reproductions": m.reproductions_last_turn,
-                "starvations": m.starvations_last_turn,
-                "age_deaths": m.age_deaths_last_turn,
-            },
-            "scaled": scaled,
-        });
-        if let Some((p, n, partial)) = scorecard {
-            v["scorecard"] = scorecard_value(&p, n, partial);
-        }
-        return writeln!(out, "{v}").map_err(Into::into);
-    }
-
-    let fmt_stats = |s: Option<Stats>| s.map(|s| s.text()).unwrap_or_else(|| "(none)".into());
-    writeln!(
-        out,
-        "turn = {turn}{}",
-        if scaled {
-            "  [scaled: non-canonical]"
-        } else {
-            ""
-        }
-    )?;
-    writeln!(
-        out,
-        "population = {pop}  (descendants gen>0 = {descendants}, founders = {})",
-        pop - descendants
-    )?;
-    writeln!(out, "  energy:     {}", fmt_stats(energy))?;
-    writeln!(out, "  health:     {}", fmt_stats(health))?;
-    writeln!(out, "  age_turns:  {}", fmt_stats(age))?;
-    writeln!(out, "  generation: {}", fmt_stats(gen))?;
-    writeln!(
-        out,
-        "food: plants={plants} corpses={corpses} total_energy={food_energy:.0}"
-    )?;
-    writeln!(
-        out,
-        "last-turn: consumptions={} predations={} reproductions={} starvations={} age_deaths={}",
-        m.consumptions_last_turn,
-        m.predations_last_turn,
-        m.reproductions_last_turn,
-        m.starvations_last_turn,
-        m.age_deaths_last_turn,
-    )?;
-    if let Some((p, _, partial)) = scorecard {
-        writeln!(
-            out,
-            "metrics: plant_rate {} | prey_rate {} | carrion_rate {} | survival {}{}",
-            opt(p.outcomes.plant_consumption_rate, 4),
-            opt(p.outcomes.prey_consumption_rate, 4),
-            opt(p.outcomes.carrion_consumption_rate, 4),
-            opt(p.outcomes.offspring_survival_rate, 4),
-            if partial { "  [PARTIAL]" } else { "" },
-        )?;
-    }
-    Ok(())
-}
-
-pub fn food(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let sim = ctx.sim;
-    let (plants, corpses, energy) = food_summary(sim);
-    let total = plants + corpses;
-    let volume = f64::from(sim.config().world_width).powi(3);
-    let density = total as f64 / volume;
-    if fmt.is_json() {
-        return writeln!(
-            out,
-            "{}",
-            json!({
-                "plants": plants,
-                "corpses": corpses,
-                "total": total,
-                "total_energy": energy,
-                "regrowing": sim.regrowing_plants(),
-                "density": density,
-                "volume": volume,
-            })
-        )
-        .map_err(Into::into);
-    }
-    writeln!(
-        out,
-        "food: plants={plants} corpses={corpses} total={total} total_energy={energy:.0} \
-         density={density:.4} per cubic unit"
-    )
-    .map_err(Into::into)
 }
 
 pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
@@ -332,25 +222,4 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
         )?;
     }
     Ok(())
-}
-
-pub fn scorecard_value(p: &Scorecard, n_intervals: usize, partial: bool) -> serde_json::Value {
-    let mut value = json!(p);
-    value["intervals"] = json!(n_intervals);
-    value["partial"] = json!(partial);
-    value
-}
-
-pub fn food_summary(sim: &Simulation) -> (u64, u64, f64) {
-    let mut plants = 0u64;
-    let mut corpses = 0u64;
-    let mut energy = 0f64;
-    for f in sim.foods() {
-        match f.kind {
-            types::FoodKind::Plant => plants += 1,
-            types::FoodKind::Corpse => corpses += 1,
-        }
-        energy += f.energy as f64;
-    }
-    (plants, corpses, energy)
 }

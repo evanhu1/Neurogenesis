@@ -1,34 +1,11 @@
-use crate::output::{opt, sparkline, Stats};
-use crate::{EcoSample, ReadCtx};
+use crate::output::{opt, spark, Stats};
+use crate::ReadCtx;
 use anyhow::{anyhow, Result};
-use metrics::RATES;
+use metrics::{EcoSample, RATES};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 use types::OrganismState;
-
-const SPARK_CAP: usize = 40;
-
-fn spark(vals: &[f64]) -> String {
-    sparkline(&downsample(vals))
-}
-
-fn downsample(vals: &[f64]) -> Vec<f64> {
-    if vals.len() <= SPARK_CAP {
-        return vals.to_vec();
-    }
-    let mut out = Vec::with_capacity(SPARK_CAP);
-    for b in 0..SPARK_CAP {
-        let lo = b * vals.len() / SPARK_CAP;
-        let hi = ((b + 1) * vals.len() / SPARK_CAP)
-            .max(lo + 1)
-            .min(vals.len());
-        let slice = &vals[lo..hi];
-        let mean = slice.iter().sum::<f64>() / slice.len() as f64;
-        out.push(mean);
-    }
-    out
-}
 
 fn mean(vals: &[f64]) -> f64 {
     if vals.is_empty() {
@@ -36,114 +13,6 @@ fn mean(vals: &[f64]) -> f64 {
     } else {
         vals.iter().sum::<f64>() / vals.len() as f64
     }
-}
-
-pub fn eco(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let sim = ctx.sim;
-    let turn = sim.turn();
-    let pop = sim.organisms().len() as u64;
-    let descendants = sim.organisms().iter().filter(|o| o.generation > 0).count() as u64;
-    let (plants, corpses, food_energy) = crate::food_summary(sim);
-
-    let recorder = ctx.recorder;
-    let have_traj = recorder.map(|r| !r.samples.is_empty()).unwrap_or(false);
-
-    if fmt.is_json() {
-        let mut v = json!({
-            "turn": turn,
-            "population": pop,
-            "descendants": descendants,
-            "food": { "plants": plants, "corpses": corpses, "total_energy": food_energy },
-        });
-        if let Some(rec) = recorder.filter(|_| have_traj) {
-            let s = &rec.samples;
-            let pops: Vec<f64> = s.iter().map(|x| x.population as f64).collect();
-            let foods: Vec<f64> = s.iter().map(|x| x.food as f64).collect();
-            let births = s.iter().map(|x| x.births as u64).sum::<u64>();
-            let deaths = s.iter().map(|x| x.deaths as u64).sum::<u64>();
-            let starv = s.iter().map(|x| x.starvations as u64).sum::<u64>();
-            let aged = s.iter().map(|x| x.age_deaths as u64).sum::<u64>();
-            let preyed = s.iter().map(|x| x.predations as u64).sum::<u64>();
-            let n = s.len() as f64;
-            let cons: Vec<f64> = s.iter().map(|x| x.consumptions as f64).collect();
-            let preds: Vec<f64> = s.iter().map(|x| x.predations as f64).collect();
-            let tail = (s.len() - s.len() / 5).min(s.len() - 1);
-            let cc: Vec<f64> = s[tail..].iter().map(|x| x.population as f64).collect();
-            v["trajectory"] = json!({
-                "ticks": s.len(),
-                "population_series": downsample(&pops),
-                "food_series": downsample(&foods),
-                "births_per_tick": births as f64 / n,
-                "deaths_per_tick": deaths as f64 / n,
-                "deaths_by_cause": {
-                    "total": deaths,
-                    "starvation": starv,
-                    "age": aged,
-                    "predation": preyed,
-                    "other": deaths.saturating_sub(starv + aged + preyed),
-                },
-                "consumptions_per_tick": mean(&cons),
-                "predations_per_tick": mean(&preds),
-                "carrying_capacity_est": mean(&cc),
-            });
-        } else {
-            v["trajectory"] = Value::Null;
-            v["note"] = json!("Advance with recording enabled to see historical data.");
-        }
-        return writeln!(out, "{v}").map_err(Into::into);
-    }
-
-    writeln!(
-        out,
-        "eco @ turn {turn}: population={pop} descendants={descendants} \
-         food: plants={plants} corpses={corpses} energy={food_energy:.0}"
-    )?;
-    if let Some(rec) = recorder.filter(|_| have_traj) {
-        let s = &rec.samples;
-        let pops: Vec<f64> = s.iter().map(|x| x.population as f64).collect();
-        let foods: Vec<f64> = s.iter().map(|x| x.food as f64).collect();
-        let births = s.iter().map(|x| x.births as u64).sum::<u64>();
-        let deaths = s.iter().map(|x| x.deaths as u64).sum::<u64>();
-        let starv = s.iter().map(|x| x.starvations as u64).sum::<u64>();
-        let aged = s.iter().map(|x| x.age_deaths as u64).sum::<u64>();
-        let preyed = s.iter().map(|x| x.predations as u64).sum::<u64>();
-        let n = s.len() as f64;
-        let cons: Vec<f64> = s.iter().map(|x| x.consumptions as f64).collect();
-        let preds: Vec<f64> = s.iter().map(|x| x.predations as f64).collect();
-        let tail = (s.len() - s.len() / 5).min(s.len() - 1);
-        let cc = mean(
-            &s[tail..]
-                .iter()
-                .map(|x| x.population as f64)
-                .collect::<Vec<_>>(),
-        );
-        let plast = pops.last().copied().unwrap_or(0.0);
-        let flast = foods.last().copied().unwrap_or(0.0);
-        writeln!(out, "trajectory over {} recorded ticks:", s.len())?;
-        writeln!(out, "  population {} (now {plast:.0})", spark(&pops))?;
-        writeln!(out, "  food       {} (now {flast:.0})", spark(&foods))?;
-        writeln!(
-            out,
-            "  rates/tick: births={:.4} deaths={:.4} consumptions={:.4} predations={:.4}",
-            births as f64 / n,
-            deaths as f64 / n,
-            mean(&cons),
-            mean(&preds),
-        )?;
-        writeln!(
-            out,
-            "  deaths-by-cause (window sum, total={deaths}): starvation={starv} age={aged} predation={preyed} other={}",
-            deaths.saturating_sub(starv + aged + preyed)
-        )?;
-        writeln!(out, "  carrying_capacity_est (last ~20%) = {cc:.1}")?;
-    } else {
-        writeln!(
-            out,
-            "  Advance with recording enabled to see historical data."
-        )?;
-    }
-    Ok(())
 }
 
 pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {

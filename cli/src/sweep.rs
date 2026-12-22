@@ -228,7 +228,13 @@ fn run_cell_seed(config: WorldConfig, seed: u64, to: u64, report_every: u64) -> 
     let mut history = IntervalSeries::new(report_every);
     for _ in 0..to {
         let delta = sim.tick();
-        ingest_tick(&mut ledger, &mut history, &delta, sim.action_records());
+        ingest_tick(
+            &mut ledger,
+            &mut history,
+            &delta,
+            sim.action_records(),
+            sim.foods().len(),
+        );
     }
     Ok(history.scorecard())
 }

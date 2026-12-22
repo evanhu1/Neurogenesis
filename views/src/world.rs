@@ -1,10 +1,12 @@
 use crate::{checkpoint, dashboards, output::Format, ReadCtx};
 use anyhow::{anyhow, ensure, Result};
 use config::WorldConfigSource;
-use metrics::{ingest_tick, register_existing, register_founders, IntervalSeries, Ledger};
+use metrics::{
+    ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger,
+};
 use std::io::BufReader;
 use std::path::Path;
-use types::{EntityId, OrganismGenome, TickDelta};
+use types::{OrganismGenome, TickDelta};
 use world_sim::Simulation;
 
 pub const DEFAULT_REPORT_EVERY: u64 = 10_000;
@@ -112,32 +114,14 @@ impl World {
         let sim = &mut self.sim;
         let delta = sim.tick();
         if let Some(rec) = &mut self.recorder {
-            let turn = sim.turn();
-            rec.recorded_through_turn = turn;
-            ingest_tick(
+            rec.recorded_through_turn = delta.turn;
+            rec.samples.push(ingest_tick(
                 &mut rec.ledger,
                 &mut rec.intervals,
                 &delta,
                 sim.action_records(),
-            );
-            let descendants = rec.ledger.descendant_population();
-            let org_deaths = delta
-                .removed_positions
-                .iter()
-                .filter(|r| matches!(r.entity_id, EntityId::Organism(_)))
-                .count() as u32;
-            rec.samples.push(EcoSample {
-                population: delta.metrics.organisms,
-                descendants,
-                food: sim.foods().len() as u32,
-                births: delta.spawned.len() as u32,
-                deaths: org_deaths,
-                starvations: delta.metrics.starvations_last_turn as u32,
-                age_deaths: delta.metrics.age_deaths_last_turn as u32,
-                predations: delta.metrics.predations_last_turn as u32,
-                consumptions: delta.metrics.consumptions_last_turn as u32,
-                reproductions: delta.metrics.reproductions_last_turn as u32,
-            });
+                sim.foods().len(),
+            ));
         }
         delta
     }
@@ -151,20 +135,6 @@ pub(super) struct Recorder {
     pub(super) samples: Vec<EcoSample>,
     pub(super) started_turn: u64,
     pub(super) recorded_through_turn: u64,
-}
-
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-pub(super) struct EcoSample {
-    pub(super) population: u32,
-    pub(super) descendants: u32,
-    pub(super) food: u32,
-    pub(super) births: u32,
-    pub(super) deaths: u32,
-    pub(super) starvations: u32,
-    pub(super) age_deaths: u32,
-    pub(super) predations: u32,
-    pub(super) consumptions: u32,
-    pub(super) reproductions: u32,
 }
 
 fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {

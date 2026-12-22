@@ -1,4 +1,3 @@
-mod dashboards;
 mod reads;
 mod sweep;
 mod tui;
@@ -330,6 +329,46 @@ impl App {
             self.world.advance(target - current);
         }
         self.emit_turn(fmt, out)
+    }
+
+    fn watch(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
+        let (fmt, rest) = take_format(self.format, args);
+        let target: u64 = rest
+            .first()
+            .ok_or_else(|| anyhow!("watch needs a target turn"))?
+            .parse()?;
+        let mut every = self.watch_every;
+        let mut i = 1;
+        while i < rest.len() {
+            match rest[i] {
+                "--every" => {
+                    every = rest
+                        .get(i + 1)
+                        .copied()
+                        .ok_or_else(|| anyhow!("--every needs a value"))?
+                        .parse()?;
+                    i += 2;
+                }
+                other => return Err(anyhow!("unknown watch arg `{other}`")),
+            }
+        }
+        if every == 0 {
+            return Err(anyhow!("--every must be >= 1"));
+        }
+        let current = self.world.simulation().turn();
+        if target <= current {
+            return Err(anyhow!(
+                "watch target {target} must be > current turn {current}"
+            ));
+        }
+
+        while self.world.simulation().turn() < target {
+            let now = self.world.simulation().turn();
+            let step = every.min(target - now);
+            self.world.advance(step);
+            views::watch_row(&self.world.read(fmt), out)?;
+        }
+        Ok(())
     }
 
     fn emit_turn(&self, fmt: Format, out: &mut impl Write) -> Result<()> {

@@ -69,6 +69,21 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
     sorted[idx]
 }
 
+pub(super) fn downsample<T>(rows: &[T], value: impl Fn(&T) -> f64) -> Vec<f64> {
+    let buckets = rows.len().min(40);
+    (0..buckets)
+        .map(|index| {
+            let lo = index * rows.len() / buckets;
+            let hi = (index + 1) * rows.len() / buckets;
+            rows[lo..hi].iter().map(&value).sum::<f64>() / (hi - lo) as f64
+        })
+        .collect()
+}
+
+pub(super) fn spark(vals: &[f64]) -> String {
+    sparkline(&downsample(vals, |v| *v))
+}
+
 const SPARK_LEVELS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 pub fn sparkline(vals: &[f64]) -> String {

@@ -193,6 +193,14 @@ Cargo rejects crate cycles. Browser edges include type imports.
   and a grid with eight successes and four errors. Tests, lint and all query
   comparisons passed.
 
+- **Ecology** Tick ingestion now produces the recorded sample in the same
+  pass over removals. The three current-population readers share a census
+  and a typed partial scorecard. Text and JSON use the same trajectory and
+  death totals. Downsample directly into at most 40 bucket means. Sweep
+  workers still discard per-tick samples. Verified sidecar and checkpoint
+  bytes, eight reporting cutoffs, mixed and zero-length sweeps, HTTP reads,
+  stream replay, 213 queries, CLI files, tests and lint.
+
 ### Pending confirmation
 
 Keep the active 170° and 90° full apertures. The historical cone comparison
