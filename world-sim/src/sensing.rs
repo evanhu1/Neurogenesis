@@ -224,29 +224,17 @@ mod tests {
     use crate::space::Body;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
-    use types::{BrainState, FoodId, OrganismId, Orientation, Quat, SpeciesId};
+    use types::{BrainState, FoodId, OrganismId, OrganismOrigin, Orientation, Quat};
 
     fn test_organism() -> OrganismState {
         let config = config::default_world_config();
         let mut rng = ChaCha8Rng::seed_from_u64(7);
         let genome = crate::genome::generate_seed_genome(&config.seed_genome_config, &mut rng);
-        let max_health = genome.lifecycle.body_mass as f32;
         OrganismState::new(
             OrganismId(1),
-            SpeciesId(1),
             Vec3::new(1.0, 1.0, 1.0),
-            0,
-            0,
             Orientation(Quat::IDENTITY),
-            max_health,
-            max_health,
-            max_health,
-            0.0,
-            0,
-            0,
-            0,
-            0,
-            types::ActionType::Idle,
+            OrganismOrigin::Founder,
             BrainState {
                 sensory: Vec::new(),
                 inter: Vec::new(),

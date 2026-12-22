@@ -248,3 +248,17 @@ a busy machine cannot establish a performance improvement.
   matched main. Reconstructed and saved snapshots agreed. `make verify`
   passed. Dia reported that its extension was disconnected, so no browser
   inspection was possible at this stage.
+
+- **Feature ownership and births.** Checking `metrics` with `world-sim`
+  exposed E0063 on main's conditional organism initializer. An action
+  record is now a standalone type. Metrics can consume it without enabling
+  runtime collection. World-sim enables its own required type feature,
+  and both CLI sweeps and views request collection where they consume it.
+  Retained explicit Cargo feature names. The type also owns construction
+  of newborn state, including optional instrumentation. Founder and
+  offspring inputs replace a bag of independent options. Production and
+  existing fixture callers migrated together. No assertions changed.
+  The two formerly failing combinations are in `make check`. Both minimal
+  and type-only telemetry variants passed 21 tests each. The full suite,
+  lint, four replays, six sweep runs, founders, files, HTTP and streams
+  also matched.

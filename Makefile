@@ -23,6 +23,8 @@ lint: lint-comments lint-architecture lint-wire
 check:
 	cargo check --locked --workspace
 	cargo check --locked -p world-sim --no-default-features --all-targets
+	cargo check --locked -p metrics -p world-sim --all-targets
+	cargo check --locked -p world-sim --features types/instrumentation --all-targets
 
 test:
 	cargo test --locked --workspace

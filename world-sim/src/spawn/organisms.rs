@@ -15,12 +15,11 @@ impl Simulation {
         }
         let parent = &self.organisms[parent_idx];
         let mut genome = parent.genome.clone();
-        let params = OrganismSpawnParams {
-            species_id: Some(parent.species_id),
-            position,
+        let facing = parent.facing.opposite();
+        let origin = OrganismOrigin::Offspring {
+            species_id: parent.species_id,
             generation: parent.generation.saturating_add(1),
-            facing: parent.facing.opposite(),
-            starting_energy_override: Some(energy),
+            energy,
         };
         mutate_genome(
             &mut genome,
@@ -29,7 +28,7 @@ impl Simulation {
             self.config.meta_mutation_enabled,
             &mut self.rng,
         );
-        let child = self.build_organism(genome, params);
+        let child = self.build_organism(genome, position, facing, origin);
         let id = child.id;
         self.add_organism(child);
         Some(id)
@@ -50,16 +49,7 @@ impl Simulation {
                 self.founder_genome_pool[idx].clone()
             };
             let facing = self.random_facing();
-            let organism = self.build_organism(
-                genome,
-                OrganismSpawnParams {
-                    species_id: None,
-                    position,
-                    generation: 0,
-                    facing,
-                    starting_energy_override: None,
-                },
-            );
+            let organism = self.build_organism(genome, position, facing, OrganismOrigin::Founder);
             self.add_organism(organism);
         }
     }
@@ -67,40 +57,23 @@ impl Simulation {
     fn build_organism(
         &mut self,
         mut genome: OrganismGenome,
-        params: OrganismSpawnParams,
+        position: Vec3,
+        facing: Orientation,
+        origin: OrganismOrigin,
     ) -> OrganismState {
         genome.topology.vision_distance = genome
             .topology
             .vision_distance
             .clamp(MIN_VISION_DISTANCE, MAX_VISION_DISTANCE);
         genome.lifecycle.body_color = genome.lifecycle.body_color.clamped();
-        let id = self.alloc_organism_id();
-        let species_id = params.species_id.unwrap_or(SpeciesId(id.0));
-        let max_health = genome.lifecycle.body_mass as f32;
-        let starting_energy = params.starting_energy_override.unwrap_or(max_health);
-        let mut organism = OrganismState {
-            id,
-            species_id,
-            position: params.position,
-            generation: params.generation,
-            age_turns: 0,
-            facing: params.facing,
-            energy: starting_energy,
-            health: max_health,
-            max_health,
-            energy_at_last_sensing: starting_energy,
-            damage_taken_last_turn: 0.0,
-            consumptions_count: 0,
-            plant_consumptions_count: 0,
-            prey_consumptions_count: 0,
-            reproductions_count: 0,
-            last_action_taken: ActionType::Idle,
-            base_metabolic_cost: 0.0,
-            #[cfg(feature = "instrumentation")]
-            instrumentation: Default::default(),
-            brain: express_genome(&genome),
+        let mut organism = OrganismState::new(
+            self.alloc_organism_id(),
+            position,
+            facing,
+            origin,
+            express_genome(&genome),
             genome,
-        };
+        );
         refresh_organism_base_metabolic_cost(
             &mut organism,
             self.config.body_mass_metabolic_cost_coeff,

@@ -50,24 +50,6 @@ pub(super) fn test_config(world_width: u32, num_organisms: u32) -> WorldConfig {
     config
 }
 
-fn forced_brain(
-    wants_move: bool,
-    turn_left: bool,
-    turn_right: bool,
-    confidence: f32,
-) -> BrainState {
-    let preferred_action = if wants_move {
-        ActionType::Forward
-    } else if turn_left && !turn_right {
-        ActionType::TurnLeft
-    } else if turn_right && !turn_left {
-        ActionType::TurnRight
-    } else {
-        ActionType::Idle
-    };
-    forced_brain_with_action(preferred_action, confidence)
-}
-
 fn forced_brain_with_action(preferred_action: ActionType, confidence: f32) -> BrainState {
     let sensory = vec![make_sensory_neuron(
         0,
@@ -137,29 +119,19 @@ pub(super) fn make_single_action_organism(
 ) -> OrganismState {
     let energy = energy.into_energy();
     let initial_energy = if energy <= 0.0 { 10.0 } else { energy };
-    finalize_test_organism(OrganismState {
-        id: OrganismId(id),
-        species_id: types::SpeciesId(id),
+    let mut organism = OrganismState::new(
+        OrganismId(id),
         position,
-        generation: 0,
-        age_turns: 0,
         facing,
-        energy: initial_energy,
-        health: initial_energy,
-        max_health: initial_energy,
-        energy_at_last_sensing: initial_energy,
-        damage_taken_last_turn: 0.0,
-        consumptions_count: 0,
-        plant_consumptions_count: 0,
-        prey_consumptions_count: 0,
-        reproductions_count: 0,
-        last_action_taken: ActionType::Idle,
-        base_metabolic_cost: 0.0,
-        #[cfg(feature = "instrumentation")]
-        instrumentation: Default::default(),
-        brain: forced_brain_with_action(preferred_action, confidence),
-        genome: test_genome(),
-    })
+        types::OrganismOrigin::Founder,
+        forced_brain_with_action(preferred_action, confidence),
+        test_genome(),
+    );
+    organism.energy = initial_energy;
+    organism.energy_at_last_sensing = initial_energy;
+    organism.health = initial_energy;
+    organism.max_health = initial_energy;
+    finalize_test_organism(organism)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -173,31 +145,16 @@ pub(super) fn make_organism(
     confidence: f32,
     energy: impl IntoEnergy,
 ) -> OrganismState {
-    let energy = energy.into_energy();
-    let initial_energy = if energy <= 0.0 { 10.0 } else { energy };
-    finalize_test_organism(OrganismState {
-        id: OrganismId(id),
-        species_id: types::SpeciesId(id),
-        position,
-        generation: 0,
-        age_turns: 0,
-        facing,
-        energy: initial_energy,
-        health: initial_energy,
-        max_health: initial_energy,
-        energy_at_last_sensing: initial_energy,
-        damage_taken_last_turn: 0.0,
-        consumptions_count: 0,
-        plant_consumptions_count: 0,
-        prey_consumptions_count: 0,
-        reproductions_count: 0,
-        last_action_taken: ActionType::Idle,
-        base_metabolic_cost: 0.0,
-        #[cfg(feature = "instrumentation")]
-        instrumentation: Default::default(),
-        brain: forced_brain(wants_move, turn_left, turn_right, confidence),
-        genome: test_genome(),
-    })
+    let preferred_action = if wants_move {
+        ActionType::Forward
+    } else if turn_left && !turn_right {
+        ActionType::TurnLeft
+    } else if turn_right && !turn_left {
+        ActionType::TurnRight
+    } else {
+        ActionType::Idle
+    };
+    make_single_action_organism(id, position, facing, preferred_action, confidence, energy)
 }
 
 pub(super) fn configure_sim(sim: &mut Simulation, mut organisms: Vec<OrganismState>) {

@@ -6,4 +6,4 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
-types = { workspace = true, features = ["instrumentation"] }
+types.workspace = true

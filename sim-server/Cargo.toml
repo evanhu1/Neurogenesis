@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 default = []
-instrumentation = ["world-sim/instrumentation", "types/instrumentation"]
+instrumentation = ["world-sim/instrumentation"]
 
 [dependencies]
 anyhow.workspace = true

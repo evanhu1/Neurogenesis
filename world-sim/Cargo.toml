@@ -7,7 +7,7 @@ license.workspace = true
 [features]
 default = []
 profiling = ["brain/profiling"]
-instrumentation = ["brain/instrumentation", "types/instrumentation"]
+instrumentation = ["types/instrumentation"]
 
 [dependencies]
 brain.workspace = true

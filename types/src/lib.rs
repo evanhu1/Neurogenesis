@@ -75,7 +75,6 @@ impl ActionType {
     }
 }
 
-#[cfg(feature = "instrumentation")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionRecord {
     pub organism_id: OrganismId,
@@ -539,44 +538,50 @@ pub struct OrganismState {
     pub genome: OrganismGenome,
 }
 
+pub enum OrganismOrigin {
+    Founder,
+    Offspring {
+        species_id: SpeciesId,
+        generation: u64,
+        energy: f32,
+    },
+}
+
 impl OrganismState {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: OrganismId,
-        species_id: SpeciesId,
         position: Vec3,
-        generation: u64,
-        age_turns: u64,
         facing: Orientation,
-        energy: f32,
-        health: f32,
-        max_health: f32,
-        damage_taken_last_turn: f32,
-        consumptions_count: u64,
-        plant_consumptions_count: u64,
-        prey_consumptions_count: u64,
-        reproductions_count: u64,
-        last_action_taken: ActionType,
+        origin: OrganismOrigin,
         brain: BrainState,
         genome: OrganismGenome,
     ) -> Self {
+        let max_health = genome.lifecycle.body_mass as f32;
+        let (species_id, generation, energy) = match origin {
+            OrganismOrigin::Founder => (SpeciesId(id.0), 0, max_health),
+            OrganismOrigin::Offspring {
+                species_id,
+                generation,
+                energy,
+            } => (species_id, generation, energy),
+        };
         Self {
             id,
             species_id,
             position,
             generation,
-            age_turns,
+            age_turns: 0,
             facing,
             energy,
-            health,
+            health: max_health,
             max_health,
             energy_at_last_sensing: energy,
-            damage_taken_last_turn,
-            consumptions_count,
-            plant_consumptions_count,
-            prey_consumptions_count,
-            reproductions_count,
-            last_action_taken,
+            damage_taken_last_turn: 0.0,
+            consumptions_count: 0,
+            plant_consumptions_count: 0,
+            prey_consumptions_count: 0,
+            reproductions_count: 0,
+            last_action_taken: ActionType::Idle,
             base_metabolic_cost: 0.0,
             #[cfg(feature = "instrumentation")]
             instrumentation: Default::default(),
