@@ -1,118 +1,77 @@
 use super::*;
 
-pub(crate) fn mutate_add_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
-    let max_synapses = max_possible_synapses(genome.topology.num_neurons) as usize;
-    if genome.brain.edges.len() >= max_synapses {
-        genome.topology.num_synapses = genome.brain.edges.len() as u32;
-        return;
-    }
-
-    let before_len = genome.brain.edges.len();
-    super::synapse_creation::add_synapse_genes(genome, 1, rng);
-    if genome.brain.edges.len() > before_len {
-        genome.topology.num_synapses = genome.topology.num_synapses.saturating_add(1);
-        let edge = genome.brain.edges.pop().expect("edge was just appended");
-        let pos = genome.brain.edges.partition_point(|e| {
-            (e.pre_neuron_id, e.post_neuron_id) < (edge.pre_neuron_id, edge.post_neuron_id)
-        });
-        genome.brain.edges.insert(pos, edge);
+pub(super) fn mutate_remove_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
+    let edges = &mut genome.brain.edges;
+    if !edges.is_empty() {
+        edges.remove(rng.random_range(0..edges.len()));
     }
 }
 
-pub(crate) fn mutate_remove_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
-    if genome.brain.edges.is_empty() {
-        genome.topology.num_synapses = 0;
+pub(super) fn mutate_remove_neuron<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
+    if genome.brain.inter.is_empty() {
         return;
     }
-
-    let idx = rng.random_range(0..genome.brain.edges.len());
-    genome.brain.edges.remove(idx);
-    genome.topology.num_synapses = genome.topology.num_synapses.saturating_sub(1);
-}
-
-pub(crate) fn mutate_remove_neuron<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
-    if genome.topology.num_neurons == 0 {
-        return;
-    }
-
-    let previous_num_neurons = genome.topology.num_neurons;
-    let removed_inter_idx = rng.random_range(0..genome.topology.num_neurons);
-    let removed_neuron_id = inter_neuron_id(removed_inter_idx);
-
-    genome.topology.num_neurons = genome.topology.num_neurons.saturating_sub(1);
-
-    let removed_idx = removed_inter_idx as usize;
-    genome.brain.inter_biases.remove(removed_idx);
-    genome.brain.inter_log_time_constants.remove(removed_idx);
+    let index = rng.random_range(0..genome.brain.inter.len());
+    let removed = inter_neuron_id(index as u32);
+    genome.brain.inter.remove(index);
 
     genome.brain.edges.retain_mut(|edge| {
-        if edge.pre_neuron_id == removed_neuron_id || edge.post_neuron_id == removed_neuron_id {
+        if edge.pre_neuron_id == removed || edge.post_neuron_id == removed {
             return false;
         }
-
-        if edge.pre_neuron_id.0 > removed_neuron_id.0
-            && edge
-                .pre_neuron_id
-                .inter_index(previous_num_neurons as usize)
-                .is_some()
-        {
-            edge.pre_neuron_id.0 = edge.pre_neuron_id.0.saturating_sub(1);
+        for id in [&mut edge.pre_neuron_id, &mut edge.post_neuron_id] {
+            if *id > removed && id.0 < ACTION_ID_BASE {
+                id.0 -= 1;
+            }
         }
-        if edge.post_neuron_id.0 > removed_neuron_id.0
-            && edge
-                .post_neuron_id
-                .inter_index(previous_num_neurons as usize)
-                .is_some()
-        {
-            edge.post_neuron_id.0 = edge.post_neuron_id.0.saturating_sub(1);
-        }
-
         true
     });
-
-    debug_assert!(genome.brain.edges.windows(2).all(|w| {
-        (w[0].pre_neuron_id, w[0].post_neuron_id) < (w[1].pre_neuron_id, w[1].post_neuron_id)
-    }));
-    genome.topology.num_synapses = genome.brain.edges.len() as u32;
 }
 
-pub(crate) fn mutate_add_neuron_split_edge<R: Rng + ?Sized>(
+pub(super) fn mutate_add_neuron_split_edge<R: Rng + ?Sized>(
     genome: &mut OrganismGenome,
     rng: &mut R,
 ) {
-    if genome.brain.edges.is_empty() || genome.topology.num_neurons >= MAX_INTER_NEURONS {
+    let hidden = genome.brain.inter.len() as u32;
+    if genome.brain.edges.is_empty() || hidden >= MAX_INTER_NEURONS {
         return;
     }
 
-    debug_assert_eq!(
-        genome.brain.inter_biases.len(),
-        genome.topology.num_neurons as usize
-    );
-    debug_assert_eq!(
-        genome.brain.inter_log_time_constants.len(),
-        genome.topology.num_neurons as usize
-    );
+    let index = select_weighted_edge_index(&genome.brain.edges, rng);
+    let edge = genome.brain.edges[index];
 
-    let selected_idx = select_weighted_edge_index(&genome.brain.edges, rng);
-    let selected_edge = genome.brain.edges.remove(selected_idx);
-    let new_inter_id = inter_neuron_id(genome.topology.num_neurons);
+    let can_split = genome.topology.recurrent_inputs
+        || (edge.post_neuron_id.action_index().is_some()
+            && SensoryReceptor::from_neuron_id(edge.pre_neuron_id)
+                .is_some_and(|receptor| !receptor.requires_recurrence()));
+    if !can_split {
+        return;
+    }
 
-    let (new_bias, new_log_tau) = derive_split_neuron_params(&selected_edge, genome, rng);
+    let gene = derive_split_neuron_params(&edge, genome, rng);
+    let new_id = inter_neuron_id(hidden);
+    genome.brain.inter.push(gene);
+    genome.brain.edges.remove(index);
+    let incoming = SynapseGene {
+        pre_neuron_id: edge.pre_neuron_id,
+        post_neuron_id: new_id,
+        weight: 1.0,
+    };
+    let edges = &mut genome.brain.edges;
+    let pos = edges.partition_point(|e| e.key() < incoming.key());
+    edges.insert(pos, incoming);
 
-    genome.topology.num_neurons = genome.topology.num_neurons.saturating_add(1);
-    genome.brain.inter_biases.push(new_bias);
-    genome.brain.inter_log_time_constants.push(new_log_tau);
-
-    insert_split_edges(genome, &selected_edge, new_inter_id);
-
-    genome.topology.num_synapses = genome.topology.num_synapses.saturating_add(1);
+    edges.push(SynapseGene {
+        pre_neuron_id: new_id,
+        ..edge
+    });
 }
 
 fn derive_split_neuron_params<R: Rng + ?Sized>(
     edge: &SynapseGene,
     genome: &OrganismGenome,
     rng: &mut R,
-) -> (f32, f32) {
+) -> HiddenGene {
     let pre_tau = inter_log_time_constant_for_neuron(edge.pre_neuron_id, genome);
     let post_tau = inter_log_time_constant_for_neuron(edge.post_neuron_id, genome);
     let base_tau = match (pre_tau, post_tau) {
@@ -135,37 +94,10 @@ fn derive_split_neuron_params<R: Rng + ?Sized>(
         rng,
     );
 
-    (new_bias, new_log_tau)
-}
-
-fn insert_split_edges(
-    genome: &mut OrganismGenome,
-    original_edge: &SynapseGene,
-    new_inter_id: NeuronId,
-) {
-    insert_edge_sorted(
-        &mut genome.brain.edges,
-        SynapseGene {
-            pre_neuron_id: original_edge.pre_neuron_id,
-            post_neuron_id: new_inter_id,
-            weight: 1.0,
-        },
-    );
-    insert_edge_sorted(
-        &mut genome.brain.edges,
-        SynapseGene {
-            pre_neuron_id: new_inter_id,
-            post_neuron_id: original_edge.post_neuron_id,
-            weight: constrain_weight(original_edge.weight),
-        },
-    );
-}
-
-fn insert_edge_sorted(edges: &mut Vec<SynapseGene>, edge: SynapseGene) {
-    let pos = edges.partition_point(|e| {
-        (e.pre_neuron_id, e.post_neuron_id) < (edge.pre_neuron_id, edge.post_neuron_id)
-    });
-    edges.insert(pos, edge);
+    HiddenGene {
+        bias: new_bias,
+        log_time_constant: new_log_tau,
+    }
 }
 
 fn select_weighted_edge_index<R: Rng + ?Sized>(edges: &[SynapseGene], rng: &mut R) -> usize {
@@ -173,17 +105,10 @@ fn select_weighted_edge_index<R: Rng + ?Sized>(edges: &[SynapseGene], rng: &mut 
         return 0;
     }
 
-    let total_weight: f32 = edges
-        .iter()
-        .map(|edge| edge.weight.abs().max(SYNAPSE_STRENGTH_MIN))
-        .sum();
-    if !total_weight.is_finite() || total_weight <= 0.0 {
-        return rng.random_range(0..edges.len());
-    }
-
+    let total_weight: f32 = edges.iter().map(|edge| edge.weight.abs()).sum();
     let mut sample = rng.random_range(0.0..total_weight);
     for (idx, edge) in edges.iter().enumerate() {
-        sample -= edge.weight.abs().max(SYNAPSE_STRENGTH_MIN);
+        sample -= edge.weight.abs();
         if sample <= 0.0 {
             return idx;
         }
@@ -192,14 +117,7 @@ fn select_weighted_edge_index<R: Rng + ?Sized>(edges: &[SynapseGene], rng: &mut 
     edges.len() - 1
 }
 
-pub(super) fn inter_log_time_constant_for_neuron(
-    neuron_id: NeuronId,
-    genome: &OrganismGenome,
-) -> Option<f32> {
-    let inter_idx = neuron_id.inter_index(genome.topology.num_neurons as usize)?;
-    genome
-        .brain
-        .inter_log_time_constants
-        .get(inter_idx)
-        .copied()
+fn inter_log_time_constant_for_neuron(neuron_id: NeuronId, genome: &OrganismGenome) -> Option<f32> {
+    let idx = neuron_id.inter_index(genome.brain.inter.len())?;
+    Some(genome.brain.inter[idx].log_time_constant)
 }

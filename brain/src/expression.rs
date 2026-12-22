@@ -1,27 +1,20 @@
 use super::*;
 
 pub fn express_genome(genome: &OrganismGenome) -> BrainState {
-    let num_inter = genome.topology.num_neurons as usize;
-    debug_assert_eq!(genome.brain.inter_biases.len(), num_inter);
-    debug_assert_eq!(genome.brain.inter_log_time_constants.len(), num_inter);
-
     let sensory = SensoryReceptor::ordered()
         .enumerate()
         .map(|(idx, receptor)| make_sensory_neuron(idx as u32, receptor))
         .collect::<Vec<_>>();
 
-    let mut inter = Vec::with_capacity(num_inter);
-    for i in 0..genome.topology.num_neurons {
-        let idx = i as usize;
-        let bias = genome.brain.inter_biases[idx];
-        let log_time_constant = genome.brain.inter_log_time_constants[idx];
+    let mut inter = Vec::with_capacity(genome.brain.inter.len());
+    for (i, gene) in genome.brain.inter.iter().enumerate() {
         let alpha = if genome.topology.recurrent_inputs {
-            inter_alpha_from_log_time_constant(log_time_constant)
+            inter_alpha_from_log_time_constant(gene.log_time_constant)
         } else {
             1.0
         };
         inter.push(InterNeuronState {
-            neuron: make_neuron(inter_neuron_id(i), NeuronType::Inter, bias),
+            neuron: make_neuron(inter_neuron_id(i as u32), NeuronType::Inter, gene.bias),
             state: 0.0,
             alpha,
             synapses: Vec::new(),
@@ -63,7 +56,7 @@ pub fn make_sensory_neuron(id: u32, receptor: SensoryReceptor) -> SensoryNeuronS
 pub fn make_action_neuron(id: u32, action_type: ActionType) -> ActionNeuronState {
     ActionNeuronState {
         neuron_id: NeuronId(id),
-        logit: 0.0,
+        activation: 0.0,
         action_type,
     }
 }
@@ -83,12 +76,7 @@ fn wire_birth_synapses_from_genome(
             let Some(pre) = sensory.get_mut(edge.pre_neuron_id.0 as usize) else {
                 continue;
             };
-            if !genome.topology.recurrent_inputs
-                && matches!(
-                    pre.receptor,
-                    SensoryReceptor::LastActionForward | SensoryReceptor::LastActionEat
-                )
-            {
+            if !genome.topology.recurrent_inputs && pre.receptor.requires_recurrence() {
                 continue;
             }
             pre.synapses.push(runtime_edge_from_gene(edge));

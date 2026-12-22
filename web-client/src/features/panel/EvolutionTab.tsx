@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { GenomeView } from '../../types';
-import { Facts, Section } from '../../ui/controls';
-import { int, num, percent, words } from '../../ui/format';
+import { Section } from '../../ui/controls';
+import { int, num, percent } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
@@ -12,11 +12,7 @@ const traitLabels: Record<string, string> = {
   vision_distance: 'Vision range',
   body_mass: 'Body mass',
   max_organism_age: 'Maximum age',
-  age_of_maturity: 'Age of maturity',
   hebb_eta_gain: 'Learning rate',
-  juvenile_eta_scale: 'Learning boost when young',
-  max_weight_delta_per_tick: 'Largest weight change',
-  synapse_prune_threshold: 'Pruning threshold',
   eligibility_retention: 'Memory trace',
 };
 
@@ -79,7 +75,6 @@ function Traits({ genome }: { genome: GenomeView }) {
   const drifted = genome.baseline_turn != null;
   const traits = Object.entries(genome.genes).filter(([name, gene]) => name !== 'recurrent_inputs' && gene.stats);
   const recurrence = genome.genes.recurrent_inputs?.stats?.mean;
-  const rates = Object.entries(genome.mutation_rates).sort((a, b) => b[1].mean - a[1].mean);
   return (
     <Section title="Inherited traits" aside={drifted && `Change since turn ${int(genome.baseline_turn)}`}>
       <table className="w-full tabular-nums">
@@ -109,10 +104,6 @@ function Traits({ genome }: { genome: GenomeView }) {
       {recurrence != null && (
         <p className="mt-3 text-mist"><span className="font-semibold text-foam">{percent(recurrence)}</span> carry the gene for recurrent connections.</p>
       )}
-      <details className="mt-3">
-        <summary className="cursor-pointer list-none text-mist underline underline-offset-2 hover:text-foam">Mean mutation rates</summary>
-        <div className="mt-2.5"><Facts rows={rates.map(([name, { mean }]) => [words(name), mean ? num(mean) : 'Off'])} /></div>
-      </details>
     </Section>
   );
 }

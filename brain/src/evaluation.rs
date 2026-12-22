@@ -1,9 +1,8 @@
 use super::*;
 
-pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) -> BrainEvaluation {
-    let mut result = BrainEvaluation::default();
-    debug_assert_eq!(organism.genome.brain.action_biases.len(), ACTION_COUNT);
-    let action_bias_values = &organism.genome.brain.action_biases[..ACTION_COUNT];
+pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) -> u64 {
+    let mut synapse_ops = 0;
+    let action_bias_values = &organism.genome.brain.action_biases;
     let brain = &mut organism.brain;
 
     #[cfg(feature = "profiling")]
@@ -21,17 +20,17 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
             continue;
         }
         let (inter_edges, action_edges) = sensory.synapses.split_at(sensory.action_synapse_start);
-        result.synapse_ops += accumulate_inter_inputs(
+        synapse_ops += accumulate_inter_inputs(
             inter_edges,
             sensory.neuron.activation,
             &mut scratch.inter_inputs,
         );
-        result.synapse_ops +=
+        synapse_ops +=
             accumulate_action_inputs(action_edges, sensory.neuron.activation, &mut action_inputs);
     }
     for inter in &brain.inter {
         let (inter_edges, _) = inter.synapses.split_at(inter.action_synapse_start);
-        result.synapse_ops += accumulate_inter_inputs(
+        synapse_ops += accumulate_inter_inputs(
             inter_edges,
             inter.neuron.activation,
             &mut scratch.inter_inputs,
@@ -54,7 +53,7 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
     let stage_started = Instant::now();
     for inter in &brain.inter {
         let (_, action_edges) = inter.synapses.split_at(inter.action_synapse_start);
-        result.synapse_ops +=
+        synapse_ops +=
             accumulate_action_inputs(action_edges, inter.neuron.activation, &mut action_inputs);
     }
     #[cfg(feature = "profiling")]
@@ -65,63 +64,26 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
     for (idx, input) in action_inputs.iter_mut().enumerate() {
         *input += action_bias_values[idx];
     }
-    result.action_logits = action_inputs;
-    for (idx, action) in brain.action.iter_mut().enumerate() {
-        debug_assert_eq!(action.action_type.neuron_index(), Some(idx));
-        action.logit = action_inputs[idx];
-    }
+    set_motor_activations(brain, action_inputs);
     #[cfg(feature = "profiling")]
     profiling::record_brain_stage(BrainStage::ActionActivationResolve, stage_started.elapsed());
 
-    result
+    synapse_ops
 }
 
-pub fn action_weights(
-    action_logits: Option<[f32; ACTION_COUNT]>,
-    action_temperature: f32,
-    reproduction_available: bool,
-) -> ([f32; ACTION_COUNT], f32, f32) {
-    let mut logits = action_logits.unwrap_or([0.0; ACTION_COUNT]);
-    let idle_bias = if action_logits.is_some() {
-        EXPLICIT_IDLE_LOGIT_BIAS
-    } else {
-        0.0
-    };
-    if !reproduction_available {
-        logits[ActionType::Reproduce.neuron_index().unwrap()] = f32::NEG_INFINITY;
+pub fn set_motor_activations(brain: &mut BrainState, inputs: [f32; ACTION_COUNT]) {
+    let [thrust, yaw, pitch, mouth, reproduce] = inputs;
+    let scale = (yaw * yaw + pitch * pitch).sqrt().max(1.0);
+    let bounded = [
+        thrust.clamp(0.0, 1.0),
+        yaw / scale,
+        pitch / scale,
+        mouth.clamp(-1.0, 1.0),
+        reproduce.clamp(0.0, 1.0),
+    ];
+    for (neuron, activation) in brain.action.iter_mut().zip(bounded) {
+        neuron.activation = activation;
     }
-    let temperature = action_temperature.max(MIN_ACTION_TEMPERATURE);
-    let max_logit = logits.iter().copied().fold(idle_bias, f32::max);
-    let mut weights = [0.0_f32; ACTION_COUNT];
-    let mut weight_sum = 0.0_f32;
-    for (idx, logit) in logits.iter().copied().enumerate() {
-        let scaled = (logit - max_logit) / temperature;
-        let weight = scaled.exp();
-        weights[idx] = weight;
-        weight_sum += weight;
-    }
-    let idle_weight = ((idle_bias - max_logit) / temperature).exp();
-    weight_sum += idle_weight;
-    (weights, idle_weight, weight_sum)
-}
-
-pub fn sample_action_from_logits(
-    action_logits: Option<[f32; ACTION_COUNT]>,
-    action_temperature: f32,
-    reproduction_available: bool,
-    action_sample: f32,
-) -> ActionType {
-    let (weights, _, weight_sum) =
-        action_weights(action_logits, action_temperature, reproduction_available);
-    let sample = action_sample.clamp(0.0, 1.0 - f32::EPSILON) * weight_sum;
-    let mut cumulative = 0.0_f32;
-    for (idx, weight) in weights.iter().copied().enumerate() {
-        cumulative += weight;
-        if sample < cumulative {
-            return ActionType::ALL[idx];
-        }
-    }
-    ActionType::Idle
 }
 
 fn accumulate_inter_inputs(

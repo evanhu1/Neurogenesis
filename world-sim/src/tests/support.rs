@@ -50,7 +50,10 @@ pub(super) fn test_config(world_width: u32, num_organisms: u32) -> WorldConfig {
     config
 }
 
-fn forced_brain_with_action(preferred_action: ActionType, confidence: f32) -> BrainState {
+fn forced_brain_with_action(
+    preferred_action: Option<(ActionType, f32)>,
+    confidence: f32,
+) -> BrainState {
     let sensory = vec![make_sensory_neuron(
         0,
         SensoryReceptor::Vision {
@@ -67,10 +70,9 @@ fn forced_brain_with_action(preferred_action: ActionType, confidence: f32) -> Br
         .map(|(idx, action_type)| SynapseEdge {
             pre_neuron_id: inter_id,
             post_neuron_id: NeuronId(2000 + idx as u32),
-            weight: if action_type == preferred_action {
-                8.0
-            } else {
-                -8.0
+            weight: match preferred_action {
+                Some((motor, sign)) if motor == action_type => 8.0 * sign,
+                _ => 0.0,
             },
             eligibility: 0.0,
             pending_coactivation: 0.0,
@@ -113,7 +115,7 @@ pub(super) fn make_single_action_organism(
     id: u64,
     position: Vec3,
     facing: Orientation,
-    preferred_action: ActionType,
+    preferred_action: Option<(ActionType, f32)>,
     confidence: f32,
     energy: impl IntoEnergy,
 ) -> OrganismState {
@@ -146,13 +148,13 @@ pub(super) fn make_organism(
     energy: impl IntoEnergy,
 ) -> OrganismState {
     let preferred_action = if wants_move {
-        ActionType::Forward
+        Some((ActionType::Thrust, 1.0))
     } else if turn_left && !turn_right {
-        ActionType::TurnLeft
+        Some((ActionType::Yaw, -1.0))
     } else if turn_right && !turn_left {
-        ActionType::TurnRight
+        Some((ActionType::Yaw, 1.0))
     } else {
-        ActionType::Idle
+        None
     };
     make_single_action_organism(id, position, facing, preferred_action, confidence, energy)
 }
@@ -173,7 +175,6 @@ pub(super) fn configure_sim(sim: &mut Simulation, mut organisms: Vec<OrganismSta
         .max()
         .map_or(0, |max_id| max_id + 1);
     sim.food_regrowth_schedule.clear();
-    sim.terrain.clear();
     sim.space = Space::new(&sim.config);
     for o in &sim.organisms {
         assert!(!sim.space.blocked(o.position, ORGANISM_RADIUS));
@@ -186,17 +187,6 @@ pub(super) fn configure_sim(sim: &mut Simulation, mut organisms: Vec<OrganismSta
 
 pub(super) const FORWARD: Orientation = Orientation(Quat::IDENTITY);
 pub(super) const POS_Y: Orientation = Orientation(Quat::from_xyzw(0.5, 0.5, 0.5, 0.5));
-
-pub(super) fn terrain(sim: &mut Simulation, position: Vec3, terrain_type: TerrainType) {
-    let t = TerrainBody {
-        position,
-        radius: 0.45,
-        terrain_type,
-        visual: types::terrain_visual(terrain_type),
-    };
-    sim.space.insert(Body::terrain(sim.terrain.len(), &t));
-    sim.terrain.push(t);
-}
 
 pub(super) fn plant(sim: &mut Simulation, position: Vec3) {
     let f = FoodState {

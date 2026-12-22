@@ -59,11 +59,12 @@ The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
 - **Ecology** shows population, food and causes of death. **Behavior** reports
   meals, attacks and survival. **Evolution** shows lineages, generations and
   inherited traits. **Find** accepts predicates such as `reproduction_ready == 1`.
-- Green rosettes are plants, amber remains are edible, rocks block movement,
-  and red spines damage organisms. Toggle layers to look past obstructions.
+- Green rosettes are plants and amber remains are edible carrion. Only food
+  and organisms occupy space.
 - The lineage chart in **Evolution** stacks the share of organisms by founder
   lineage. Click a band or a name to follow a living member, then **Next member**
-  to visit the others. The chart follows the stream. Historical charts update when the world is saved.
+  to visit the others. The chart follows the stream. Historical charts update
+  when the world is saved.
 
 The server keeps worlds in `artifacts/worlds/` by default. The browser remembers
 the most recently opened world. The menu at the top left creates and opens
@@ -86,8 +87,7 @@ with a fixed genome rejects a second set of founders from the browser.
 
 The canonical parameters live in [config/world.toml](config/world.toml) and
 [config/seed_genome.toml](config/seed_genome.toml). The default habitat is a
-cube 40 units across with 2,000 founders. Plant energy, action costs, temperature
-and density are tuned for encounters in three dimensions. Movement is free
+cube 40 units across with 2,000 founders. Organisms move freely
 along all three axes. The simulation has no gravity or fluid dynamics.
 
 - **Geometry.** Positions are floating-point `[x, y, z]` coordinates. Crossing
@@ -104,36 +104,64 @@ along all three axes. The simulation has no gravity or fluid dynamics.
   align interactions with the central visual sector.
 - The **brain** has 43 input slots. The 36 visual channels are joined by
   contact ahead, energy, health, energy change, reproduction readiness and
-  two previous-action inputs. Eight output logits compete with an implicit
-  idle choice. Optional Hebbian learning changes weights during life.
-- **Recurrence** starts off in freshly generated founders. The inherited
-  `recurrent_inputs` switch starts with a 1% chance of flipping at each birth.
-  When off, the previous Forward and Eat inputs read zero, hidden neurons
-  replace their state each turn, and hidden-to-hidden edges stay dormant.
-  When on, those inputs and any inherited recurrent connections are available,
-  and hidden neurons can integrate over time. A new organism starts with fresh
-  neural state. Explicitly saved founders preserve the switch they evolved.
-- **Actions.** Each decision selects idle, yaw left/right, pitch up/down,
-  forward, eat, attack or reproduce. The selected motor output sets the stride
-  or turning angle continuously. Movement conflicts favor higher confidence,
-  with ties resolved by organism ID.
-- **Ecology.** Fertility determines plant sites. Eaten plants regrow at their
-  original coordinates after a delay, waiting when occupied. Large organisms
-  pay higher metabolic costs. Body color is a visual trait only. Attacks can
-  transfer retained energy on a kill. Old age and hazards can leave carrion.
-- **Reproduction** is an immediate, even energy split. A parent needs space
-  for offspring and one body mass of energy after paying the action cost.
-  With the initial mass and cost this requires 300.4 energy at decision time.
-  The readiness input signals both conditions. If a prior birth claims the
-  last opening, Reproduce is excluded before action sampling. A newborn
-  inherits a mutated genome and acts starting next turn. Age of maturity
-  controls the learning schedule and pruning only.
+  two feedback inputs. Five motor neurons activate independently. All five
+  can fire in one turn. Zero effort means rest.
+- **Recurrence** starts off in generated founders. A gene with a 1% default
+  flip probability per birth enables both previous thrust and signed mouth
+  commands, along with hidden recurrence. With the gene off these inputs read
+  zero, hidden-to-hidden links stay dormant and hidden state resets each tick.
+- **Movement.** Thrust ranges from 0 to 1 world unit per turn. Yaw and pitch
+  share one 45° turn limit. Positive yaw steers right and positive pitch steers
+  up. The organism turns once, then moves along its new heading. Higher thrust
+  wins conflicting paths, with ties resolved by organism ID.
+- **Mouth.** Positive drive attempts to eat and negative drive attempts to
+  attack. Magnitude sets the chance per turn. A drive of −1 always attempts
+  an attack. A bite uses the closest target inside the cone after movement.
+  A blocked organism can still bite. An escaping target can move out of reach.
+- **Energy.** Each unit of thrust, full turn, mouth attempt and split costs
+  `motor_energy_cost`, initially 0.4. A half stride plus a quarter turn costs
+  0.3. A failed bite or blocked stride still costs energy. Health recovers by
+  up to 10% of maximum health per turn, falling linearly to zero recovery at
+  one unit of total effort. Passive metabolism applies even at rest.
+- **Reproduction.** The fifth output independently sets the probability of a
+  split when eligible. At sensing a parent needs an open site and one body
+  mass of energy plus the split fee. After charging the other motors, the
+  simulator rechecks funding and resolves site claims in ID order before
+  movement. A successful split divides the remaining energy evenly. The child
+  first acts next turn.
+- **Ecology.** Eaten plants regrow at fertile sites after a delay, waiting
+  while occupied. Larger bodies cost more to maintain. Body color is visual.
+  Kills can transfer retained energy or leave carrion. Old age can also leave
+  carrion.
+
+The founder settings in `config/seed_genome.toml` specify the initial number
+of hidden neurons and connections. Each genome then stores the actual hidden
+neurons, five motor biases and a sorted list of connections. The inspector
+shows both inherited and expressed link counts. Dormant connections and links
+pruned during life remain heritable.
+
+- **At birth**, the shared `[evolution]` settings in `config/world.toml`
+  control mutation. The weight operation has a 50% chance of firing and
+  changes one existing link. Other operations have independent draws.
+  With recurrence off, inserting a hidden neuron requires a direct connection
+  from an enabled sensor to a motor. An ineligible draw leaves the link
+  intact. Body mass, lifespan, visible color and vision range still evolve.
+- **During life**, the learning gain and eligibility trace retention come from
+  the genome. The world's `[learning]` settings double the gain before age 50,
+  limit each weight change to 0.05 per turn, and allow pruning every ten turns
+  from age 50. Learning age has no effect on reproductive readiness. Offspring
+  express their own wiring with fresh state.
+- **For comparisons**, `--set global_mutation_rate_modifier=0` makes an
+  exact inherited copy at every birth. Learning still runs. Use
+  `--set runtime_plasticity_enabled=false` to disable it separately.
 
 The canonical tick order is in
 [Simulation::tick](world-sim/src/turn/mod.rs). The same configuration,
 founder set and seed reproduce the same trajectory on the same build. Saving
-and resuming preserves the random generator, plasticity, survival cohorts and
-plant regrowth. The metric sidecar is bound to the exact world bytes.
+and resuming preserves plasticity, survival cohorts and plant regrowth.
+Founder placement, genome sampling and plant randomness use separate streams.
+Each mutation stream uses the world seed, parent ID and that parent's birth
+count. The metric sidecar is bound to the exact world bytes.
 
 ## Run headless
 

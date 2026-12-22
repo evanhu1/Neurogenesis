@@ -5,12 +5,11 @@ use brain::genome::{generate_seed_genome, mutate_genome};
 use rand::Rng;
 use types::{
     FoodId, FoodKind, FoodState, OrganismGenome, OrganismId, OrganismOrigin, OrganismState,
-    Orientation, Quat, Vec3, MAX_VISION_DISTANCE, MIN_VISION_DISTANCE, ORGANISM_RADIUS,
+    Orientation, Quat, Vec3, ORGANISM_RADIUS,
 };
 
 mod food;
 mod organisms;
-mod world;
 
 pub(crate) use food::CORPSE_ENERGY_RETENTION;
 

@@ -46,12 +46,14 @@ The following invariants explain changes that would otherwise look local.
 
 - Keep inherited synapses sorted and unique by source then destination.
   Mutation, partitioned expression and runtime updates rely on that order.
-  Repairing malformed founders uses an independent random stream. A zero
-  mutation rate stays disabled through meta-mutation.
-- Keep action ordering stable, with idle represented separately during
-  sampling. Mask unavailable reproduction before normalizing logits. The
-  network uses a bounded rational approximation for hidden activations.
-  Retain floating-point operation order when comparing replay trajectories.
+  Validate founders before expression. World-level settings govern mutation.
+  A zero global modifier preserves inherited genes. Mutation draws depend on
+  the world seed, parent ID and number of prior births by that parent.
+- Motor order is thrust, yaw, pitch, mouth and reproduction. Motion uses the
+  bounded activations directly. Independent draws for mouth and reproduction
+  keep the cost proportional to the number of issued discrete commands.
+  Use one local rotation and the new heading for thrust. Reserve birth sites
+  before movement and resolve mouth targets after movement.
 - Preserve the serialized learning traces and means across checkpoint loads.
   Worker scratch, spatial acceleration and thread pools can be rebuilt.
   Join observations by organism ID because deaths compact the population.

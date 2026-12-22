@@ -3,9 +3,9 @@ import { BrainRenderer } from '../../rendering/BrainRenderer';
 import type { OrganismState } from '../../types';
 import { Button, CloseIcon, Section } from '../../ui/controls';
 
-type Props = { organism: OrganismState; activeActionNeuronId: number | null };
+type Props = { organism: OrganismState };
 
-function BrainCanvas({ organism, activeActionNeuronId, interactive, allInputs }: Props & {
+function BrainCanvas({ organism, interactive, allInputs }: Props & {
   interactive: boolean;
   allInputs: boolean;
 }) {
@@ -22,8 +22,8 @@ function BrainCanvas({ organism, activeActionNeuronId, interactive, allInputs }:
   useEffect(() => {
     const { brain } = organism;
     const sensory = allInputs ? brain.sensory : brain.sensory.filter(s => s.synapses.length > 0);
-    rendererRef.current?.setBrain({ ...brain, sensory }, activeActionNeuronId, organism.genome.brain.action_biases, organism.id);
-  }, [organism, activeActionNeuronId, allInputs, interactive]);
+    rendererRef.current?.setBrain({ ...brain, sensory }, organism.genome.brain.action_biases, organism.id);
+  }, [organism, allInputs, interactive]);
   return (
     <canvas ref={canvasRef} role="img" aria-label={`Neural network of organism ${organism.id}`}
       className={`block h-full w-full ${interactive ? 'cursor-grab active:cursor-grabbing' : ''}`} />
@@ -35,7 +35,7 @@ function Key() {
     <div className="flex gap-4 text-xs text-mist">
       <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-sea" />Excites</span>
       <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-ember" />Inhibits</span>
-      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-lamp" />Chosen action</span>
+      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-lamp" />Active motor</span>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 use super::support::*;
 use super::*;
-use brain::{ACTION_ID_BASE, INTER_ID_BASE};
+use brain::INTER_ID_BASE;
 
 #[test]
 fn spawn_order_is_deterministic_under_limited_space() {
@@ -62,39 +62,21 @@ fn spawn_order_is_deterministic_under_limited_space() {
 fn reproduction_offspring_behavior_starts_from_genome_not_parent_runtime_state() {
     let cfg = test_config(8, 1);
     let mut sim = Simulation::new(cfg, 31).expect("simulation should initialize");
-    let mut parent = make_single_action_organism(
-        0,
-        Vec3::new(3.0, 3.0, 0.0),
-        FORWARD,
-        ActionType::Idle,
-        0.8,
-        500.0,
-    );
-    parent.genome.brain.inter_biases = vec![0.9];
-    parent.genome.brain.inter_log_time_constants = vec![0.0];
-    parent.genome.brain.edges = ActionType::ALL
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(idx, action_type)| SynapseGene {
-            pre_neuron_id: NeuronId(INTER_ID_BASE),
-            post_neuron_id: NeuronId(ACTION_ID_BASE + idx as u32),
-            weight: if action_type == ActionType::TurnLeft {
-                1.5
-            } else {
-                -1.5
-            },
-        })
-        .collect();
-    parent.genome.topology.num_synapses = parent.genome.brain.edges.len() as u32;
+    let mut parent =
+        make_single_action_organism(0, Vec3::new(3.0, 3.0, 0.0), FORWARD, None, 0.8, 500.0);
+    parent.genome.brain.inter = vec![types::HiddenGene {
+        bias: 0.9,
+        log_time_constant: 0.0,
+    }];
+    parent.genome.brain.edges = vec![SynapseGene {
+        pre_neuron_id: NeuronId(INTER_ID_BASE),
+        post_neuron_id: types::action_neuron_id(ActionType::Yaw.index()),
+        weight: -1.5,
+    }];
     parent.brain.inter[0].neuron.activation = 1.0;
     parent.brain.inter[0].state = 1.0;
     for action_neuron in &mut parent.brain.action {
-        action_neuron.logit = if action_neuron.action_type == ActionType::Forward {
-            10.0
-        } else {
-            -10.0
-        };
+        action_neuron.activation = f32::from(action_neuron.action_type == ActionType::Thrust);
     }
     configure_sim(&mut sim, vec![parent]);
 
@@ -116,17 +98,11 @@ fn reproduction_offspring_behavior_starts_from_genome_not_parent_runtime_state()
         .iter()
         .find(|organism| organism.id == child_id)
         .expect("spawned child should still exist");
-    assert_eq!(child.last_action_taken, ActionType::TurnLeft);
-    let logit = child
-        .brain
-        .action
-        .iter()
-        .find(|a| a.action_type == ActionType::TurnLeft)
-        .unwrap()
-        .logit;
-    let strength = (0.75 + logit * 0.25).clamp(0.5, 1.0);
+    let yaw = child.brain.action[ActionType::Yaw.index()].activation;
+    assert!(yaw < 0.0);
+    assert_eq!(child.last_motors.yaw, yaw);
     assert_eq!(
         child.facing,
-        initial_facing.yaw(-std::f32::consts::FRAC_PI_4 * strength)
+        initial_facing.yaw(std::f32::consts::FRAC_PI_4 * yaw)
     );
 }

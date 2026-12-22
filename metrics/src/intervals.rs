@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
-use types::{ActionRecord, ActionType, FoodKind};
+use types::{ActionRecord, FoodKind, MouthAction};
 
 pub const SURVIVAL_AGE: usize = 100;
 
@@ -126,11 +126,11 @@ impl IntervalSeries {
         c.organism_turns += 1;
         if record.prey_in_reach {
             c.prey_opportunities += 1;
-            c.attacks_in_reach += u64::from(record.selected_action == ActionType::Attack);
+            c.attacks_in_reach += u64::from(record.motors.mouth == Some(MouthAction::Attack));
         }
         match record.meal {
             Some(FoodKind::Plant) => c.plant_meals += 1,
-            Some(FoodKind::Corpse) if record.selected_action == ActionType::Attack => {
+            Some(FoodKind::Corpse) if record.motors.mouth == Some(MouthAction::Attack) => {
                 c.prey_meals += 1
             }
             Some(FoodKind::Corpse) => c.carrion_meals += 1,

@@ -13,8 +13,8 @@ const receptorLabels: Partial<Record<SensoryNeuronState['receptor_type'], string
   ContactAhead: 'Contact ahead',
   EnergyDelta: 'Energy change',
   ReproductionReady: 'Can reproduce',
-  LastActionForward: 'Just moved',
-  LastActionEat: 'Just ate',
+  LastThrust: 'Prior thrust',
+  LastMouth: 'Prior mouth',
 };
 
 type BrainNode = {
@@ -38,7 +38,6 @@ export type BrainLayout = {
 
 export function computeBrainLayout(
   brain: BrainState,
-  activeActionNeuronId: NeuronId | null,
   actionBiases: readonly number[],
 ): BrainLayout {
   const positions = new Map<NeuronId, BrainNode>();
@@ -66,8 +65,8 @@ export function computeBrainLayout(
   });
   brain.action.forEach((a, i) => {
     positions.set(a.neuron_id, {
-      id: a.neuron_id, type: 'action', label: words(a.action_type), color: FOAM, value: a.logit, bias: actionBiases[i],
-      x: end, y: y(i, brain.action.length), isActive: activeActionNeuronId === a.neuron_id,
+      id: a.neuron_id, type: 'action', label: words(a.action_type), color: FOAM, value: a.activation, bias: actionBiases[i],
+      x: end, y: y(i, brain.action.length), isActive: a.activation !== 0,
     });
   });
   return { positions, bounds: { minX: -188, minY: -28, maxX: end + 142, maxY: height + 56 } };
@@ -271,7 +270,7 @@ export function renderBrain(
     ctx.fillStyle = HULL;
     ctx.fill();
     const color = node.isActive ? LAMP : node.color;
-    ctx.globalAlpha = node.type === 'action' ? Number(node.isActive) : Math.min(1, Math.abs(node.value));
+    ctx.globalAlpha = Math.min(1, Math.abs(node.value));
     ctx.fillStyle = color;
     ctx.fill();
     ctx.globalAlpha = 1;
@@ -298,7 +297,7 @@ export function renderBrain(
         ctx.strokeText(text, x, y);
         ctx.fillText(text, x, y);
       };
-      const valueLabel = node.type === 'action' ? 'score' : 'activation';
+      const valueLabel = node.type === 'action' ? 'drive' : 'activation';
       print(`${valueLabel} ${node.value.toFixed(2)}`, metricsY);
       if (node.bias != null) print(`bias ${node.bias.toFixed(2)}`, metricsY + 16);
       if (node.timeConstant != null) print(`τ ${formatTimeConstant(node.timeConstant)}`, metricsY + 32);

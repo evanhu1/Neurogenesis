@@ -2,8 +2,8 @@
 pub mod profiling;
 mod space;
 pub use config::{
-    SeedGenomeConfig, WorldConfig, MAX_BODY_MASS, MAX_VISION_DISTANCE, MIN_BODY_MASS,
-    MIN_VISION_DISTANCE,
+    EvolutionConfig, LearningConfig, SeedGenomeConfig, WorldConfig, MAX_BODY_MASS,
+    MAX_MUTATED_LIFESPAN, MAX_VISION_DISTANCE, MIN_BODY_MASS, MIN_VISION_DISTANCE,
 };
 use serde::{Deserialize, Serialize};
 pub use space::*;
@@ -36,38 +36,20 @@ pub enum FoodKind {
     Corpse,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
 pub enum ActionType {
-    #[default]
-    Idle,
-    TurnLeft,
-    TurnRight,
-    PitchUp,
-    PitchDown,
-    Forward,
-    Eat,
-    Attack,
+    Thrust,
+    Yaw,
+    Pitch,
+    Mouth,
     Reproduce,
 }
+
 impl ActionType {
-    pub const ALL: &'static [Self] = match Self::VARIANTS {
-        [Self::Idle, actions @ ..] => actions,
-        _ => panic!("idle must be the first action"),
-    };
+    pub const ALL: &'static [Self] = Self::VARIANTS;
 
-    pub const fn neuron_index(self) -> Option<usize> {
-        (self as usize).checked_sub(1)
-    }
-
-    pub const fn can_fail(self) -> bool {
-        matches!(
-            self,
-            ActionType::Forward | ActionType::Eat | ActionType::Attack
-        )
-    }
-
-    pub fn neuron_id(self) -> Option<NeuronId> {
-        self.neuron_index().map(action_neuron_id)
+    pub const fn index(self) -> usize {
+        self as usize
     }
 
     pub fn from_neuron_id(id: NeuronId) -> Option<Self> {
@@ -75,11 +57,44 @@ impl ActionType {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum MouthAction {
+    Eat,
+    Attack,
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct MotorCommand {
+    pub thrust: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub mouth: Option<MouthAction>,
+    pub reproduce: bool,
+}
+
+impl MotorCommand {
+    pub fn effort(self) -> f32 {
+        self.thrust
+            + (self.yaw * self.yaw + self.pitch * self.pitch).sqrt()
+            + f32::from(self.mouth.is_some())
+            + f32::from(self.reproduce)
+    }
+
+    pub fn count(self) -> u64 {
+        u64::from(self.thrust > 0.0)
+            + u64::from(self.yaw != 0.0)
+            + u64::from(self.pitch != 0.0)
+            + u64::from(self.mouth.is_some())
+            + u64::from(self.reproduce)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionRecord {
     pub organism_id: OrganismId,
-    pub selected_action: ActionType,
-    pub action_failed: bool,
+    pub motors: MotorCommand,
+    pub moved: bool,
+    pub mouth_succeeded: bool,
     pub reproduction_available: bool,
     pub prey_in_reach: bool,
     pub meal: Option<FoodKind>,
@@ -143,20 +158,6 @@ impl VisualProperties {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum EntityType {
-    Food,
-    Organism,
-    Wall,
-    Spikes,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum TerrainType {
-    Spikes,
-    Mountain,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "entity_type", content = "id")]
 pub enum EntityId {
     Organism(OrganismId),
@@ -197,20 +198,24 @@ pub enum SensoryReceptor {
     Energy,
     Health,
     EnergyDelta,
-    LastActionForward,
-    LastActionEat,
+    LastThrust,
+    LastMouth,
     ReproductionReady,
 }
 
 impl SensoryReceptor {
+    pub fn requires_recurrence(self) -> bool {
+        matches!(self, Self::LastThrust | Self::LastMouth)
+    }
+
     pub const VISION_CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
     const SCALARS: &'static [Self] = &[
         Self::ContactAhead,
         Self::Energy,
         Self::Health,
         Self::EnergyDelta,
-        Self::LastActionForward,
-        Self::LastActionEat,
+        Self::LastThrust,
+        Self::LastMouth,
         Self::ReproductionReady,
     ];
     pub const SCALAR_NEURON_COUNT: u32 = Self::SCALARS.len() as u32;
@@ -277,8 +282,8 @@ mod tests {
             SensoryReceptor::Energy,
             SensoryReceptor::Health,
             SensoryReceptor::EnergyDelta,
-            SensoryReceptor::LastActionForward,
-            SensoryReceptor::LastActionEat,
+            SensoryReceptor::LastThrust,
+            SensoryReceptor::LastMouth,
             SensoryReceptor::ReproductionReady,
         ]);
         assert_eq!(receptors, expected);
@@ -307,105 +312,73 @@ impl NeuronId {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TopologyGenes {
-    pub num_neurons: u32,
-    pub num_synapses: u32,
     pub vision_distance: u32,
     pub recurrent_inputs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct LifecycleGenes {
     pub body_color: RgbColor,
-    #[serde(default = "default_age_of_maturity")]
-    pub age_of_maturity: u32,
+
     pub body_mass: u32,
-    #[serde(default = "default_max_organism_age")]
     pub max_organism_age: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct PlasticityGenes {
-    #[serde(default)]
     pub hebb_eta_gain: f32,
-    #[serde(default = "default_juvenile_eta_scale")]
-    pub juvenile_eta_scale: f32,
-    #[serde(default = "default_eligibility_retention")]
     pub eligibility_retention: f32,
-    #[serde(default = "default_max_weight_delta_per_tick")]
-    pub max_weight_delta_per_tick: f32,
-    #[serde(default)]
-    pub synapse_prune_threshold: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct MutationRateGenes {
-    pub age_of_maturity: f32,
-    pub body_mass: f32,
-    pub max_organism_age: f32,
-    pub vision_distance: f32,
-    pub recurrent_inputs: f32,
-    pub hebb_eta_gain: f32,
-    pub juvenile_eta_scale: f32,
-    pub inter_bias: f32,
-    pub inter_update_rate: f32,
-    pub eligibility_retention: f32,
-    pub synapse_prune_threshold: f32,
-    pub synapse_weight_perturbation: f32,
-    pub add_synapse: f32,
-    pub remove_synapse: f32,
-    pub remove_neuron: f32,
-    pub add_neuron_split_edge: f32,
-    pub max_weight_delta_per_tick: f32,
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HiddenGene {
+    pub bias: f32,
+    pub log_time_constant: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct BrainTopology {
-    pub inter_biases: Vec<f32>,
-    pub inter_log_time_constants: Vec<f32>,
-    #[serde(default)]
-    pub action_biases: Vec<f32>,
+    pub inter: Vec<HiddenGene>,
+    pub action_biases: [f32; ActionType::ALL.len()],
+
     pub edges: Vec<SynapseGene>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct OrganismGenome {
     pub topology: TopologyGenes,
     pub lifecycle: LifecycleGenes,
     pub plasticity: PlasticityGenes,
-    #[serde(default)]
-    pub mutation_rates: MutationRateGenes,
     pub brain: BrainTopology,
 }
 
 impl OrganismGenome {
     pub fn test_fixture() -> Self {
-        let action_count = ActionType::ALL.len();
         Self {
             topology: TopologyGenes {
-                num_neurons: 1,
-                num_synapses: 0,
                 vision_distance: 2,
                 recurrent_inputs: false,
             },
             lifecycle: LifecycleGenes {
                 body_color: RgbColor::default(),
-                age_of_maturity: 0,
                 body_mass: 300,
                 max_organism_age: 500,
             },
             plasticity: PlasticityGenes {
                 hebb_eta_gain: 0.0,
-                juvenile_eta_scale: 0.5,
                 eligibility_retention: 0.9,
-                max_weight_delta_per_tick: 0.05,
-                synapse_prune_threshold: 0.01,
             },
-            mutation_rates: MutationRateGenes::default(),
             brain: BrainTopology {
-                inter_biases: vec![0.0],
-                inter_log_time_constants: vec![0.0],
-                action_biases: vec![0.0; action_count],
+                inter: vec![HiddenGene {
+                    bias: 0.0,
+                    log_time_constant: 0.0,
+                }],
+                action_biases: [0.0; ActionType::ALL.len()],
                 edges: Vec::new(),
             },
         }
@@ -413,10 +386,17 @@ impl OrganismGenome {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct SynapseGene {
     pub pre_neuron_id: NeuronId,
     pub post_neuron_id: NeuronId,
     pub weight: f32,
+}
+
+impl SynapseGene {
+    pub fn key(&self) -> (NeuronId, NeuronId) {
+        (self.pre_neuron_id, self.post_neuron_id)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -428,26 +408,6 @@ pub struct SynapseEdge {
     pub eligibility: f32,
     #[serde(default)]
     pub pending_coactivation: f32,
-}
-
-fn default_eligibility_retention() -> f32 {
-    0.95
-}
-
-fn default_age_of_maturity() -> u32 {
-    0
-}
-
-fn default_max_organism_age() -> u32 {
-    100_000
-}
-
-fn default_juvenile_eta_scale() -> f32 {
-    0.5
-}
-
-fn default_max_weight_delta_per_tick() -> f32 {
-    0.05
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -482,7 +442,7 @@ pub struct InterNeuronState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ActionNeuronState {
     pub neuron_id: NeuronId,
-    pub logit: f32,
+    pub activation: f32,
     pub action_type: ActionType,
 }
 
@@ -528,7 +488,7 @@ pub struct OrganismState {
     pub prey_consumptions_count: u64,
     pub reproductions_count: u64,
     #[serde(default)]
-    pub last_action_taken: ActionType,
+    pub last_motors: MotorCommand,
     #[serde(default)]
     pub base_metabolic_cost: f32,
     #[cfg(feature = "instrumentation")]
@@ -581,7 +541,7 @@ impl OrganismState {
             plant_consumptions_count: 0,
             prey_consumptions_count: 0,
             reproductions_count: 0,
-            last_action_taken: ActionType::Idle,
+            last_motors: MotorCommand::default(),
             base_metabolic_cost: 0.0,
             #[cfg(feature = "instrumentation")]
             instrumentation: Default::default(),
@@ -631,16 +591,7 @@ pub struct WorldSnapshot {
     pub config: WorldConfig,
     pub organisms: Vec<OrganismState>,
     pub foods: Vec<FoodState>,
-    pub terrain: Vec<TerrainBody>,
     pub metrics: MetricsSnapshot,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-pub struct TerrainBody {
-    pub position: Vec3,
-    pub terrain_type: TerrainType,
-    pub radius: f32,
-    pub visual: VisualProperties,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -677,11 +628,6 @@ pub struct TickDelta {
 pub const ORGANISM_SHAPE: f32 = 0.2;
 pub const PLANT_SHAPE: f32 = 0.4;
 pub const CORPSE_SHAPE: f32 = 0.6;
-pub const SPIKE_SHAPE: f32 = 0.8;
-pub const MOUNTAIN_SHAPE: f32 = 1.0;
-
-pub const SPIKE_VISION_OPACITY: f32 = 0.25;
-
 pub fn organism_visual(color: RgbColor) -> VisualProperties {
     VisualProperties {
         r: color.r,
@@ -708,25 +654,6 @@ pub fn food_visual(kind: FoodKind) -> VisualProperties {
             b: 0.10,
             opacity: FOOD_VISUAL_OPACITY,
             shape: CORPSE_SHAPE,
-        },
-    }
-}
-
-pub fn terrain_visual(terrain_type: TerrainType) -> VisualProperties {
-    match terrain_type {
-        TerrainType::Spikes => VisualProperties {
-            r: 1.0,
-            g: 0.0,
-            b: 0.0,
-            opacity: SPIKE_VISION_OPACITY,
-            shape: SPIKE_SHAPE,
-        },
-        TerrainType::Mountain => VisualProperties {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            opacity: 1.0,
-            shape: MOUNTAIN_SHAPE,
         },
     }
 }

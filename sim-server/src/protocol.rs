@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use types::{
     organism_visual, FoodState, MetricsSnapshot, OrganismFacing, OrganismId, OrganismMove,
-    OrganismState, Orientation, RemovedEntityPosition, ReproductionEvent, SpeciesId, TerrainBody,
-    TickDelta, VisualProperties,
+    OrganismState, Orientation, RemovedEntityPosition, ReproductionEvent, SpeciesId, TickDelta,
+    VisualProperties,
 };
 use world_sim::Simulation;
 
@@ -70,7 +70,6 @@ pub struct WorldSnapshotView {
     pub interaction_reach: f32,
     pub organisms: Vec<WorldOrganismState>,
     pub foods: Vec<FoodState>,
-    pub terrain: Vec<TerrainBody>,
     pub metrics: MetricsSnapshot,
 }
 
@@ -92,7 +91,6 @@ impl From<&Simulation> for WorldSnapshotView {
                 .map(WorldOrganismState::from)
                 .collect(),
             foods: sim.foods().to_vec(),
-            terrain: sim.terrain().to_vec(),
             metrics: sim.metrics().clone(),
         }
     }
@@ -167,7 +165,6 @@ pub enum StreamControl {
 pub struct OrganismDetail {
     pub turn: u64,
     pub organism: OrganismState,
-    pub active_action_neuron_id: Option<types::NeuronId>,
     pub reproduction_ready: bool,
 }
 
@@ -176,7 +173,6 @@ impl OrganismDetail {
         let organism = sim.organism(id)?;
         Some(Self {
             turn: sim.turn(),
-            active_action_neuron_id: organism.last_action_taken.neuron_id(),
             reproduction_ready: sim.reproduction_ready(organism),
             organism: organism.clone(),
         })

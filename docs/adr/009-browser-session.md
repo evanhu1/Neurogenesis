@@ -26,7 +26,7 @@ and guards file operations with a single activity state.
 The connection belongs to the running and pausing states. A close without
 an acknowledgement leaves the prior saved revision intact. A focused HTTP
 response must belong to the current selection and snapshot. The normalized
-organism and its active action always travel together.
+organism and its motor commands always travel together.
 
 `world.ts` owns the transition between complete snapshots and the binary
 search over ordered IDs. The session feeds the display every tick. Only

@@ -17,9 +17,13 @@ impl Simulation {
         let thread_pool = self.parallel_pool();
         let mut decisions = std::mem::take(&mut self.turn_scratch.decisions);
         let space = &self.space;
-        let cost = self.config.move_action_energy_cost;
+        let cost = self.config.motor_energy_cost;
         let random = self.config.force_random_actions;
-        let plasticity = self.config.runtime_plasticity_enabled;
+        let learning = self
+            .config
+            .runtime_plasticity_enabled
+            .then_some(&self.config.learning);
+        let tick_key = self.seed ^ self.turn.wrapping_mul(RNG_TURN_MIX);
         #[cfg(feature = "profiling")]
         let brain_eval_started = Instant::now();
 
@@ -36,18 +40,50 @@ impl Simulation {
                         &mut scratch.vision,
                         birth_site.is_some(),
                     );
-                    let brain = if random {
-                        BrainEvaluation::default()
+                    let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
+                    let synapse_ops = if random {
+                        let inputs = std::array::from_fn(|i| {
+                            let u = motor_sample(key, 3 + i as u64);
+                            match ActionType::ALL[i] {
+                                ActionType::Thrust | ActionType::Reproduce => u,
+                                _ => 2.0 * u - 1.0,
+                            }
+                        });
+                        set_motor_activations(&mut organism.brain, inputs);
+                        0
                     } else {
-                        let result = evaluate_brain(organism, &mut scratch.brain);
-                        if plasticity {
-                            compute_pending_coactivations(organism, &mut scratch.brain);
+                        let ops = evaluate_brain(organism, &mut scratch.brain);
+                        if let Some(config) = learning {
+                            compute_pending_coactivations(organism, &mut scratch.brain, config);
                         }
-                        result
+                        ops
                     };
+                    let output =
+                        |motor: ActionType| organism.brain.action[motor.index()].activation;
+                    let mouth = output(ActionType::Mouth);
+                    let command = MotorCommand {
+                        thrust: output(ActionType::Thrust),
+                        yaw: output(ActionType::Yaw),
+                        pitch: output(ActionType::Pitch),
+                        mouth: (motor_sample(key, 1) < mouth.abs()).then_some(if mouth > 0.0 {
+                            MouthAction::Eat
+                        } else {
+                            MouthAction::Attack
+                        }),
+                        reproduce: false,
+                    };
+                    let facing = organism.facing.steer(command.yaw, command.pitch);
+                    let effort = command.effort();
+                    organism.energy -= cost * effort;
+                    let birth_site = birth_site.filter(|_| {
+                        organism.energy - cost >= organism.genome.lifecycle.body_mass as f32
+                    });
+                    organism.last_motors = command;
                     Decision {
                         birth_site,
-                        brain,
+                        facing,
+                        travel: facing.forward() * command.thrust,
+                        synapse_ops,
                         #[cfg(feature = "instrumentation")]
                         food_visible,
                         #[cfg(feature = "instrumentation")]
@@ -65,17 +101,12 @@ impl Simulation {
         decisions
     }
 
-    pub(super) fn choose_actions(
-        &mut self,
-        decisions: &[Decision],
-    ) -> (Vec<OrganismIntent>, Vec<ReproductionEvent>) {
-        let mut intents = std::mem::take(&mut self.turn_scratch.intents);
-        intents.clear();
-        intents.reserve(decisions.len());
+    pub(super) fn resolve_births(&mut self, decisions: &[Decision]) -> Vec<ReproductionEvent> {
         #[cfg(feature = "instrumentation")]
         self.action_records.clear();
         let mut births = Vec::new();
-        let cost = self.config.move_action_energy_cost;
+        let cost = self.config.motor_energy_cost;
+        let tick_key = self.seed ^ self.turn.wrapping_mul(RNG_TURN_MIX);
         for (idx, decision) in decisions.iter().enumerate() {
             let organism = &mut self.organisms[idx];
             let site = match decision.birth_site {
@@ -84,70 +115,27 @@ impl Simulation {
                 }
                 original => original,
             };
-            let action = brain::sample_action_from_logits(
-                (!self.config.force_random_actions).then_some(decision.brain.action_logits),
-                self.config.action_temperature,
-                site.is_some(),
-                deterministic_action_sample(self.seed, self.turn, organism.id),
-            );
-            organism.last_action_taken = action;
-            let logit = if let Some(index) = action.neuron_index() {
+            let split = site.filter(|_| {
+                let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
+                motor_sample(key, 2)
+                    < organism.brain.action[ActionType::Reproduce.index()].activation
+            });
+            if split.is_some() {
+                organism.last_motors.reproduce = true;
                 organism.energy -= cost;
-                decision.brain.action_logits[index]
-            } else {
-                organism.health = (organism.health + organism_health_regeneration(organism))
+            } else if organism.health < organism.max_health {
+                let rest = (1.0 - organism.last_motors.effort()).max(0.0);
+                organism.health = (organism.health + rest * organism_health_regeneration(organism))
                     .min(organism.max_health);
-                0.0
-            };
-            intents.push(intent_from_selected_action(
-                idx,
-                organism,
-                action,
-                logit,
-                decision.brain.synapse_ops,
-            ));
+            }
             #[cfg(feature = "instrumentation")]
             self.action_records
                 .push(instrument_action_record(organism, decision, site.is_some()));
-            if action == ActionType::Reproduce {
-                births.push(self.split(
-                    idx,
-                    site.expect("only a funded, clear site enables reproduction"),
-                ));
+            if let Some(position) = split {
+                births.push(self.split(idx, position));
             }
         }
-        (intents, births)
-    }
-}
-
-fn intent_from_selected_action(
-    idx: usize,
-    organism: &OrganismState,
-    selected_action: ActionType,
-    selected_action_logit: f32,
-    synapse_ops: u64,
-) -> OrganismIntent {
-    let strength = (0.75 + selected_action_logit * 0.25).clamp(0.5, 1.0);
-    let angle = strength * std::f32::consts::FRAC_PI_4;
-    let facing = organism.facing;
-    let facing_after_actions = match selected_action {
-        ActionType::TurnLeft => facing.yaw(-angle),
-        ActionType::TurnRight => facing.yaw(angle),
-        ActionType::PitchUp => facing.pitch(angle),
-        ActionType::PitchDown => facing.pitch(-angle),
-        _ => facing,
-    };
-    OrganismIntent {
-        idx,
-        action: selected_action,
-        facing_after_actions,
-        travel: if selected_action == ActionType::Forward {
-            facing.forward() * strength
-        } else {
-            Vec3::ZERO
-        },
-        confidence: selected_action_logit,
-        synapse_ops,
+        births
     }
 }
 
@@ -159,11 +147,12 @@ fn instrument_action_record(
 ) -> ActionRecord {
     ActionRecord {
         organism_id: organism.id,
-        selected_action: organism.last_action_taken,
+        motors: organism.last_motors,
+        moved: false,
+        mouth_succeeded: false,
         reproduction_available,
         prey_in_reach: decision.prey_in_reach,
         meal: None,
-        action_failed: organism.last_action_taken.can_fail(),
         food_visible: decision.food_visible,
         age_turns: organism.age_turns,
         utilization: update_instrumentation_utilization(organism),

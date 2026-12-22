@@ -8,7 +8,13 @@ entry; bulk outputs live under `artifacts/research/runs/` and are not tracked.
 The [engineering audit](archive/reports/continuous-3d-audit.md) describes the
 first continuous 3D build. The [cone comparison](archive/experiments/continuous-3d-simplified.md)
 records 60 runs after simplifying reproduction, making recurrence heritable
-and replacing the old metrics. The [project guide](../README.md) describes
+and replacing the old metrics. The [genome and evolution audit](archive/reports/genome-evolution-audit.md)
+compares mutation size, structural changes and inherited learning settings in
+established and newly founded worlds. The
+[genome simplification checks](archive/experiments/genome-simplification.md)
+cover local weight edits, guarded splits, shared settings, compact wiring and
+independent randomness. With the audit's original founders, average population
+rose and survival to age 100 fell. The [project guide](../README.md) describes
 the active simulator.
 
 ## Historical symbolic work (2026-09-09)

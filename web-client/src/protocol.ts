@@ -30,8 +30,8 @@ export function normalizeWorldSnapshot(snapshot: ApiWorldSnapshot): WorldSnapsho
 }
 
 export function normalizeOrganismDetail(detail: ApiOrganismDetail): OrganismDetail {
-  const { organism, reproduction_ready, ...rest } = detail;
-  return { ...rest, organism: { ...organism, reproduction_ready } };
+  const { turn, organism, reproduction_ready } = detail;
+  return { turn, organism: { ...organism, reproduction_ready } };
 }
 
 export function normalizeWorldResponse(response: ApiWorldResponse): WorldResponse {

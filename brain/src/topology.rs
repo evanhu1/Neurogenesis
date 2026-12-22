@@ -102,6 +102,11 @@ pub fn valid_brain_layout(brain: &BrainState) -> bool {
         && brain.action.iter().enumerate().all(|(i, a)| {
             a.neuron_id == action_neuron_id(i)
                 && a.action_type == ActionType::ALL[i]
-                && a.logit.is_finite()
+                && match a.action_type {
+                    ActionType::Thrust | ActionType::Reproduce => {
+                        (0.0..=1.0).contains(&a.activation)
+                    }
+                    _ => (-1.0..=1.0).contains(&a.activation),
+                }
         })
 }

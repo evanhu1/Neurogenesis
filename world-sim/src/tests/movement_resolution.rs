@@ -136,7 +136,7 @@ fn food_ecology_cycles_consumption_and_regrowth_on_fertile_site() {
             0,
             Vec3::new(1.0, 1.0, 0.0),
             FORWARD,
-            ActionType::Eat,
+            Some((ActionType::Mouth, 1.0)),
             0.9,
             100.0,
         )],
@@ -170,7 +170,7 @@ fn food_ecology_cycles_consumption_and_regrowth_on_fertile_site() {
 }
 
 #[test]
-fn move_resolution_blocks_walls() {
+fn move_resolution_blocks_food() {
     let cfg = test_config(5, 1);
     let mut sim = Simulation::new(cfg, 203).expect("simulation should initialize");
     configure_sim(
@@ -187,11 +187,11 @@ fn move_resolution_blocks_walls() {
         )],
     );
 
-    let wall = Vec3::new(2.0, 1.0, 0.0);
-    terrain(&mut sim, wall, TerrainType::Mountain);
+    let food = Vec3::new(2.0, 1.0, 0.0);
+    plant(&mut sim, food);
     let delta = tick_once(&mut sim);
-    assert!(delta.moves.is_empty(), "wall should block movement");
-    assert!(sim.space.wall_at(wall, ORGANISM_RADIUS));
+    assert!(delta.moves.is_empty(), "food should block movement");
+    assert!(sim.space.blocked(food, ORGANISM_RADIUS));
     let organism = sim
         .organisms
         .iter()
@@ -201,7 +201,7 @@ fn move_resolution_blocks_walls() {
 }
 
 #[test]
-fn moving_onto_spikes_applies_same_tick_health_damage() {
+fn moving_in_open_space_preserves_health() {
     let cfg = test_config(5, 1);
     let mut sim = Simulation::new(cfg, 2031).expect("simulation should initialize");
     configure_sim(
@@ -217,7 +217,6 @@ fn moving_onto_spikes_applies_same_tick_health_damage() {
             50.0,
         )],
     );
-    terrain(&mut sim, Vec3::new(2.0, 1.0, 0.0), TerrainType::Spikes);
 
     let delta = tick_once(&mut sim);
     assert_eq!(
@@ -228,10 +227,10 @@ fn moving_onto_spikes_applies_same_tick_health_damage() {
         .organisms
         .iter()
         .find(|item| item.id == OrganismId(0))
-        .expect("organism should survive spike damage");
+        .expect("organism should exist");
     assert_eq!(organism.position, Vec3::new(2.0, 1.0, 0.0));
-    assert_eq!(organism.damage_taken_last_turn, 5.0);
-    assert_eq!(organism.health, 45.0);
+    assert_eq!(organism.damage_taken_last_turn, 0.0);
+    assert_eq!(organism.health, 50.0);
 }
 
 #[test]
@@ -245,18 +244,11 @@ fn eat_only_interacts_with_food() {
                 0,
                 Vec3::new(1.0, 1.0, 0.0),
                 FORWARD,
-                ActionType::Eat,
+                Some((ActionType::Mouth, 1.0)),
                 0.9,
                 50.0,
             ),
-            make_single_action_organism(
-                1,
-                Vec3::new(2.0, 1.0, 0.0),
-                FORWARD,
-                ActionType::Idle,
-                0.1,
-                50.0,
-            ),
+            make_single_action_organism(1, Vec3::new(2.0, 1.0, 0.0), FORWARD, None, 0.1, 50.0),
         ],
     );
 
@@ -278,19 +270,13 @@ fn attack_only_interacts_with_organisms_and_kills_on_success() {
         0,
         Vec3::new(1.0, 1.0, 0.0),
         FORWARD,
-        ActionType::Attack,
+        Some((ActionType::Mouth, -1.0)),
         0.9,
         50.0,
     );
     predator.max_health = 500.0;
-    let mut prey = make_single_action_organism(
-        1,
-        Vec3::new(2.0, 1.0, 0.0),
-        FORWARD,
-        ActionType::Idle,
-        0.1,
-        50.0,
-    );
+    let mut prey =
+        make_single_action_organism(1, Vec3::new(2.0, 1.0, 0.0), FORWARD, None, 0.1, 50.0);
     prey.max_health = 100.0;
     prey.health = 1.0;
     configure_sim(&mut sim, vec![predator, prey]);
@@ -307,21 +293,15 @@ fn attack_only_interacts_with_organisms_and_kills_on_success() {
 fn lethal_attack_spawns_corpse_food_without_feeding_attacker() {
     let cfg = test_config(5, 2);
     let mut sim = Simulation::new(cfg, 206).expect("simulation should initialize");
-    let mut prey = make_single_action_organism(
-        1,
-        Vec3::new(2.0, 1.0, 0.0),
-        FORWARD,
-        ActionType::Idle,
-        0.1,
-        50.0,
-    );
+    let mut prey =
+        make_single_action_organism(1, Vec3::new(2.0, 1.0, 0.0), FORWARD, None, 0.1, 50.0);
     prey.health = 5.0;
     prey.max_health = 50.0;
     let mut predator = make_single_action_organism(
         0,
         Vec3::new(1.0, 1.0, 0.0),
         FORWARD,
-        ActionType::Attack,
+        Some((ActionType::Mouth, -1.0)),
         0.9,
         50.0,
     );

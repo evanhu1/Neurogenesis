@@ -1,4 +1,4 @@
-const WORLD_NAME_STORAGE_KEY = 'neurogenesis.3d.world_name';
+const WORLD_NAME_STORAGE_KEY = 'neurogenesis.3d.world_name.v3';
 
 export function loadPersistedWorldName(): string | null {
   try {

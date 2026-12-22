@@ -1,7 +1,18 @@
 use super::*;
 use crate::metabolism::refresh_organism_base_metabolic_cost;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 
 const FOUNDER_PLACEMENT_ATTEMPTS: usize = 64;
+
+fn mutation_rng(world_seed: u64, parent: &OrganismState) -> ChaCha8Rng {
+    let mut key = [0; 32];
+    key[..8].copy_from_slice(b"mutation");
+    key[8..16].copy_from_slice(&world_seed.to_le_bytes());
+    key[16..24].copy_from_slice(&parent.id.0.to_le_bytes());
+    key[24..].copy_from_slice(&parent.reproductions_count.to_le_bytes());
+    ChaCha8Rng::from_seed(key)
+}
 
 impl Simulation {
     pub(crate) fn spawn_offspring(
@@ -21,13 +32,13 @@ impl Simulation {
             generation: parent.generation.saturating_add(1),
             energy,
         };
-        mutate_genome(
-            &mut genome,
-            &self.config.seed_genome_config,
-            self.config.global_mutation_rate_modifier,
-            self.config.meta_mutation_enabled,
-            &mut self.rng,
-        );
+        if self.config.evolution.global_mutation_rate_modifier > 0.0 {
+            mutate_genome(
+                &mut genome,
+                &self.config.evolution,
+                &mut mutation_rng(self.seed, parent),
+            );
+        }
         let child = self.build_organism(genome, position, facing, origin);
         let id = child.id;
         self.add_organism(child);
@@ -35,20 +46,24 @@ impl Simulation {
     }
 
     pub(crate) fn spawn_initial_population(&mut self) {
+        let mut placement = ChaCha8Rng::seed_from_u64(self.seed);
+        placement.set_stream(u64::from_le_bytes(*b"position"));
+        let mut genetics = ChaCha8Rng::seed_from_u64(self.seed);
+        genetics.set_stream(u64::from_le_bytes(*b"founders"));
         for _ in 0..self.config.num_organisms {
             let Some(position) = (0..FOUNDER_PLACEMENT_ATTEMPTS)
-                .map(|_| sample_position(&mut self.rng, self.space.width))
+                .map(|_| sample_position(&mut placement, self.space.width))
                 .find(|&p| !self.space.blocked(p, ORGANISM_RADIUS))
             else {
                 continue;
             };
             let genome = if self.founder_genome_pool.is_empty() {
-                generate_seed_genome(&self.config.seed_genome_config, &mut self.rng)
+                generate_seed_genome(&self.config.seed_genome_config, &mut genetics)
             } else {
-                let idx = self.rng.random_range(0..self.founder_genome_pool.len());
+                let idx = genetics.random_range(0..self.founder_genome_pool.len());
                 self.founder_genome_pool[idx].clone()
             };
-            let facing = self.random_facing();
+            let facing = Self::random_facing(&mut placement);
             let organism = self.build_organism(genome, position, facing, OrganismOrigin::Founder);
             self.add_organism(organism);
         }
@@ -56,16 +71,11 @@ impl Simulation {
 
     fn build_organism(
         &mut self,
-        mut genome: OrganismGenome,
+        genome: OrganismGenome,
         position: Vec3,
         facing: Orientation,
         origin: OrganismOrigin,
     ) -> OrganismState {
-        genome.topology.vision_distance = genome
-            .topology
-            .vision_distance
-            .clamp(MIN_VISION_DISTANCE, MAX_VISION_DISTANCE);
-        genome.lifecycle.body_color = genome.lifecycle.body_color.clamped();
         let mut organism = OrganismState::new(
             self.alloc_organism_id(),
             position,
@@ -81,10 +91,10 @@ impl Simulation {
         organism
     }
 
-    fn random_facing(&mut self) -> Orientation {
-        let u = self.rng.random::<f32>();
-        let (a, b) = (self.rng.random::<f32>() * std::f32::consts::TAU).sin_cos();
-        let (c, d) = (self.rng.random::<f32>() * std::f32::consts::TAU).sin_cos();
+    fn random_facing(rng: &mut impl Rng) -> Orientation {
+        let u = rng.random::<f32>();
+        let (a, b) = (rng.random::<f32>() * std::f32::consts::TAU).sin_cos();
+        let (c, d) = (rng.random::<f32>() * std::f32::consts::TAU).sin_cos();
         let s = (1.0 - u).sqrt();
         let t = u.sqrt();
         Orientation(Quat::from_xyzw(a * s, b * s, c * t, d * t).normalize())

@@ -11,8 +11,8 @@ use crate::Simulation;
 #[cfg(feature = "profiling")]
 use crate::{profiling, profiling::TurnPhase};
 use brain::{
-    apply_runtime_weight_updates, compute_pending_coactivations, evaluate_brain, BrainEvaluation,
-    BrainScratch,
+    apply_runtime_weight_updates, compute_pending_coactivations, evaluate_brain,
+    set_motor_activations, BrainScratch,
 };
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
@@ -22,33 +22,24 @@ use std::time::Instant;
 #[cfg(feature = "instrumentation")]
 use types::ActionRecord;
 use types::{
-    ActionType, EntityId, FoodKind, FoodState, OrganismFacing, OrganismId, OrganismMove,
-    OrganismState, Orientation, RemovedEntityPosition, ReproductionEvent, TickDelta, Vec3,
-    ORGANISM_RADIUS,
+    ActionType, EntityId, FoodKind, FoodState, MotorCommand, MouthAction, OrganismFacing,
+    OrganismId, OrganismMove, OrganismState, Orientation, RemovedEntityPosition, ReproductionEvent,
+    TickDelta, Vec3, ORGANISM_RADIUS,
 };
 
 const RNG_TURN_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
 const RNG_ORGANISM_MIX: u64 = 0xBF58_476D_1CE4_E5B9;
 const RNG_PREY_MIX: u64 = 0x2545_F491_4F6C_DD1D;
-const SPIKE_DAMAGE_FRACTION: f32 = 0.10;
 const ATTACK_DAMAGE_FRACTION: f32 = 0.5;
 const HEALTH_REGEN_FRACTION: f32 = 0.10;
 const INTENT_PARALLEL_MIN_LEN: usize = 64;
 
-#[derive(Debug, Clone, Copy)]
-struct OrganismIntent {
-    idx: usize,
-    action: ActionType,
-    facing_after_actions: Orientation,
-    travel: Vec3,
-    confidence: f32,
-    synapse_ops: u64,
-}
-
 #[derive(Debug)]
 struct Decision {
     birth_site: Option<Vec3>,
-    brain: BrainEvaluation,
+    facing: Orientation,
+    travel: Vec3,
+    synapse_ops: u64,
     #[cfg(feature = "instrumentation")]
     food_visible: [bool; types::VisionSector::COUNT],
     #[cfg(feature = "instrumentation")]
@@ -70,7 +61,6 @@ pub(crate) struct TurnScratch {
     move_candidates: Vec<usize>,
     accepted_motion: Vec<Vec3>,
     move_resolutions: Vec<MoveResolution>,
-    intents: Vec<OrganismIntent>,
     decisions: Vec<Decision>,
 }
 
@@ -125,18 +115,18 @@ impl Simulation {
             profile_turn_phase!(TurnPhase::Lifecycle, { self.lifecycle_phase() });
 
         let decisions = profile_turn_phase!(TurnPhase::Intents, { self.evaluate_controllers() });
-        let (intents, reproduction_events) =
-            profile_turn_phase!(TurnPhase::Reproduction, { self.choose_actions(&decisions) });
-        self.turn_scratch.decisions = decisions;
-        let synapse_ops = intents.iter().map(|intent| intent.synapse_ops).sum::<u64>();
-        let resolutions =
-            profile_turn_phase!(TurnPhase::MoveResolution, { self.resolve_moves(&intents) });
+        let reproduction_events =
+            profile_turn_phase!(TurnPhase::Reproduction, { self.resolve_births(&decisions) });
+        let synapse_ops = decisions.iter().map(|d| d.synapse_ops).sum::<u64>();
+        let resolutions = profile_turn_phase!(TurnPhase::MoveResolution, {
+            self.resolve_moves(&decisions)
+        });
         let mut commit = profile_turn_phase!(TurnPhase::Commit, {
-            self.commit_phase(&intents, &resolutions)
+            self.commit_phase(&decisions, &resolutions)
         });
         commit.food_spawned.extend(lifecycle_food_spawned);
 
-        self.turn_scratch.intents = intents;
+        self.turn_scratch.decisions = decisions;
         self.turn_scratch.move_resolutions = resolutions;
 
         let births = reproduction_events.len();
@@ -202,7 +192,7 @@ impl Simulation {
         let organisms = &mut self.organisms;
         let update = |organism: &mut OrganismState| {
             if organism.age_turns > 0 {
-                apply_runtime_weight_updates(organism);
+                apply_runtime_weight_updates(organism, &self.config.learning);
             }
         };
         if any_learners {
@@ -235,15 +225,9 @@ fn food_index_by_id(foods: &[FoodState], id: types::FoodId) -> Option<usize> {
     foods.binary_search_by_key(&id, |food| food.id).ok()
 }
 
-fn action_rng_seed(sim_seed: u64, tick: u64, organism_id: OrganismId) -> u64 {
-    let mixed =
-        sim_seed ^ tick.wrapping_mul(RNG_TURN_MIX) ^ organism_id.0.wrapping_mul(RNG_ORGANISM_MIX);
-    mix_u64(mixed)
-}
-
-fn deterministic_action_sample(sim_seed: u64, tick: u64, organism_id: OrganismId) -> f32 {
-    let sample = (action_rng_seed(sim_seed, tick, organism_id) >> 40) as u32;
-    sample as f32 / ((1_u32 << 24) - 1) as f32
+fn motor_sample(key: u64, channel: u64) -> f32 {
+    let bits = mix_u64(key ^ channel.wrapping_mul(0x9E37_79B1_85EB_CA87)) >> 40;
+    bits as f32 / (1_u32 << 24) as f32
 }
 
 fn deterministic_predation_sample(

@@ -6,12 +6,6 @@ pub const CANONICAL_WORLD_CONFIG_PATH: &str = "config/world.toml";
 const DEFAULT_WORLD_CONFIG_REL_PATH: &str = "world.toml";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-pub struct TerrainGenerationPolicy {
-    pub terrain_seed_mix: u64,
-    pub spike_seed_mix: u64,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct FoodEcologyPolicy {
     pub fertility_seed_mix: u64,
     pub fertility_jitter_seed_mix: u64,
@@ -26,12 +20,7 @@ pub const MIN_VISION_DISTANCE: u32 = 1;
 pub const MAX_VISION_DISTANCE: u32 = 10;
 pub const FOVEA_HALF_ANGLE_DEG: f32 = 30.0;
 
-pub fn terrain_generation_policy() -> TerrainGenerationPolicy {
-    TerrainGenerationPolicy {
-        terrain_seed_mix: 0xA5A5_A5A5_u64,
-        spike_seed_mix: 0xCBBB_9D5D_C105_9ED8,
-    }
-}
+pub const MAX_MUTATED_LIFESPAN: u32 = 100_000;
 
 pub fn food_ecology_policy() -> FoodEcologyPolicy {
     FoodEcologyPolicy {
@@ -50,42 +39,83 @@ pub struct SeedGenomeConfig {
     pub num_synapses: u32,
     pub vision_distance: u32,
     pub recurrent_inputs: bool,
-    pub age_of_maturity: u32,
     pub body_mass: u32,
     #[serde(default = "default_max_organism_age")]
     pub max_organism_age: u32,
     pub hebb_eta_gain: f32,
-    #[serde(default = "default_juvenile_eta_scale")]
-    pub juvenile_eta_scale: f32,
     pub eligibility_retention: f32,
-    #[serde(default = "default_max_weight_delta_per_tick")]
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EvolutionConfig {
+    pub global_mutation_rate_modifier: f32,
+    pub mutation_rate_weight: f32,
+    pub mutation_rate_neuron: f32,
+    pub mutation_rate_body: f32,
+    pub mutation_rate_recurrent_inputs: f32,
+    pub mutation_rate_hebb_eta_gain: f32,
+    pub mutation_rate_eligibility_retention: f32,
+    pub mutation_rate_add_synapse: f32,
+    pub mutation_rate_remove_synapse: f32,
+    pub mutation_rate_add_neuron_split_edge: f32,
+    pub mutation_rate_remove_neuron: f32,
+}
+
+impl EvolutionConfig {
+    pub fn effective_rate(&self, probability: f32) -> f32 {
+        (probability * self.global_mutation_rate_modifier).min(0.5)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if !self.global_mutation_rate_modifier.is_finite()
+            || self.global_mutation_rate_modifier < 0.0
+        {
+            return Err("global_mutation_rate_modifier must be finite and >= 0".into());
+        }
+        for (name, value) in [
+            ("weight", self.mutation_rate_weight),
+            ("neuron", self.mutation_rate_neuron),
+            ("body", self.mutation_rate_body),
+            ("recurrent_inputs", self.mutation_rate_recurrent_inputs),
+            ("hebb_eta_gain", self.mutation_rate_hebb_eta_gain),
+            (
+                "eligibility_retention",
+                self.mutation_rate_eligibility_retention,
+            ),
+            ("add_synapse", self.mutation_rate_add_synapse),
+            ("remove_synapse", self.mutation_rate_remove_synapse),
+            (
+                "add_neuron_split_edge",
+                self.mutation_rate_add_neuron_split_edge,
+            ),
+            ("remove_neuron", self.mutation_rate_remove_neuron),
+        ] {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(format!("mutation_rate_{name} must be in [0, 1]"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LearningConfig {
+    pub age_of_maturity: u32,
+    pub juvenile_eta_scale: f32,
     pub max_weight_delta_per_tick: f32,
     pub synapse_prune_threshold: f32,
-    pub mutation_rate_age_of_maturity: f32,
-    pub mutation_rate_body_mass: f32,
-    pub mutation_rate_max_organism_age: f32,
-    pub mutation_rate_vision_distance: f32,
-    pub mutation_rate_recurrent_inputs: f32,
-    #[serde(default)]
-    pub mutation_rate_hebb_eta_gain: f32,
-    #[serde(default)]
-    pub mutation_rate_juvenile_eta_scale: f32,
-    pub mutation_rate_inter_bias: f32,
-    pub mutation_rate_inter_update_rate: f32,
-    pub mutation_rate_eligibility_retention: f32,
-    pub mutation_rate_synapse_prune_threshold: f32,
-    #[serde(default)]
-    pub mutation_rate_synapse_weight_perturbation: f32,
-    #[serde(default)]
-    pub mutation_rate_add_synapse: f32,
-    #[serde(default)]
-    pub mutation_rate_remove_synapse: f32,
-    #[serde(default)]
-    pub mutation_rate_remove_neuron: f32,
-    #[serde(default)]
-    pub mutation_rate_add_neuron_split_edge: f32,
-    #[serde(default)]
-    pub mutation_rate_max_weight_delta_per_tick: f32,
+}
+
+impl LearningConfig {
+    pub fn effective_eta(&self, gain: f32, age: u64) -> f32 {
+        if age < u64::from(self.age_of_maturity) {
+            gain * self.juvenile_eta_scale
+        } else {
+            gain
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -99,9 +129,7 @@ pub struct WorldConfig {
     pub passive_metabolism_cost_per_unit: f32,
     #[serde(default = "default_body_mass_metabolic_cost_coeff")]
     pub body_mass_metabolic_cost_coeff: f32,
-    pub move_action_energy_cost: f32,
-    #[serde(default = "default_action_temperature")]
-    pub action_temperature: f32,
+    pub motor_energy_cost: f32,
     #[serde(default = "default_intent_parallel_threads")]
     pub intent_parallel_threads: u32,
     #[serde(default = "default_food_regrowth_interval")]
@@ -112,16 +140,8 @@ pub struct WorldConfig {
     pub food_fertility_threshold: f32,
     #[serde(default = "default_food_fertility_jitter_strength")]
     pub food_fertility_jitter_strength: f32,
-    #[serde(default = "default_terrain_noise_scale")]
-    pub terrain_noise_scale: f32,
-    #[serde(default = "default_terrain_threshold")]
-    pub terrain_threshold: f32,
-    #[serde(default = "default_spike_density")]
-    pub spike_density: f32,
-    #[serde(default = "default_global_mutation_rate_modifier")]
-    pub global_mutation_rate_modifier: f32,
-    #[serde(default = "default_enabled")]
-    pub meta_mutation_enabled: bool,
+    pub evolution: EvolutionConfig,
+    pub learning: LearningConfig,
     #[serde(default = "default_enabled")]
     pub runtime_plasticity_enabled: bool,
     #[serde(default)]
@@ -156,18 +176,22 @@ impl WorldConfig {
             food_energy: 10.0,
             passive_metabolism_cost_per_unit: 0.005,
             body_mass_metabolic_cost_coeff: 1.0,
-            move_action_energy_cost: 1.0,
-            action_temperature: 0.5,
+            motor_energy_cost: 1.0,
             intent_parallel_threads: 8,
             food_regrowth_interval: 10,
             food_regrowth_jitter: 2,
             food_fertility_threshold: 0.6,
             food_fertility_jitter_strength: 1.0,
-            terrain_noise_scale: 0.02,
-            terrain_threshold: 1.0,
-            spike_density: 0.0,
-            global_mutation_rate_modifier: 1.0,
-            meta_mutation_enabled: true,
+            evolution: EvolutionConfig {
+                global_mutation_rate_modifier: 1.0,
+                ..EvolutionConfig::default()
+            },
+            learning: LearningConfig {
+                age_of_maturity: 0,
+                juvenile_eta_scale: 0.5,
+                max_weight_delta_per_tick: 0.05,
+                synapse_prune_threshold: 0.01,
+            },
             runtime_plasticity_enabled: true,
             force_random_actions: false,
             consume_on_kill: false,
@@ -176,31 +200,10 @@ impl WorldConfig {
                 num_synapses: 0,
                 vision_distance: 2,
                 recurrent_inputs: false,
-                age_of_maturity: 0,
                 body_mass: 300,
                 max_organism_age: 500,
                 hebb_eta_gain: 0.0,
-                juvenile_eta_scale: 0.5,
                 eligibility_retention: 0.9,
-                max_weight_delta_per_tick: 0.05,
-                synapse_prune_threshold: 0.01,
-                mutation_rate_age_of_maturity: 0.0,
-                mutation_rate_body_mass: 0.0,
-                mutation_rate_max_organism_age: 0.0,
-                mutation_rate_vision_distance: 0.0,
-                mutation_rate_recurrent_inputs: 0.0,
-                mutation_rate_hebb_eta_gain: 0.0,
-                mutation_rate_juvenile_eta_scale: 0.0,
-                mutation_rate_inter_bias: 0.0,
-                mutation_rate_inter_update_rate: 0.0,
-                mutation_rate_eligibility_retention: 0.0,
-                mutation_rate_synapse_prune_threshold: 0.0,
-                mutation_rate_synapse_weight_perturbation: 0.0,
-                mutation_rate_add_synapse: 0.0,
-                mutation_rate_remove_synapse: 0.0,
-                mutation_rate_remove_neuron: 0.0,
-                mutation_rate_add_neuron_split_edge: 0.0,
-                mutation_rate_max_weight_delta_per_tick: 0.0,
             },
         }
     }
@@ -213,8 +216,8 @@ struct WorldConfigToml {
     population: WorldPopulationToml,
     lifecycle: WorldLifecycleToml,
     food: WorldFoodToml,
-    terrain: WorldTerrainToml,
-    evolution: WorldEvolutionToml,
+    evolution: EvolutionConfig,
+    learning: LearningConfig,
     flags: WorldFlagsToml,
 }
 
@@ -239,9 +242,7 @@ struct WorldLifecycleToml {
     passive_metabolism_cost_per_unit: f32,
     #[serde(default = "default_body_mass_metabolic_cost_coeff")]
     body_mass_metabolic_cost_coeff: f32,
-    move_action_energy_cost: f32,
-    #[serde(default = "default_action_temperature")]
-    action_temperature: f32,
+    motor_energy_cost: f32,
     #[serde(default = "default_intent_parallel_threads")]
     intent_parallel_threads: u32,
 }
@@ -262,27 +263,7 @@ struct WorldFoodToml {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WorldTerrainToml {
-    #[serde(default = "default_terrain_noise_scale")]
-    terrain_noise_scale: f32,
-    #[serde(default = "default_terrain_threshold")]
-    terrain_threshold: f32,
-    #[serde(default = "default_spike_density")]
-    spike_density: f32,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WorldEvolutionToml {
-    #[serde(default = "default_global_mutation_rate_modifier")]
-    global_mutation_rate_modifier: f32,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct WorldFlagsToml {
-    #[serde(default = "default_enabled")]
-    meta_mutation_enabled: bool,
     #[serde(default = "default_enabled")]
     runtime_plasticity_enabled: bool,
     #[serde(default)]
@@ -301,18 +282,14 @@ impl WorldConfigToml {
             food_energy: self.food.food_energy,
             passive_metabolism_cost_per_unit: self.lifecycle.passive_metabolism_cost_per_unit,
             body_mass_metabolic_cost_coeff: self.lifecycle.body_mass_metabolic_cost_coeff,
-            move_action_energy_cost: self.lifecycle.move_action_energy_cost,
-            action_temperature: self.lifecycle.action_temperature,
+            motor_energy_cost: self.lifecycle.motor_energy_cost,
             intent_parallel_threads: self.lifecycle.intent_parallel_threads,
             food_regrowth_interval: self.food.food_regrowth_interval,
             food_regrowth_jitter: self.food.food_regrowth_jitter,
             food_fertility_threshold: self.food.food_fertility_threshold,
             food_fertility_jitter_strength: self.food.food_fertility_jitter_strength,
-            terrain_noise_scale: self.terrain.terrain_noise_scale,
-            terrain_threshold: self.terrain.terrain_threshold,
-            spike_density: self.terrain.spike_density,
-            global_mutation_rate_modifier: self.evolution.global_mutation_rate_modifier,
-            meta_mutation_enabled: self.flags.meta_mutation_enabled,
+            evolution: self.evolution,
+            learning: self.learning,
             runtime_plasticity_enabled: self.flags.runtime_plasticity_enabled,
             force_random_actions: self.flags.force_random_actions,
             consume_on_kill: self.flags.consume_on_kill,
@@ -383,11 +360,8 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
     {
         return Err("body_mass_metabolic_cost_coeff must be finite and >= 0".to_owned());
     }
-    if !config.move_action_energy_cost.is_finite() || config.move_action_energy_cost < 0.0 {
-        return Err("move_action_energy_cost must be >= 0".to_owned());
-    }
-    if !config.action_temperature.is_finite() || config.action_temperature <= 0.0 {
-        return Err("action_temperature must be finite and greater than zero".to_owned());
+    if !config.motor_energy_cost.is_finite() || config.motor_energy_cost < 0.0 {
+        return Err("motor_energy_cost must be >= 0".to_owned());
     }
     if config.intent_parallel_threads == 0 {
         return Err("intent_parallel_threads must be greater than zero".to_owned());
@@ -403,33 +377,26 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
     {
         return Err("food_fertility_jitter_strength must be finite and >= 1".to_owned());
     }
-    if !config.terrain_noise_scale.is_finite() || config.terrain_noise_scale <= 0.0 {
-        return Err("terrain_noise_scale must be greater than zero".to_owned());
-    }
-    if !(0.0..=1.0).contains(&config.terrain_threshold) {
-        return Err("terrain_threshold must be in [0.0, 1.0]".to_owned());
-    }
-    if !(0.0..=1.0).contains(&config.spike_density) {
-        return Err("spike_density must be in [0.0, 1.0]".to_owned());
-    }
-    if !config.global_mutation_rate_modifier.is_finite()
-        || config.global_mutation_rate_modifier < 0.0
-    {
-        return Err("global_mutation_rate_modifier must be finite and >= 0".to_owned());
-    }
-    let seed = &config.seed_genome_config;
+    config.evolution.validate()?;
+    let learning = &config.learning;
     for (name, value) in [
-        ("hebb_eta_gain", seed.hebb_eta_gain),
-        ("juvenile_eta_scale", seed.juvenile_eta_scale),
-        ("max_weight_delta_per_tick", seed.max_weight_delta_per_tick),
-        ("synapse_prune_threshold", seed.synapse_prune_threshold),
+        ("juvenile_eta_scale", learning.juvenile_eta_scale),
+        (
+            "max_weight_delta_per_tick",
+            learning.max_weight_delta_per_tick,
+        ),
+        ("synapse_prune_threshold", learning.synapse_prune_threshold),
     ] {
         if !value.is_finite() || value < 0.0 {
-            return Err(format!("seed_genome_config.{name} must be finite and >= 0"));
+            return Err(format!("learning.{name} must be finite and >= 0"));
         }
     }
-    if !(seed.hebb_eta_gain * seed.juvenile_eta_scale).is_finite() {
-        return Err("juvenile learning rate must be finite".into());
+    let seed = &config.seed_genome_config;
+    if !seed.hebb_eta_gain.is_finite()
+        || seed.hebb_eta_gain < 0.0
+        || !(seed.hebb_eta_gain * learning.juvenile_eta_scale).is_finite()
+    {
+        return Err("seed learning rates must be finite and >= 0".into());
     }
     if !(0.0..=1.0).contains(&seed.eligibility_retention) {
         return Err("seed_genome_config.eligibility_retention must be in [0, 1]".into());
@@ -446,14 +413,6 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
         return Err(format!("seed_genome_config.vision_distance must be in [{MIN_VISION_DISTANCE}, {MAX_VISION_DISTANCE}]"));
     }
     Ok(())
-}
-
-fn default_juvenile_eta_scale() -> f32 {
-    2.0
-}
-
-fn default_max_weight_delta_per_tick() -> f32 {
-    0.05
 }
 
 fn default_max_organism_age() -> u32 {
@@ -484,28 +443,8 @@ fn default_body_mass_metabolic_cost_coeff() -> f32 {
     1.0
 }
 
-fn default_terrain_noise_scale() -> f32 {
-    0.02
-}
-
-fn default_terrain_threshold() -> f32 {
-    0.86
-}
-
-fn default_spike_density() -> f32 {
-    0.05
-}
-
-fn default_action_temperature() -> f32 {
-    0.5
-}
-
 fn default_intent_parallel_threads() -> u32 {
     8
-}
-
-fn default_global_mutation_rate_modifier() -> f32 {
-    1.0
 }
 
 fn default_enabled() -> bool {
