@@ -10,11 +10,12 @@ import type {
 import { openStream, RequestError, worldClient, type WorldStream } from './api/worldClient';
 import { founderStatus, loadFounders, storeFounders } from './founders';
 import { worldLabel } from '../../ui/format';
-import { addSample, assignLineageSlots, type LineageSlots, type SpeciesPopulationPoint } from './history';
+import { assignLineageSlots, replayLineageSlots, type LineageSlots } from './lineages';
 import { loadPersistedWorldName, persistWorldName } from './storage';
 
 const SPEED_LEVELS = [2, 8, 30, 60, 120] as const;
 const OVERVIEW_SAMPLE_INTERVAL_MS = 200;
+const REPORT_INTERVAL_MS = 2000;
 
 type WorldDisplay = {
   setWorld: (world: WorldSnapshot) => void;
@@ -35,11 +36,9 @@ type State = {
   worldName: string | null;
   snapshot: WorldSnapshot | null;
   focus: { id: OrganismId; detail: OrganismDetail | null } | null;
-  speciesPopulationHistory: SpeciesPopulationPoint[];
   lineageSlots: LineageSlots;
   speedLevelIndex: number;
   founderPool: FounderEntry[];
-  savedTurn: number | null;
   revision: number;
   errorText: string | null;
 };
@@ -61,11 +60,9 @@ export function createWorldSession() {
     worldName: null,
     snapshot: null,
     focus: null,
-    speciesPopulationHistory: [],
     lineageSlots: {},
     speedLevelIndex: 1,
     founderPool: loadFounders(),
-    savedTurn: null,
     revision: 0,
     errorText: null,
   };
@@ -75,6 +72,7 @@ export function createWorldSession() {
   let mounted = false;
   let lineageCursor: { id: SpeciesId; index: number } | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let reportTimer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
   let current = controller();
 
@@ -126,8 +124,20 @@ export function createWorldSession() {
     }
   }
 
-  function saved(turn: number) {
-    return { savedTurn: turn, revision: state.revision + 1 };
+  function refreshReports() {
+    update({ revision: state.revision + 1 });
+  }
+
+  async function seedLineageSlots(name: string) {
+    let slots: LineageSlots = {};
+    try {
+      const { history } = await worldClient.getLineage(name);
+      if (history) slots = replayLineageSlots(history);
+    } catch (err) {
+      console.warn('Could not read the lineage history', err);
+    }
+    if (!mounted || state.worldName !== name || !latest) return;
+    update({ lineageSlots: assignLineageSlots(slots, latest.metrics.species_counts, latest.organisms.length) });
   }
 
   function sample() {
@@ -137,8 +147,7 @@ export function createWorldSession() {
     update({
       snapshot: latest,
       focus: lost ? null : state.focus,
-      speciesPopulationHistory: addSample(state.speciesPopulationHistory, latest),
-      lineageSlots: assignLineageSlots(state.lineageSlots, latest.metrics.species_counts),
+      lineageSlots: assignLineageSlots(state.lineageSlots, latest.metrics.species_counts, latest.organisms.length),
     });
   }
 
@@ -156,10 +165,11 @@ export function createWorldSession() {
       worldName: name,
       snapshot,
       focus: switching ? null : state.focus,
-      speciesPopulationHistory: addSample(switching ? [] : state.speciesPopulationHistory, snapshot),
-      lineageSlots: assignLineageSlots(switching ? {} : state.lineageSlots, snapshot.metrics.species_counts),
-      ...saved(snapshot.turn),
+      lineageSlots: switching ? {}
+        : assignLineageSlots(state.lineageSlots, snapshot.metrics.species_counts, snapshot.organisms.length),
+      revision: state.revision + 1,
     });
+    if (switching) void seedLineageSlots(name);
   }
 
   function defocusOrganism() {
@@ -204,7 +214,7 @@ export function createWorldSession() {
     if (!members?.length) return;
     const index = lineageCursor?.id === id ? (lineageCursor.index + 1) % members.length : 0;
     lineageCursor = { id, index };
-    focusOrganism(members[index].id);
+    focusOrganism(members[((members.length >> 1) + index) % members.length].id);
   }
 
   function dismissError() {
@@ -244,7 +254,7 @@ export function createWorldSession() {
             break;
           case 'Saved':
             outcome = 'saved';
-            update(saved(frame.data.turn));
+            refreshReports();
             break;
           case 'Error':
             outcome = 'error';
@@ -260,6 +270,7 @@ export function createWorldSession() {
       onClose() {
         if (socket !== stream()) return;
         clearInterval(timer);
+        clearInterval(reportTimer);
         sample();
         update({
           activity: { kind: 'idle' },
@@ -271,6 +282,7 @@ export function createWorldSession() {
       },
     });
     timer = setInterval(sample, OVERVIEW_SAMPLE_INTERVAL_MS);
+    reportTimer = setInterval(refreshReports, REPORT_INTERVAL_MS);
     update({ activity: { kind: 'running', stream: socket }, errorText: null });
   }
 
@@ -404,6 +416,7 @@ export function createWorldSession() {
     return () => {
       mounted = false;
       clearInterval(timer);
+      clearInterval(reportTimer);
       const socket = stream();
       if (socket) {
         update({ activity: { kind: 'idle' } });

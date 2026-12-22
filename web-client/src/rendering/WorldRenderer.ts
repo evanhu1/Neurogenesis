@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OrganismId, Position, WorldOrganismState, WorldSnapshot } from '../types';
+import { lineageColor } from '../ui/lineageColors';
 import { findOrganism } from '../world';
 import {
   Batch, disposeObject, remains, sprout, organismBody, organismEyes,
@@ -50,7 +51,7 @@ export class WorldRenderer {
   private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 500);
   private readonly scene = new THREE.Scene();
   private readonly controls: OrbitControls;
-  private readonly fog = new THREE.Fog(0x0b2937, 3, 30);
+  private readonly fog = new THREE.Fog(0x112f4c, 3, 30);
   private readonly organismBodies = new Batch(this.scene, organismBody(), surface(38, 0x627b82));
   private readonly eyes = new Batch(this.scene, organismEyes(), surface(65, 0x233742));
   private readonly sprouts = new Batch(this.scene, sprout(), surface(14, 0x194334));
@@ -92,6 +93,7 @@ export class WorldRenderer {
   private dirty = true;
   private overview = false;
   private snapshot: WorldSnapshot | null = null;
+  private lineageSlots: Readonly<Record<string, number>> | null = null;
   private visibility: RenderVisibility = DEFAULT_VISIBILITY;
 
   constructor(private canvas: HTMLCanvasElement, private options: WorldRendererOptions) {
@@ -177,6 +179,11 @@ export class WorldRenderer {
 
   setVisibility(visibility: RenderVisibility) {
     this.visibility = visibility;
+    this.dirty = true;
+  }
+
+  setLineageSlots(slots: Readonly<Record<string, number>> | null) {
+    this.lineageSlots = slots;
     this.dirty = true;
   }
 
@@ -329,7 +336,9 @@ export class WorldRenderer {
         this.pickPoints[this.pickCount + 3] = index;
         this.pickCount += 4;
         const { r, g, b } = o.visual;
-        this.color.setRGB(r, g, b).lerp(DAYLIGHT, 0.055);
+        if (this.lineageSlots) this.color.set(lineageColor(this.lineageSlots[o.species_id]));
+        else this.color.setRGB(r, g, b);
+        this.color.lerp(DAYLIGHT, 0.055);
         if (o.damage_taken_last_turn > 0) this.color.lerp(DAMAGE, 0.65);
         if (o.id === this.hoverId || focused) this.color.lerp(DAYLIGHT, 0.24);
         this.matrix.compose(this.position, this.direction, this.size);

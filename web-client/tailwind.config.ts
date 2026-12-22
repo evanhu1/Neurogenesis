@@ -5,11 +5,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        hull: '#0b2430',
-        ledge: '#133543',
-        rim: '#24505f',
-        foam: '#e4f0ef',
-        mist: '#98b4bb',
+        hull: '#1c1b1e',
+        ledge: '#2b292e',
+        rim: '#49454d',
+        foam: '#f1efec',
+        mist: '#aea9ae',
         lamp: '#f5e0a6',
         sea: '#4f9fdb',
         kelp: '#4fae6c',
@@ -28,7 +28,7 @@ export default {
         xl: ['25px', '30px'],
       },
       backgroundImage: {
-        water: 'radial-gradient(ellipse at 47% 28%, #15465a 0%, #0b2937 62%, #061b26 100%)',
+        water: 'radial-gradient(ellipse 120% 95% at 50% -12%, #2f8583 0%, #155067 30%, #112c4a 60%, #10122b 100%)',
       },
     },
   },

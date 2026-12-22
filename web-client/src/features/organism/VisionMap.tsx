@@ -7,7 +7,7 @@ const peripheral: VisionSector[] = [
   'Right', 'UpRight', 'Up', 'UpLeft', 'Left', 'DownLeft', 'Down', 'DownRight',
 ];
 const channels: [VisionChannel, string][] = [
-  ['Red', '#e8685f'], ['Green', '#4fae6c'], ['Blue', '#5b8cf0'], ['Shape', '#e4f0ef'],
+  ['Red', '#e8685f'], ['Green', '#4fae6c'], ['Blue', '#5b8cf0'], ['Shape', '#f1efec'],
 ];
 type Reading = Record<VisionChannel, number>;
 
@@ -42,7 +42,7 @@ export function VisionMap({ brain, halfAngle, fovea, range, sensed, interactionH
     const { Red, Green, Blue } = inputs.get(sector)!;
     return {
       fill: `rgb(${[Red, Green, Blue].map((v) => Math.round(255 * v)).join(',')})`,
-      stroke: active === sector ? '#f5e0a6' : '#24505f',
+      stroke: active === sector ? '#f5e0a6' : '#49454d',
       strokeWidth: active === sector ? 2 : 0.8,
       onPointerEnter: () => setActive(sector),
       onClick: () => setActive(sector),
@@ -58,7 +58,7 @@ export function VisionMap({ brain, halfAngle, fovea, range, sensed, interactionH
               <path key={peripheral[index]} d={sectorPath(index, inner)} {...select(peripheral[index])} />
             ))}
             <circle r={inner} {...select('Forward')} />
-            <circle r={46 * interactionHalfAngle / halfAngle} fill="none" stroke="#e4f0ef"
+            <circle r={46 * interactionHalfAngle / halfAngle} fill="none" stroke="#f1efec"
               strokeDasharray="1.5 2.5" strokeWidth="1" pointerEvents="none" />
           </svg>
           <div className="min-w-0 flex-1">

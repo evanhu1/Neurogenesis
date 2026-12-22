@@ -142,7 +142,7 @@ Reads use `--in WORLD` and leave files untouched.
 | `scorecard` | Recorded outcomes, counts, exposure and per-interval history |
 | `eco` | Ecological rates, deaths by cause and recorded population and food history |
 | `food` | Plant and corpse counts, energy, density per cubic unit and queued regrowth |
-| `lineage` | Generation distribution, mean parent age at birth and population by founding lineage |
+| `lineage` | Generation distribution, mean parent age at birth and population by founding lineage. JSON adds recorded lineage history |
 | `genome [--gene G] [--drift]` | Inherited trait distributions and optional change in mean since recording began |
 | `inspect ID` | Position, orientation, state, brain size and lifetime counters |
 | `brain ID --view summary` | Brain summary, also available as `synapses`, `activations` and `dot` |

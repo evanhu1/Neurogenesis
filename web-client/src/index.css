@@ -10,15 +10,15 @@
   }
 
   body {
-    background: #0b2430;
-    color: #e4f0ef;
+    background: #1c1b1e;
+    color: #f1efec;
     font: 13px/19px 'Hanken Grotesk Variable', system-ui, sans-serif;
     overflow: hidden;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #24505f transparent;
+    scrollbar-color: #49454d transparent;
   }
 
   ::selection {
@@ -43,6 +43,6 @@
   }
 
   dialog::backdrop {
-    background: rgba(3, 14, 20, 0.7);
+    background: rgba(10, 9, 12, 0.7);
   }
 }

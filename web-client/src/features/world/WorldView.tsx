@@ -23,13 +23,14 @@ const controls = [
 const chip = 'h-9 rounded-md bg-hull/80 px-3 backdrop-blur-sm transition-colors hover:bg-ledge';
 
 export function WorldView({ world }: { world: WorldController }) {
-  const { registerRenderer, focusOrganism, defocusOrganism, focusedOrganismId, snapshot, pending } = world;
+  const { registerRenderer, focusOrganism, defocusOrganism, focusedOrganismId, snapshot, pending, lineageSlots } = world;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<WorldRenderer | null>(null);
   const hoverLabel = useRef<HTMLDivElement | null>(null);
   const [overview, setOverview] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [unsupported, setUnsupported] = useState(false);
+  const [byLineage, setByLineage] = useState(false);
   const [visible, setVisible] = useState<RenderVisibility>(DEFAULT_VISIBILITY);
 
   useEffect(() => {
@@ -58,6 +59,10 @@ export function WorldView({ world }: { world: WorldController }) {
   useEffect(() => {
     rendererRef.current?.setVisibility(visible);
   }, [visible]);
+
+  useEffect(() => {
+    rendererRef.current?.setLineageSlots(byLineage ? lineageSlots : null);
+  }, [byLineage, lineageSlots]);
 
   useEffect(() => {
     if (focusedOrganismId == null) return;
@@ -119,6 +124,16 @@ export function WorldView({ world }: { world: WorldController }) {
                   {label}
                 </label>
               ))}
+              <h3 className="mb-2 mt-4 font-semibold">Color organisms by</h3>
+              <div className="flex gap-4">
+                {([['Body color', false], ['Lineage', true]] as const).map(([label, value]) => (
+                  <label key={label} className="flex items-center gap-2">
+                    <input type="radio" name="organism-color" className="accent-lamp" checked={byLineage === value}
+                      onChange={() => setByLineage(value)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
               <h3 className="mb-2 mt-4 font-semibold">Controls</h3>
               <dl className="space-y-1">
                 {controls.map(([what, how]) => (
@@ -131,7 +146,7 @@ export function WorldView({ world }: { world: WorldController }) {
       )}
 
       {world.errorText && (
-        <div role="alert" className="absolute bottom-4 left-4 flex max-w-[min(560px,calc(100%-2rem))] items-start gap-3 rounded-lg bg-hull py-3 pl-4 pr-2 shadow-[0_16px_48px_rgba(2,12,18,0.55)]">
+        <div role="alert" className="absolute bottom-4 left-4 flex max-w-[min(560px,calc(100%-2rem))] items-start gap-3 rounded-lg bg-hull py-3 pl-4 pr-2 shadow-[0_16px_48px_rgba(8,7,10,0.55)]">
           <p className="max-h-32 min-w-0 overflow-auto text-alarm [overflow-wrap:anywhere]">{world.errorText}</p>
           <Button kind="bare" className="!h-6 !px-1.5" aria-label="Dismiss" onClick={world.dismissError}><CloseIcon /></Button>
         </div>

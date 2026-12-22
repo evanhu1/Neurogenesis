@@ -32,8 +32,12 @@ organism and its motor commands always travel together.
 search over ordered IDs. The session feeds the display every tick. Only
 the display interpolates poses. On attachment it receives the latest
 complete snapshot and current focus. React samples the overview at most
-every 200 ms while running, with a final sample on close. Stored reports
-refresh on a successful file operation or a confirmed stream save.
+every 200 ms while running, with a final sample on close.
+
+Saved reports used to freeze during a run. The server now registers the
+streaming world, and every read of that name renders it under its lock instead
+of loading the file. Reports refresh every two seconds while running and after
+each successful file operation. The file is still written only when a run stops.
 
 Each mounted report owns one saved read. Changing its key, selected columns
 or revision retires the previous request. The saved-world list and manual
@@ -47,6 +51,9 @@ The layer toggles share one immutable default with the renderer. The brain
 renderer computes its node positions and outgoing connections once for
 each new set of inputs. Pan, zoom and resize reuse that layout.
 
+The interface is neutral graphite so that water hues belong to the world alone.
+Cream marks the primary action and the selection.
+
 Mean body colors were tried for lineages and rejected. Evolution produces
 near-identical hues that no contrast rule can separate. The session gives the
 leading lineages one of eight fixed palette slots instead. A lineage needs two
@@ -55,8 +62,13 @@ A leader without a slot takes the smallest holder's once it is a quarter
 larger, which prevents flicker. All other lineages share one neutral. Bands
 stack in slot order because the palette separates neighboring slots under
 color vision deficiency. The chart shows shares, since population size has its
-own chart. Long histories are thinned from the newest sample backward, which
-keeps the latest count exact.
+own chart.
+
+The metric sidecar records lineage counts. It starts with a sample every ten
+turns and doubles the spacing whenever it would exceed 256 samples, which
+bounds its size and spans the whole recording. The lineage report returns
+lineages that ever held two percent. The browser replays that history when it
+opens a world so that colors include past leaders, then follows live counts.
 
 A pending file operation names its command so the controls can say what is
 happening. If the server cannot be reached on startup, keep the remembered
@@ -79,8 +91,6 @@ graph so a shared helper cannot pull UI code back into a lower layer.
 
 There is no process-wide store or UI library dependency in the session.
 A canvas can be replaced without transferring state. The latest world and
-the sampled overview may temporarily have different turns. Charts retain
-2,048 samples, replacing changed observations at the same turn, and restart
-when the world changes or time moves backward. The architecture check rejects
+the sampled overview may temporarily have different turns. The architecture check rejects
 dependencies from the session to UI modules and from renderers to tick
 processing.

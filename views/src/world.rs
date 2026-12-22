@@ -3,6 +3,7 @@ use anyhow::{anyhow, ensure, Result};
 use config::WorldConfigSource;
 use metrics::{
     ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger,
+    LineageHistory,
 };
 use std::io::BufReader;
 use std::path::Path;
@@ -122,6 +123,7 @@ impl World {
                 sim.action_records(),
                 sim.foods().len(),
             ));
+            rec.lineages.observe(delta.turn, sim.organisms());
         }
         delta
     }
@@ -133,6 +135,7 @@ pub(super) struct Recorder {
     pub(super) intervals: IntervalSeries,
     pub(super) gene_means_at_start: std::collections::BTreeMap<String, f64>,
     pub(super) samples: Vec<EcoSample>,
+    pub(super) lineages: LineageHistory,
     pub(super) started_turn: u64,
     pub(super) recorded_through_turn: u64,
 }
@@ -150,6 +153,7 @@ fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
         intervals: IntervalSeries::new(report_every),
         gene_means_at_start: PopulationGenes::new(sim.organisms()).means(),
         samples: Vec::new(),
+        lineages: LineageHistory::new(started_turn, sim.organisms()),
         started_turn,
         recorded_through_turn: started_turn,
     }

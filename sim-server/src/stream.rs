@@ -1,4 +1,4 @@
-use crate::store::{worker, Writer};
+use crate::store::{worker, RunningWorld};
 use crate::{AppError, AppState};
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
@@ -8,7 +8,6 @@ use sim_server::protocol::{ApiError, OrganismDetail, StreamControl, StreamFrame,
 use std::time::Duration;
 use tokio::time::Instant;
 use tracing::{error, warn};
-use views::World;
 
 #[derive(Deserialize)]
 pub(super) struct StreamQuery {
@@ -22,12 +21,8 @@ pub(super) async fn open(
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
     let writer = state.worlds.writer(&name)?;
-    let (writer, world) = worker("stream load", move || {
-        let world = writer.open()?;
-        Ok((writer, world))
-    })
-    .await?;
-    Ok(ws.on_upgrade(move |socket| stream_loop(socket, writer, world, q.tps.unwrap_or(0))))
+    let world = worker("stream load", move || writer.run()).await?;
+    Ok(ws.on_upgrade(move |socket| stream_loop(socket, world, q.tps.unwrap_or(0))))
 }
 
 fn delay(tps: u32) -> Duration {
@@ -38,19 +33,14 @@ fn delay(tps: u32) -> Duration {
     }
 }
 
-async fn stream_loop(mut socket: WebSocket, writer: Writer, mut world: World, tps: u32) {
-    if send_frame(
-        &mut socket,
-        &StreamFrame::StateSnapshot(world.simulation().into()),
-    )
-    .await
-    .is_err()
-    {
+async fn stream_loop(mut socket: WebSocket, world: RunningWorld, tps: u32) {
+    let snapshot = StreamFrame::StateSnapshot(world.lock().simulation().into());
+    if send_frame(&mut socket, &snapshot).await.is_err() {
         return;
     }
-    let stop = run(&mut socket, &mut world, tps).await;
-    let turn = world.simulation().turn();
-    let result = worker("stream save", move || writer.save(&world)).await;
+    let stop = run(&mut socket, &world, tps).await;
+    let turn = world.lock().simulation().turn();
+    let result = worker("stream save", move || world.save()).await;
     let frame = match result {
         Ok(()) => StreamFrame::Saved { turn },
         Err(err) => {
@@ -72,7 +62,7 @@ enum Stop {
     Disconnect,
 }
 
-async fn run(socket: &mut WebSocket, world: &mut World, tps: u32) -> Stop {
+async fn run(socket: &mut WebSocket, world: &RunningWorld, tps: u32) -> Stop {
     let mut step_delay = delay(tps);
     let mut next_tick = Instant::now() + step_delay;
     let mut next_detail = Instant::now();
@@ -99,15 +89,19 @@ async fn run(socket: &mut WebSocket, world: &mut World, tps: u32) -> Stop {
             }
             _ = tokio::time::sleep_until(next_tick) => {
                 next_tick = Instant::now() + step_delay;
-                let delta = world.tick();
-                let frame = StreamFrame::TickDelta(TickDeltaView::new(delta, world.simulation()));
+                let frame = {
+                    let mut world = world.lock();
+                    let delta = world.tick();
+                    StreamFrame::TickDelta(TickDeltaView::new(delta, world.simulation()))
+                };
                 if send_frame(socket, &frame).await.is_err() {
                     return Stop::Disconnect;
                 }
             }
         }
         if let Some(id) = focus.filter(|_| Instant::now() >= next_detail) {
-            if let Some(detail) = OrganismDetail::lookup(world.simulation(), id) {
+            let detail = OrganismDetail::lookup(world.lock().simulation(), id);
+            if let Some(detail) = detail {
                 if send_frame(socket, &StreamFrame::OrganismDetail(detail))
                     .await
                     .is_err()
