@@ -457,3 +457,11 @@ a busy machine cannot establish a performance improvement.
   across 39 files. Verified nested and flat children, restricted visibility,
   duplicate names, missing files, ambiguity and orphans in a disposable
   tree. Kept the npm and Node entry points, output names and delimiters.
+
+- **CI runtime.** The first integration passed with warnings about Node 20
+  actions and an empty uv cache pattern. Pinned the verified revisions of
+  checkout 7.0.1, setup-node 7.2.0 and setup-uv 10.4.2. All three declare
+  Node 24 for their own runtime. The application still uses Node 22. The
+  cache follows the Makefile's parser pins and the job supplies the Rust
+  version once. Actionlint, Python format and lint checks, a clean npm
+  installation and the full verification target passed locally.

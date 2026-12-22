@@ -106,6 +106,7 @@ replaced implementation.
 | Lineage display | A process-wide color cache outlives sessions. The chart duplicates lookup and builds a transient map of all selected series. | Keep colors pure and compare ranking, pins, ties, history extremes and display output. | Done |
 | Canvas state | Camera mode and visibility defaults have multiple owners. Brain layout recomputes on redraw and resize. | Trace the drawing lifetimes and compare recorded rendering operations with retained settings. | Done |
 | Reader ownership | The root of views mixes per-organism inspection with scorecards and context. Inspect and extended inspection use different source files. | Join related read functions under their existing public names. Review public exports and compare CLI and API results. | Done |
+| CI runtime | The integration job reported forced Node runtime upgrades and a uv cache with no matched inputs. | Pin actions with Node 24 support and use the Makefile containing the lint dependencies as the cache key input. | Done |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 
 ### Pending confirmation
