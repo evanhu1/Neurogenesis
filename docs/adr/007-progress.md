@@ -183,3 +183,13 @@ a busy machine cannot establish a performance improvement.
   and current means. All 92 gene queries matched at both endpoints, including
   short names, full names, drift and formatting. Four replays, the sweep,
   213 query lines, saved bytes, lint, minimal build and tests passed.
+
+- **Run options and terminal state.** Command flags now borrow their arguments.
+  World creation and sweeps share configuration, cadence and worker options,
+  retaining the one-worker sweep default. The terminal renders the live world
+  and compares its turn to the last successful save or open. A resident
+  `bench 2` on main reached turn 11 from turn 9 and silently quit. It now
+  warns, and saving produces the same world and history as `step 2`. The
+  one-shot benchmark left turn 9 untouched. Lint, 24 tests, 68 invocations,
+  213 query lines, scripted sessions, forks and serial versus parallel sweep
+  comparisons passed.

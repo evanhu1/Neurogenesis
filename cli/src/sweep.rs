@@ -1,3 +1,4 @@
+use crate::args::{required, RunOptions};
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
 use config::{WorldConfig, WorldConfigSource};
@@ -15,21 +16,17 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     let mut grid: Vec<(String, Vec<String>)> = Vec::new();
     let mut seeds: Vec<u64> = Vec::new();
     let mut to: Option<u64> = None;
-    let mut config_path = config::CANONICAL_WORLD_CONFIG_PATH.to_string();
-    let mut report_every: u64 = views::DEFAULT_REPORT_EVERY;
-    let mut baseline: Option<Vec<(String, String)>> = None;
-    let mut threads: u32 = 1;
+    let mut options = RunOptions::default();
+    let mut baseline = None;
     let mut jobs_cap: Option<usize> = None;
-
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
+    let mut args = args.iter().copied().peekable();
+    while let Some(arg) = args.next() {
+        match arg {
             "--grid" => {
-                i += 1;
-                while i < args.len() && !args[i].starts_with("--") {
-                    let (k, vlist) = args[i]
+                while let Some(spec) = args.next_if(|s| !s.starts_with("--")) {
+                    let (k, vlist) = spec
                         .split_once('=')
-                        .ok_or_else(|| anyhow!("--grid wants KEY=v1,v2 (got `{}`)", args[i]))?;
+                        .ok_or_else(|| anyhow!("--grid wants KEY=v1,v2 (got `{spec}`)"))?;
                     let values: Vec<String> =
                         vlist.split(',').map(|s| s.trim().to_string()).collect();
                     if values.iter().any(|v| v.is_empty()) {
@@ -40,72 +37,33 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
                         bail!("--grid key `{key}` given twice");
                     }
                     grid.push((key, values));
-                    i += 1;
                 }
             }
             "--seeds" => {
-                let spec = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--seeds needs a list"))?;
-                for s in spec.split(',') {
+                for s in required(&mut args, arg, "a list")?.split(',') {
                     seeds.push(s.trim().parse().map_err(|_| anyhow!("bad seed `{s}`"))?);
                 }
-                i += 2;
             }
-            "--to" => {
-                to = Some(
-                    args.get(i + 1)
-                        .ok_or_else(|| anyhow!("--to needs a tick"))?
-                        .parse()?,
-                );
-                i += 2;
-            }
-            "--config" => {
-                config_path = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--config needs a path"))?
-                    .to_string();
-                i += 2;
-            }
-            "--report-every" => {
-                report_every = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--report-every needs a value"))?
-                    .parse()?;
-                if report_every == 0 {
-                    bail!("--report-every must be >= 1");
-                }
-                i += 2;
-            }
+            "--to" => to = Some(required(&mut args, arg, "a tick")?.parse()?),
             "--baseline" => {
-                let spec = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--baseline needs KEY=v[,KEY2=v]"))?;
-                baseline = Some(parse_overrides(spec)?);
-                i += 2;
+                baseline = Some(parse_overrides(required(
+                    &mut args,
+                    arg,
+                    "KEY=v[,KEY2=v]",
+                )?)?)
             }
-            "--threads" => {
-                threads = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--threads needs a value"))?
-                    .parse()?;
-                if threads == 0 {
-                    bail!("--threads must be >= 1");
-                }
-                i += 2;
-            }
-            "--jobs" => {
-                jobs_cap = Some(
-                    args.get(i + 1)
-                        .ok_or_else(|| anyhow!("--jobs needs a value"))?
-                        .parse()?,
-                );
-                i += 2;
-            }
-            "--json" | "--text" => i += 1,
+            "--jobs" => jobs_cap = Some(required(&mut args, arg, "a value")?.parse()?),
+            "--json" | "--text" => {}
+            _ if options.consume(arg, &mut args)? => {}
             other => bail!("unknown sweep arg `{other}`"),
         }
     }
+    let RunOptions {
+        config_path,
+        report_every,
+        threads,
+    } = options;
+    let threads = threads.unwrap_or(1);
 
     if grid.is_empty() {
         bail!("sweep needs --grid KEY=v1,v2 [KEY2=...]");
@@ -115,7 +73,7 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     }
     let to = to.ok_or_else(|| anyhow!("sweep needs --to TICK"))?;
 
-    let source = WorldConfigSource::read(&config_path)?;
+    let source = WorldConfigSource::read(config_path)?;
 
     let cells = cartesian(&grid);
     let baseline_idx = match baseline.as_ref() {

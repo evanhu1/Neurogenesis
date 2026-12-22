@@ -1,3 +1,4 @@
+use crate::args::required;
 use crate::{build_world_cli, App};
 use anyhow::{anyhow, bail, Result};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -21,12 +22,12 @@ const COL_INFO: Color = Color::Green;
 pub(crate) fn run_tui_cli(
     args: &[&str],
     in_path: Option<&str>,
-    metrics: Option<String>,
+    metrics: Option<&str>,
     no_metrics: bool,
 ) -> Result<()> {
     let (mut session, exec) = Session::from_args(args, in_path, metrics, no_metrics)?;
     if let Some(script) = exec {
-        return session.run_headless(&script);
+        return session.run_headless(script);
     }
     session.run_interactive()
 }
@@ -47,44 +48,25 @@ struct Session {
     history_pos: Option<usize>,
     scroll: u16,
     max_scroll: Cell<u16>,
-    dirty: bool,
-    status: StatusLine,
+    saved_turn: u64,
     quit_armed: bool,
 }
 
-#[derive(Default, Clone)]
-struct StatusLine {
-    turn: u64,
-    world_width: u32,
-    population: usize,
-}
-
 impl Session {
-    fn from_args(
-        args: &[&str],
+    fn from_args<'a>(
+        args: &[&'a str],
         in_path: Option<&str>,
-        metrics: Option<String>,
+        metrics: Option<&str>,
         no_metrics: bool,
-    ) -> Result<(Self, Option<String>)> {
-        let in_path: Option<String> = in_path.map(str::to_string);
+    ) -> Result<(Self, Option<&'a str>)> {
         let mut is_new = false;
-        let mut exec: Option<String> = None;
-        let mut passthrough: Vec<&str> = Vec::new();
-        let mut i = 0;
-        while i < args.len() {
-            match args[i] {
-                "--new" => {
-                    is_new = true;
-                    i += 1;
-                }
-                "--exec" => {
-                    exec = Some(
-                        args.get(i + 1)
-                            .ok_or_else(|| anyhow!("--exec needs a script string"))?
-                            .to_string(),
-                    );
-                    i += 2;
-                }
+        let mut exec = None;
+        let mut passthrough = Vec::new();
+        let mut args = args.iter().copied();
+        while let Some(arg) = args.next() {
+            match arg {
+                "--new" => is_new = true,
+                "--exec" => exec = Some(required(&mut args, arg, "a script string")?),
                 "--help" | "-h" => {
                     bail!(
                         "tui: interactive session over one resident world.\n\
@@ -93,10 +75,7 @@ impl Session {
                          inside: any read/mutation command, plus save/help/clear/quit; changes are in-memory until `save`."
                     );
                 }
-                other => {
-                    passthrough.push(other);
-                    i += 1;
-                }
+                other => passthrough.push(other),
             }
         }
 
@@ -104,19 +83,20 @@ impl Session {
             bail!("tui: pass exactly one of `--in <world.bin>` or `--new [build args]`");
         }
 
-        let (app, metrics_path) = if let Some(path) = &in_path {
-            let metrics = resolve_metrics_path(path, metrics.as_deref(), no_metrics);
+        let (app, metrics_path) = if let Some(path) = in_path {
+            let metrics = resolve_metrics_path(path, metrics, no_metrics);
             let app = App::open(path, metrics.as_deref(), OpenMode::Update, Format::Text)?;
             (app, metrics)
         } else {
             let app =
                 build_world_cli(&passthrough, Format::Text, no_metrics, &mut std::io::sink())?;
-            (app, metrics)
+            (app, metrics.map(str::to_owned))
         };
 
         let mut session = Session {
+            saved_turn: app.world.simulation().turn(),
             app,
-            save_path: in_path,
+            save_path: in_path.map(str::to_owned),
             metrics_path,
             scrollback: Vec::new(),
             input: String::new(),
@@ -124,11 +104,8 @@ impl Session {
             history_pos: None,
             scroll: 0,
             max_scroll: Cell::new(0),
-            dirty: false,
-            status: StatusLine::default(),
             quit_armed: false,
         };
-        session.refresh_status();
         session.push_info(
             "interactive session — type a command, `help` for the list, `quit` to exit.",
         );
@@ -162,13 +139,8 @@ impl Session {
         self.push_styled(text, Style::default().fg(COL_ERROR));
     }
 
-    fn refresh_status(&mut self) {
-        let sim = self.app.world.simulation();
-        self.status = StatusLine {
-            turn: sim.turn(),
-            world_width: sim.config().world_width,
-            population: sim.organisms().len(),
-        };
+    fn dirty(&self) -> bool {
+        self.app.world.simulation().turn() != self.saved_turn
     }
 
     fn submit(&mut self, raw: &str) -> Submit {
@@ -197,7 +169,7 @@ impl Session {
 
         match cmd {
             "quit" | "exit" | "q" => {
-                if self.dirty && !self.quit_armed {
+                if self.dirty() && !self.quit_armed {
                     self.quit_armed = true;
                     self.push_info(
                         "unsaved changes — `save` to persist, or `quit` again to discard.",
@@ -256,10 +228,6 @@ impl Session {
                 } else {
                     self.push_plain(text);
                 }
-                if matches!(cmd, "watch") {
-                    self.dirty = true;
-                    self.refresh_status();
-                }
             }
             Err(e) => self.push_error(&e.to_string()),
         }
@@ -284,24 +252,19 @@ impl Session {
     }
 
     fn handle_save(&mut self, arg_path: Option<&str>) {
-        let path = match arg_path
-            .map(str::to_string)
-            .or_else(|| self.save_path.clone())
-        {
-            Some(p) => p,
-            None => {
-                self.push_error("save: no path — this world was `--new`; use `save <path>`.");
-                return;
-            }
+        let Some(path) = arg_path.or(self.save_path.as_deref()) else {
+            self.push_error("save: no path — this world was `--new`; use `save <path>`.");
+            return;
         };
-        match self.save_to(&path) {
+        match self.save_to(path) {
             Ok(metrics) => {
-                self.dirty = false;
+                self.saved_turn = self.app.world.simulation().turn();
+                let message = format!("wrote {path}");
                 if self.save_path.is_none() {
                     self.metrics_path = metrics;
-                    self.save_path = Some(path.clone());
+                    self.save_path = Some(path.to_owned());
                 }
-                self.push_info(&format!("wrote {path}"));
+                self.push_info(&message);
             }
             Err(e) => self.push_error(&format!("save failed: {e}")),
         }
@@ -342,9 +305,10 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             match self.submit(stmt) {
                 Submit::Advance(n) => {
                     self.app.world.advance(n);
-                    self.dirty = true;
-                    self.refresh_status();
-                    self.push_info(&format!("advanced → {}", self.status.turn));
+                    self.push_info(&format!(
+                        "advanced → {}",
+                        self.app.world.simulation().turn()
+                    ));
                 }
                 Submit::Quit => break,
                 Submit::Handled => {}
@@ -420,7 +384,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             let n = ADVANCE_CHUNK.min(total - done);
             self.app.world.advance(n);
             done += n;
-            self.refresh_status();
             terminal.draw(|frame| self.render(frame, Some((done, total))))?;
             if event::poll(Duration::from_millis(0))? {
                 if let Event::Key(key) = event::read()? {
@@ -433,13 +396,11 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
                 }
             }
         }
-        self.dirty = true;
-        self.refresh_status();
         let secs = started.elapsed().as_secs_f64();
         let note = if cancelled { " (cancelled)" } else { "" };
         self.push_info(&format!(
             "advanced → {} ({done} ticks{note}, {secs:.2}s)",
-            self.status.turn
+            self.app.world.simulation().turn()
         ));
         Ok(())
     }
@@ -479,16 +440,17 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
     }
 
     fn render_status(&self, frame: &mut Frame, area: Rect, progress: Option<(u64, u64)>) {
-        let dirty = if self.dirty { " ●" } else { "" };
+        let sim = self.app.world.simulation();
+        let dirty = if self.dirty() { " ●" } else { "" };
         let running = match progress {
             Some((done, total)) => format!("  running… {done}/{total}"),
             None => String::new(),
         };
         let text = format!(
             " {w}×{w}×{w} · t={} · pop {}{dirty}{running}",
-            self.status.turn,
-            self.status.population,
-            w = self.status.world_width,
+            sim.turn(),
+            sim.organisms().len(),
+            w = sim.config().world_width,
         );
         let bar = Paragraph::new(text).style(
             Style::default()

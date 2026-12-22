@@ -224,4 +224,6 @@ a missing rate. A difference requires means for both cells.
 `cli tui --in WORLD` opens a resident world. `cli tui --new --seed 7` starts
 one in memory. Enter ordinary commands in the prompt. Use `save [PATH]` to
 persist a checkpoint, `help` to see commands and `quit` to exit. Unsaved changes
-stay in memory until an explicit save.
+stay in memory until an explicit save. In the terminal, `bench` advances that
+same resident world. The quit warning applies whenever its turn has changed
+since opening or saving. Use `quit!` to discard changes immediately.

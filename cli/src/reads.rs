@@ -1,4 +1,5 @@
-use crate::{take_format, App};
+use crate::args::{required, take_format};
+use crate::App;
 use anyhow::{anyhow, bail, Result};
 use std::io::Write;
 use strum::EnumString;
@@ -41,9 +42,7 @@ impl ReadCommand {
                 let mut drift = false;
                 while let Some(arg) = args.next() {
                     match arg {
-                        "--gene" => {
-                            gene = Some(args.next().ok_or_else(|| anyhow!("--gene needs a name"))?)
-                        }
+                        "--gene" => gene = Some(required(&mut args, arg, "a name")?),
                         "--drift" => drift = true,
                         other => bail!("unknown genome arg `{other}`"),
                     }
@@ -56,18 +55,9 @@ impl ReadCommand {
                 while let Some(arg) = args.next() {
                     match arg {
                         "--cols" => {
-                            cols =
-                                Some(args.next().ok_or_else(|| {
-                                    anyhow!("--cols needs a comma-separated list")
-                                })?)
+                            cols = Some(required(&mut args, arg, "a comma-separated list")?)
                         }
-                        "--last" => {
-                            last = Some(
-                                args.next()
-                                    .ok_or_else(|| anyhow!("--last needs a value"))?
-                                    .parse()?,
-                            )
-                        }
+                        "--last" => last = Some(required(&mut args, arg, "a value")?.parse()?),
                         other => bail!("unknown timeseries arg `{other}`"),
                     }
                 }
@@ -81,9 +71,11 @@ impl ReadCommand {
                 while let Some(arg) = args.next() {
                     match arg {
                         "--view" => {
-                            view = BrainView::parse(args.next().ok_or_else(|| {
-                                anyhow!("--view needs summary|synapses|activations|dot")
-                            })?)?
+                            view = BrainView::parse(required(
+                                &mut args,
+                                arg,
+                                "summary|synapses|activations|dot",
+                            )?)?
                         }
                         other => bail!("unknown brain arg `{other}`"),
                     }
@@ -107,18 +99,9 @@ impl ReadCommand {
                 while let Some(arg) = args.next() {
                     match arg {
                         "--fields" => {
-                            fields =
-                                Some(args.next().ok_or_else(|| {
-                                    anyhow!("--fields needs a comma-separated list")
-                                })?)
+                            fields = Some(required(&mut args, arg, "a comma-separated list")?)
                         }
-                        "--limit" => {
-                            limit = Some(
-                                args.next()
-                                    .ok_or_else(|| anyhow!("--limit needs a value"))?
-                                    .parse()?,
-                            )
-                        }
+                        "--limit" => limit = Some(required(&mut args, arg, "a value")?.parse()?),
                         word => expression.push(word),
                     }
                 }

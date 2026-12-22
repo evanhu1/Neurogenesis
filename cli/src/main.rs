@@ -1,8 +1,10 @@
+mod args;
 mod reads;
 mod sweep;
 mod tui;
 
 use anyhow::{anyhow, bail, Result};
+use args::{required, take_format, RunOptions};
 use reads::ReadCommand;
 use serde_json::json;
 use std::io::{self, BufRead, Write};
@@ -27,19 +29,6 @@ pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
 
 fn is_mutating(cmd: &str) -> bool {
     matches!(cmd, "step" | "run-to" | "watch")
-}
-
-fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a str>) {
-    let mut fmt = default;
-    let mut rest = Vec::with_capacity(args.len());
-    for &a in args {
-        match a {
-            "--json" => fmt = Format::Json,
-            "--text" => fmt = Format::Text,
-            _ => rest.push(a),
-        }
-    }
-    (fmt, rest)
 }
 
 fn print_world_help(out: &mut impl Write) -> Result<()> {
@@ -83,101 +72,66 @@ fn main() {
 
 fn run() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    match argv.first().map(String::as_str) {
-        Some("world") => run_world_mode(&argv[1..]),
-        Some("ecology") => {
-            let mut sweep = argv;
-            sweep[0] = "sweep".into();
-            run_world_mode(&sweep)
+    let mut args = argv.iter().map(String::as_str);
+    let cmd = match args.next() {
+        Some("world") => args.next(),
+        Some("ecology") => Some("sweep"),
+        cmd => cmd,
+    };
+    let cmd = match cmd {
+        None | Some("" | "help" | "--help" | "-h") => {
+            return print_world_help(&mut io::stdout().lock())
         }
-        _ => run_world_mode(&argv),
-    }
-}
-
-fn run_world_mode(argv: &[String]) -> Result<()> {
-    let cmd = argv.first().map(String::as_str).unwrap_or("");
-    if cmd.is_empty() || cmd == "help" || cmd == "--help" || cmd == "-h" {
-        let mut out = io::stdout().lock();
-        return print_world_help(&mut out);
-    }
-
-    let mut in_path: Option<String> = None;
-    let mut out_path: Option<String> = None;
-    let mut metrics_flag: Option<String> = None;
-    let mut out_dir: String = DEFAULT_OUT_DIR.to_string();
+        Some(cmd) => cmd,
+    };
+    let mut in_path = None;
+    let mut out_path = None;
+    let mut metrics_flag = None;
+    let mut out_dir = DEFAULT_OUT_DIR;
     let mut no_metrics = false;
-    let mut rest: Vec<String> = Vec::new();
-    let mut it = argv.iter().skip(1);
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--in" => {
-                in_path = Some(
-                    it.next()
-                        .ok_or_else(|| anyhow!("--in needs a path"))?
-                        .clone(),
-                )
-            }
-            "--out" => {
-                out_path = Some(
-                    it.next()
-                        .ok_or_else(|| anyhow!("--out needs a path"))?
-                        .clone(),
-                )
-            }
-            "--metrics" => {
-                metrics_flag = Some(
-                    it.next()
-                        .ok_or_else(|| anyhow!("--metrics needs a path"))?
-                        .clone(),
-                )
-            }
-            "--out-dir" => {
-                out_dir = it
-                    .next()
-                    .ok_or_else(|| anyhow!("--out-dir needs a path"))?
-                    .clone()
-            }
+    let mut cmd_args = Vec::new();
+    while let Some(arg) = args.next() {
+        match arg {
+            "--in" => in_path = Some(required(&mut args, arg, "a path")?),
+            "--out" => out_path = Some(required(&mut args, arg, "a path")?),
+            "--metrics" => metrics_flag = Some(required(&mut args, arg, "a path")?),
+            "--out-dir" => out_dir = required(&mut args, arg, "a path")?,
             "--no-metrics" => no_metrics = true,
-            _ => rest.push(a.clone()),
+            _ => cmd_args.push(arg),
         }
     }
-    let cmd_args: Vec<&str> = rest.iter().map(String::as_str).collect();
-
     if no_metrics && metrics_flag.is_some() {
         bail!("--no-metrics and --metrics cannot be combined");
     }
 
     if cmd == "sweep" {
         let mut out = io::stdout().lock();
-        return sweep::run_sweep(&cmd_args, &out_dir, &mut out);
+        return sweep::run_sweep(&cmd_args, out_dir, &mut out);
     }
     if cmd == "tui" {
-        return tui::run_tui_cli(&cmd_args, in_path.as_deref(), metrics_flag, no_metrics);
+        return tui::run_tui_cli(&cmd_args, in_path, metrics_flag, no_metrics);
     }
 
     let mut out = io::stdout().lock();
     if cmd == "new" {
         let dest = out_path.ok_or_else(|| anyhow!("`new` needs --out <world.bin>"))?;
         let app = build_world_cli(&cmd_args, Format::Json, no_metrics, &mut out)?;
-        let metrics = resolve_metrics_path(&dest, metrics_flag.as_deref(), no_metrics);
+        let metrics = resolve_metrics_path(dest, metrics_flag, no_metrics);
         out.flush()?;
-        return app.world.save(&dest, metrics.as_deref());
+        return app.world.save(dest, metrics.as_deref());
     }
 
     let source = in_path.ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
-    let metrics = resolve_metrics_path(&source, metrics_flag.as_deref(), no_metrics);
+    let metrics = resolve_metrics_path(source, metrics_flag, no_metrics);
     let mode = if is_mutating(cmd) {
         OpenMode::Update
     } else {
         OpenMode::Read
     };
-    let mut app = App::open(&source, metrics.as_deref(), mode, Format::Json)?;
+    let mut app = App::open(source, metrics.as_deref(), mode, Format::Json)?;
     let destination = if mode == OpenMode::Update {
-        let dest = out_path.as_deref().unwrap_or(&source);
-        Some((
-            dest,
-            destination_metrics(&source, metrics.as_deref(), dest)?,
-        ))
+        let dest = out_path.unwrap_or(source);
+        Some((dest, destination_metrics(source, metrics.as_deref(), dest)?))
     } else {
         None
     };
@@ -277,7 +231,7 @@ impl App {
         } else {
             0.0
         };
-        let ns_per_tick = if n > 0 { elapsed * 1e9 / n as f64 } else { 0.0 };
+        let ns_per_tick = elapsed * 1e9 / n as f64;
         let turn = self.world.simulation().turn();
         if fmt.is_json() {
             return writeln!(
@@ -338,18 +292,11 @@ impl App {
             .ok_or_else(|| anyhow!("watch needs a target turn"))?
             .parse()?;
         let mut every = self.watch_every;
-        let mut i = 1;
-        while i < rest.len() {
-            match rest[i] {
-                "--every" => {
-                    every = rest
-                        .get(i + 1)
-                        .copied()
-                        .ok_or_else(|| anyhow!("--every needs a value"))?
-                        .parse()?;
-                    i += 2;
-                }
-                other => return Err(anyhow!("unknown watch arg `{other}`")),
+        let mut args = rest.into_iter().skip(1);
+        while let Some(arg) = args.next() {
+            match arg {
+                "--every" => every = required(&mut args, arg, "a value")?.parse()?,
+                other => bail!("unknown watch arg `{other}`"),
             }
         }
         if every == 0 {
@@ -382,64 +329,21 @@ fn build_world_cli(
     no_metrics: bool,
     out: &mut impl Write,
 ) -> Result<App> {
-    let mut config_path = config::CANONICAL_WORLD_CONFIG_PATH.to_string();
-    let mut seed: u64 = 0;
-    let mut report_every = DEFAULT_REPORT_EVERY;
-    let mut threads: Option<u32> = None;
-    let mut scale: Option<(u32, u32)> = None;
-    let mut seed_genome_snapshot: Option<String> = None;
-    let mut sets: Vec<(String, String)> = Vec::new();
+    let mut options = RunOptions::default();
+    let mut seed = 0;
+    let mut scale = None;
+    let mut seed_genome_snapshot = None;
+    let mut sets = Vec::new();
     let (fmt, args) = take_format(format, args);
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--config" => {
-                config_path = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--config needs a path"))?
-                    .to_string();
-                i += 2;
-            }
-            "--seed" => {
-                seed = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--seed needs a value"))?
-                    .parse()?;
-                i += 2;
-            }
-            "--report-every" => {
-                report_every = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--report-every needs a value"))?
-                    .parse()?;
-                if report_every == 0 {
-                    bail!("--report-every must be >= 1");
-                }
-                i += 2;
-            }
-            "--threads" => {
-                let t: u32 = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--threads needs a value"))?
-                    .parse()?;
-                if t == 0 {
-                    bail!("--threads must be >= 1");
-                }
-                threads = Some(t);
-                i += 2;
-            }
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg {
+            "--seed" => seed = required(&mut args, arg, "a value")?.parse()?,
             "--seed-genome-snapshot" => {
-                seed_genome_snapshot = Some(
-                    args.get(i + 1)
-                        .ok_or_else(|| anyhow!("--seed-genome-snapshot needs a path"))?
-                        .to_string(),
-                );
-                i += 2;
+                seed_genome_snapshot = Some(required(&mut args, arg, "a path")?)
             }
             "--scale" => {
-                let spec = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--scale needs WIDTH,POP"))?;
+                let spec = required(&mut args, arg, "WIDTH,POP")?;
                 let (w, p) = spec
                     .split_once(',')
                     .ok_or_else(|| anyhow!("--scale wants WIDTH,POP (e.g. 60,300)"))?;
@@ -449,28 +353,30 @@ fn build_world_cli(
                     bail!("--scale requires width >= 2 and pop >= 1");
                 }
                 scale = Some((w, p));
-                i += 2;
             }
             "--set" => {
-                let kv = args
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--set needs key=value"))?;
+                let kv = required(&mut args, arg, "key=value")?;
                 sets.push(
                     config::parse_setting(kv)
                         .ok_or_else(|| anyhow!("--set wants key=value (e.g. food_energy=24)"))?,
                 );
-                i += 2;
             }
+            _ if options.consume(arg, &mut args)? => {}
             other => bail!("unknown new arg `{other}`"),
         }
     }
 
+    let RunOptions {
+        config_path,
+        report_every,
+        threads,
+    } = options;
     let founder_genome_pool = match seed_genome_snapshot {
         Some(path) => vec![views::load_founder_genome(path)?],
         None => Vec::new(),
     };
     let world = World::create(NewWorldParams {
-        config_path: &config_path,
+        config_path,
         seed,
         report_every: (!no_metrics).then_some(report_every),
         threads,
