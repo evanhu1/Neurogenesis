@@ -270,3 +270,12 @@ a busy machine cannot establish a performance improvement.
   in features. Compared 29 request results and stream frames, the saved
   snapshot, eight React markup states and the 426-frame replay. Lints,
   type checking and the production build passed.
+
+- **Live snapshot ownership.** One pure transition in `world.ts` now serves
+  a session with or without a canvas. The session sends complete snapshots
+  to the display. Three.js retains the previous pose for interpolation and
+  no longer processes or returns simulation state. The overlay, renderer
+  and session share ordered ID lookup. The overview reads the sampled
+  snapshot directly. Lint rejects renderer access to tick deltas. All 426
+  replayed frames, 29 live client results, the saved snapshot and eight
+  static markup captures matched. Production build and type check passed.

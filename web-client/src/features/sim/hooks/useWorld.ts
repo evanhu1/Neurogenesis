@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyTickDelta } from '../../../rendering/delta';
-import type { WorldRenderer } from '../../../rendering/WorldRenderer';
+import { applyTickDelta, findOrganism } from '../../../world';
 import type {
   FounderEntry,
-  LiveMetricsData,
   OrganismState,
   WorldOrganismState,
   WorldSnapshot,
@@ -59,10 +57,16 @@ function parseSeedInput(seedInput?: string): { seed: number | null; error: strin
   return { seed: parsed, error: null };
 }
 
+type WorldDisplay = {
+  setWorld: (world: WorldSnapshot) => void;
+  showTick: (world: WorldSnapshot) => void;
+  setFocusedOrganismId: (id: number | null) => void;
+  resetCamera: () => void;
+};
+
 export type WorldController = {
   worldName: string | null;
   snapshot: WorldSnapshot | null;
-  liveMetrics: LiveMetricsData | null;
   founderPool: FounderEntry[];
   speciesPopulationHistory: SpeciesPopulationPoint[];
   focusedOrganismId: number | null;
@@ -75,7 +79,7 @@ export type WorldController = {
   savedTurn: number | null;
   revision: number;
   errorText: string | null;
-  registerRenderer: (renderer: WorldRenderer | null) => void;
+  registerRenderer: (renderer: WorldDisplay | null) => void;
   openWorld: (name: string) => Promise<void>;
   createWorld: (seedInput?: string, seedFromFounders?: boolean) => Promise<void>;
   saveFounder: () => void;
@@ -91,7 +95,6 @@ export type WorldController = {
 
 export function useWorld(): WorldController {
   const [snapshot, setSnapshot] = useState<WorldSnapshot | null>(null);
-  const [liveMetrics, setLiveMetrics] = useState<LiveMetricsData | null>(null);
   const [founderPool, setFounderPool] = useState<FounderEntry[]>(loadFounders);
   const [speciesPopulationHistory, setSpeciesPopulationHistory] = useState<SpeciesPopulationPoint[]>(
     [],
@@ -107,7 +110,7 @@ export function useWorld(): WorldController {
   const [savedTurn, setSavedTurn] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
 
-  const rendererRef = useRef<WorldRenderer | null>(null);
+  const rendererRef = useRef<WorldDisplay | null>(null);
   const latestSnapshotRef = useRef<WorldSnapshot | null>(null);
   const wsRef = useRef<WorldStream | null>(null);
   const pausePending = useRef(false);
@@ -133,7 +136,6 @@ export function useWorld(): WorldController {
   const pushOverviewFrom = useCallback(
     (snap: WorldSnapshot) => {
       setSnapshot(snap);
-      setLiveMetrics({ turn: snap.turn, metrics: snap.metrics });
       recordSpeciesHistory(snap);
     },
     [recordSpeciesHistory],
@@ -154,13 +156,12 @@ export function useWorld(): WorldController {
     [markSaved, pushOverviewFrom],
   );
 
-  const syncFromRenderer = useCallback(() => {
+  const sampleLatest = useCallback(() => {
     const snap = latestSnapshotRef.current;
     if (!snap) return;
-    latestSnapshotRef.current = snap;
     pushOverviewFrom(snap);
     const focusId = focusedOrganismIdRef.current;
-    if (focusId != null && !snap.organisms.some((o) => o.id === focusId)) {
+    if (focusId != null && !findOrganism(snap, focusId)) {
       focusedOrganismIdRef.current = null;
       rendererRef.current?.setFocusedOrganismId(null);
       setFocusedOrganismId(null);
@@ -201,7 +202,7 @@ export function useWorld(): WorldController {
     }
   }, [defocusOrganism, setError]);
 
-  const registerRenderer = useCallback((renderer: WorldRenderer | null) => {
+  const registerRenderer = useCallback((renderer: WorldDisplay | null) => {
     rendererRef.current = renderer;
     if (renderer && latestSnapshotRef.current) {
       renderer.setWorld(latestSnapshotRef.current);
@@ -231,16 +232,17 @@ export function useWorld(): WorldController {
             case 'StateSnapshot':
               latestSnapshotRef.current = frame.data;
               renderer?.setWorld(frame.data);
-              syncFromRenderer();
+              sampleLatest();
               break;
-            case 'TickDelta':
-              if (renderer) {
-                renderer.applyDelta(frame.data);
-                latestSnapshotRef.current = renderer.getSnapshot();
-              } else if (latestSnapshotRef.current) {
-                latestSnapshotRef.current = applyTickDelta(latestSnapshotRef.current, frame.data);
+            case 'TickDelta': {
+              const current = latestSnapshotRef.current;
+              if (current) {
+                const next = applyTickDelta(current, frame.data);
+                latestSnapshotRef.current = next;
+                renderer?.showTick(next);
               }
               break;
+            }
             case 'OrganismDetail':
               if (frame.data.organism.id === focusedOrganismIdRef.current) {
                 setFocusedOrganism(frame.data.organism);
@@ -269,7 +271,7 @@ export function useWorld(): WorldController {
           pausePending.current = false;
           setIsStepPending(false);
           setIsRunning(false);
-          syncFromRenderer();
+          sampleLatest();
           if (acknowledged) void refreshFocusedDetail();
           else if (!errored) setErrorText('Stream closed before the server confirmed the save. Check the server and reload the world.');
         },
@@ -278,7 +280,7 @@ export function useWorld(): WorldController {
       isRunningRef.current = true;
       setIsRunning(true);
     },
-    [markSaved, refreshFocusedDetail, setError, syncFromRenderer],
+    [markSaved, refreshFocusedDetail, setError, sampleLatest],
   );
 
   const toggleRun = useCallback(() => {
@@ -376,7 +378,7 @@ export function useWorld(): WorldController {
 
   const focusOrganismById = useCallback(
     (id: number) => {
-      if (!latestSnapshotRef.current?.organisms.some((o) => o.id === id)) {
+      if (!findOrganism(latestSnapshotRef.current, id)) {
         setErrorText(`Organism #${id} is no longer alive.`);
         return;
       }
@@ -413,7 +415,7 @@ export function useWorld(): WorldController {
     const selected = focusedOrganism;
     if (!current || !name || isRunningRef.current || isStepPending ||
         !selected || selected.id !== focusedOrganismIdRef.current ||
-        !current.organisms.some(o => o.id === selected.id) ||
+        !findOrganism(current, selected.id) ||
         founderPool.length >= MAX_FOUNDERS || hasFounder(founderPool, selected.genome)) return;
     updateFounders([...founderPool, {
       genome: selected.genome,
@@ -457,15 +459,14 @@ export function useWorld(): WorldController {
 
   useEffect(() => {
     if (!isRunning) return;
-    const id = window.setInterval(syncFromRenderer, OVERVIEW_SAMPLE_INTERVAL_MS);
+    const id = window.setInterval(sampleLatest, OVERVIEW_SAMPLE_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [isRunning, syncFromRenderer]);
+  }, [isRunning, sampleLatest]);
 
   return useMemo(
     () => ({
       worldName,
       snapshot,
-      liveMetrics,
       founderPool,
       speciesPopulationHistory,
       focusedOrganismId,
@@ -494,7 +495,6 @@ export function useWorld(): WorldController {
     [
       worldName,
       snapshot,
-      liveMetrics,
       founderPool,
       speciesPopulationHistory,
       focusedOrganismId,

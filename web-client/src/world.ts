@@ -1,11 +1,11 @@
-import { normalizeMetrics } from '../protocol';
-import type { TickDelta, WorldOrganismState, WorldSnapshot } from '../types';
+import { normalizeMetrics } from './protocol';
+import type { OrganismId, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
 
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
   if (delta.turn !== snapshot.turn + 1) throw new Error('Missing simulation tick');
   const movements = new Map(delta.moves.map(({ id, to }) => [id, to]));
   const facings = new Map(delta.facing_updates.map(({ id, facing }) => [id, facing]));
-  const removedOrganisms = new Set<number>();
+  const removedOrganisms = new Set<OrganismId>();
   const removedFoods = new Set<number>();
   for (const { entity_id } of delta.removed_positions) {
     (entity_id.entity_type === 'Organism' ? removedOrganisms : removedFoods).add(entity_id.id);
@@ -38,7 +38,8 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
   };
 }
 
-export function findOrganism(snapshot: WorldSnapshot, organismId: number) {
+export function findOrganism(snapshot: WorldSnapshot | null, organismId: OrganismId | null) {
+  if (!snapshot || organismId == null) return null;
   const organisms = snapshot.organisms;
   let lo = 0, hi = organisms.length;
   while (lo < hi) {

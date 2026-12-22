@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { findOrganism } from '../../../world';
 import { WorldRenderer } from '../../../rendering/WorldRenderer';
 import type { RenderVisibility } from '../../../rendering/worldCanvas';
 import type { WorldController } from '../../sim/hooks/useWorld';
@@ -69,7 +70,7 @@ export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, 
   }
 
   const selected = focusedOrganismId != null;
-  const focused = selected ? snapshot?.organisms.find((o) => o.id === focusedOrganismId) : null;
+  const focused = findOrganism(snapshot, focusedOrganismId);
   const badge = 'rounded-xl border border-white/15 bg-[#061b26]/80 shadow-md backdrop-blur-md';
   return (
     <div className="relative h-full w-full overflow-hidden text-white">

@@ -85,6 +85,11 @@ def browser(graph, files, errors):
                 symbol = node.text.decode()
                 if symbol in {"fetch", "WebSocket"} and name != TRANSPORT:
                     errors.append(f"{name}: move {symbol} to {TRANSPORT}")
+                if name.startswith("rendering/") and symbol in {
+                    "applyTickDelta",
+                    "TickDelta",
+                }:
+                    errors.append(f"{name}: render the complete session snapshot")
                 if symbol == "localStorage" and name not in STORAGE:
                     errors.append(f"{name}: use the session storage functions")
                 if re.match(r"Api[A-Z]", symbol) and name not in {
@@ -107,7 +112,7 @@ def browser(graph, files, errors):
             graph[name].add(str(target))
             if name.startswith("rendering/") and target.parts[0] == "features":
                 errors.append(f"{name}: renderer must not depend on {target}")
-            if name in {"types.ts", "protocol.ts"} and target.parts[0] in {
+            if name in {"types.ts", "protocol.ts", "world.ts"} and target.parts[0] in {
                 "features",
                 "rendering",
             }:

@@ -38,7 +38,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | `views` | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
 | `cli` | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
 | `sim-server` | config, types, views, world-sim | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
-| Browser | HTTP and WebSocket | `worldClient` and `protocol.ts` translate transport. The session tracks selection, last save and live state. React presents samples. Three.js owns camera and GPU resources. |
+| Browser | HTTP and WebSocket | In progress |
 | Research and tooling | CLI, archived protocols | Proposals, methods and results are indexed in [research](../../research/README.md). Historical scripts and visualizations do not participate in a simulation tick. |
 
 ### Change boundaries

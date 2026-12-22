@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Position, TickDelta, WorldOrganismState, WorldSnapshot } from '../types';
-import { applyTickDelta, findOrganism } from './delta';
+import type { Position, WorldOrganismState, WorldSnapshot } from '../types';
+import { findOrganism } from '../world';
 import {
   Batch, disposeObject, outcrop, remains, sprout, organismBody, organismEyes, urchin,
   visionCap, type RenderVisibility,
@@ -157,16 +157,14 @@ export class WorldRenderer {
     this.dirty = true;
   }
 
-  getSnapshot() { return this.snapshot; }
-
-  applyDelta(delta: TickDelta) {
-    if (!this.snapshot) return;
+  showTick(world: WorldSnapshot) {
+    if (!this.snapshot) return this.setWorld(world);
     const now = performance.now();
     this.interpolationMs = this.lastTick ? THREE.MathUtils.clamp(now - this.lastTick, 9, 220) : 90;
     this.lastTick = now;
     this.previous.clear();
     for (const o of this.snapshot.organisms) this.previous.set(o.id, o);
-    this.snapshot = applyTickDelta(this.snapshot, delta);
+    this.snapshot = world;
     this.dirty = true;
   }
 
@@ -238,7 +236,7 @@ export class WorldRenderer {
     }
     const target = this.controls.target;
     this.origin.copy(target);
-    const focus = this.focusedId == null ? null : findOrganism(world, this.focusedId);
+    const focus = findOrganism(world, this.focusedId);
     if (focus) {
       this.pose(focus, width, t);
       this.selected.copy(this.position);

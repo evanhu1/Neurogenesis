@@ -1,15 +1,15 @@
-import type { LiveMetricsData } from '../../types';
+import type { WorldSnapshot } from '../../types';
 
 type Props = {
-  liveMetrics: LiveMetricsData | null;
+  snapshot: WorldSnapshot | null;
   isRunning: boolean;
 };
 
-export function SessionOverviewPanel({ liveMetrics, isRunning }: Props) {
+export function SessionOverviewPanel({ snapshot, isRunning }: Props) {
   const stats = [
-    ['Turn', liveMetrics?.turn],
-    ['Organisms', liveMetrics?.metrics.organisms],
-    ['Lineages', liveMetrics && Object.keys(liveMetrics.metrics.species_counts).length],
+    ['Turn', snapshot?.turn],
+    ['Organisms', snapshot?.metrics.organisms],
+    ['Lineages', snapshot && Object.keys(snapshot.metrics.species_counts).length],
   ] as const;
   return (
     <header>

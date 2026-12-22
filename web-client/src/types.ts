@@ -401,11 +401,6 @@ export type Vitals = Pick<WorldOrganismState,
   'reproductions_count'>;
 export type TickDelta = Omit<ApiTickDelta, 'vitals'> & { vitals: Vitals[] };
 
-export type LiveMetricsData = {
-  turn: number;
-  metrics: MetricsSnapshot;
-};
-
 export type ApiOrganismDetail = {
   turn: number;
   organism: ApiOrganismState;

@@ -32,7 +32,7 @@ export function ControlPanel({ world }: ControlPanelProps) {
 
   return (
     <aside className="h-full overflow-auto rounded-2xl border border-line bg-panel/90 p-3.5 shadow-panel backdrop-blur">
-      <SessionOverviewPanel liveMetrics={world.liveMetrics} isRunning={world.isRunning} />
+      <SessionOverviewPanel snapshot={snapshot} isRunning={world.isRunning} />
 
       <SimulationControlsPanel world={world} />
 
