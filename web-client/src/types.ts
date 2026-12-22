@@ -544,13 +544,18 @@ export type LineageView = {
 };
 
 export type GenomeGeneStat = { group: string; stats: StatsSummary | null };
-export type GenomeMutationRate = { mean: number; state: 'hot' | 'cold' };
-export type GenomeView = {
+type MutationActivity = 'hot' | 'cold';
+export type GenomeMutationRate = { mean: number; state: MutationActivity };
+
+type GenomeDrift = {
+  baseline_turn: number | null;
+  drift: Record<string, number>;
+};
+
+export type GenomeView = Partial<GenomeDrift> & {
   population: number;
   genes: Record<string, GenomeGeneStat>;
   mutation_rates: Record<string, GenomeMutationRate>;
-  baseline_turn?: number | null;
-  drift?: Record<string, number>;
 };
 
 export const SERIES_COLUMNS = [

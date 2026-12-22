@@ -13,6 +13,7 @@ RUST = (
     "views/src/selection.rs",
     "views/src/dashboards.rs",
     "views/src/scorecard.rs",
+    "views/src/genes.rs",
     "views/src/ecology.rs",
     "views/src/output.rs",
     "metrics/src/intervals.rs",
@@ -28,6 +29,7 @@ ROOTS = {
     "ScorecardView",
     "EcoView",
     "LineageView",
+    "GenomeView",
 }
 ALIASES = {
     "ApiError": "ApiErrorData",
@@ -40,6 +42,7 @@ ALIASES = {
 }
 
 
+LOWERCASE = '#[serde(rename_all = "lowercase")]'
 SKIP_NONE = '#[serde(skip_serializing_if = "Option::is_none")]'
 
 
@@ -88,6 +91,8 @@ def rust_shape(item, resolve, tuple_fields):
             return "string"
         if text == "bool":
             return "boolean"
+        if mapping := re.fullmatch(r"BTreeMap<(?:&'static str|String), (.+)>", text):
+            return "Record<string," + value(mapping[1]) + ">"
         if text.startswith("Vec<"):
             return value(text[4:-1]) + "[]"
         if text.startswith("Option<"):
@@ -103,7 +108,10 @@ def rust_shape(item, resolve, tuple_fields):
             attrs = attributes(field)
             raw = field.child_by_field_name("type").text.decode()
             if "serde(flatten)" in attrs:
-                yield "&" + value(raw)
+                if raw.startswith("Option<"):
+                    yield "&Partial<" + value(raw[7:-1]) + ">"
+                else:
+                    yield "&" + value(raw)
                 continue
             optional = SKIP_NONE in attrs
             if name(item).endswith("Request"):
@@ -126,7 +134,9 @@ def rust_shape(item, resolve, tuple_fields):
     for variant in body.named_children:
         if variant.type != "enum_variant":
             continue
-        label = repr(name(variant))
+        label = repr(
+            name(variant).lower() if LOWERCASE in attributes(item) else name(variant)
+        )
         if "tag" not in attrs:
             variants.add(label)
             continue
@@ -255,6 +265,8 @@ def main():
         node = client[alias]
         item = rust[key]
         attrs = (attributes(item) + item.text.decode()).replace(SKIP_NONE, "")
+        if item.type == "enum_item" and LOWERCASE in attributes(item):
+            attrs = attrs.replace(LOWERCASE, "", 1)
         if re.search(r"serde\([^)]*(?:rename|skip|with|untagged|transparent)", attrs):
             errors.append(f"{key} uses an unsupported serialization attribute")
             continue

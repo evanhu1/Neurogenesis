@@ -32,12 +32,15 @@ Derive TypeScript request keys and the Find hint from those checked lists.
 Keep free-form predicates as input to the Rust expression parser. The
 search table selects positions in addition to the CLI defaults.
 
-Keep the saved scorecard, ecology and lineage reports typed through the
-view layer. The text and JSON paths share their statistics. JSON output
+Keep saved scorecard, ecology, genome and lineage reports typed through
+the view layer. The text and JSON paths share their statistics. JSON output
 retains its sorted keys and final newline for file and command consumers.
 A missing trajectory is null. Its explanatory note is absent when the
 trajectory exists. A partial scorecard keeps the original start of recording
-as the lower bound of its reporting window.
+as the lower bound of its reporting window. A genome read omits both
+drift fields unless requested. Without a baseline the turn is null. The
+whole-population response then has an empty change map, while a single
+gene has a null change.
 
 Use the existing source parsers for this check. Deriving bindings with a
 new Rust code generator would require annotations across domain crates and
@@ -48,7 +51,7 @@ special handling for geometry and UI-only types.
 Change the Rust owner, the client declaration and any affected normalizer in
 one commit. Update the supported mappings in `scripts/check-wire.py` if the
 encoding changes. The check covers the typed HTTP bodies and stream variants
-used by the simulation controls. JSON assembled by reporting functions,
+used by the controls and the typed saved reports. Dynamic projections,
 query encoding, numeric ranges, runtime values and unsupported custom Serde
 encodings still require review. Replay actual frames after changes to the
 normalizers, compare the reconstructed snapshot with a saved read and check

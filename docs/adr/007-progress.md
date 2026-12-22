@@ -397,3 +397,12 @@ a busy machine cannot establish a performance improvement.
   partial history, zero, nine and 230 turns. Also checked eight cutoffs,
   custom and disabled sidecars, CLI, HTTP, stream and cockpit comparisons,
   24 tests, Clippy, architecture lints and production builds. All matched.
+
+- **Genome reports.** Grouped full and single-gene reporting with the
+  population calculations. One classification supplies text and JSON
+  mutation activity. Preserved sorted statistics, organism-order means,
+  and the distinct drift shapes when the world or baseline is empty.
+  The browser check now covers 68 declarations. All 27 malformed wire
+  and field-list inputs were rejected. The 184 gene queries, 120 edge
+  requests, other CLI, HTTP, WebSocket and panel captures, suite, build
+  and lints passed.

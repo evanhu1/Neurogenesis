@@ -9,8 +9,9 @@ mod selection;
 mod world;
 
 pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_path};
-pub use dashboards::{genome, lineage, timeseries};
+pub use dashboards::{lineage, timeseries};
 pub use ecology::{eco, food, state, watch_row};
+pub use genes::genome;
 pub use inspect_ext::{brain, decide, BrainView};
 pub use scorecard::scorecard;
 pub use selection::{find, hist, top, Field};
