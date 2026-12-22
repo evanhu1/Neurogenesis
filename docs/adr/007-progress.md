@@ -448,3 +448,12 @@ a busy machine cannot establish a performance improvement.
   founder persistence and removal. A max_health query showed 20 of 116
   matches. No console errors appeared. This completes the browser review
   deferred at the first integration.
+
+- **Source collection.** Reproduced a missing nested file when a sibling
+  shared its name. Follow the parent module's directory for both supported
+  file layouts. Traversal collects all four libraries before writing and
+  reports missing or ambiguous children. The architecture check also flags
+  unvisited library sources. Matched all four prior bundles byte for byte
+  across 39 files. Verified nested and flat children, restricted visibility,
+  duplicate names, missing files, ambiguity and orphans in a disposable
+  tree. Kept the npm and Node entry points, output names and delimiters.

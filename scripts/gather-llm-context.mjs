@@ -1,155 +1,94 @@
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, "..");
-const defaultOutputDir = path.join(repoRoot, "artifacts", "llm-context");
-
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const targets = [
-  {
-    key: "brain",
-    source: "brain/src/lib.rs",
-    output: "brain_context.rs",
-    title: "brain crate",
-  },
-  {
-    key: "world",
-    source: "world-sim/src/lib.rs",
-    output: "world_sim_context.rs",
-    title: "world simulation crate",
-  },
-  {
-    key: "types",
-    source: "types/src/lib.rs",
-    output: "types_context.rs",
-    title: "shared domain types",
-  },
-  {
-    key: "config",
-    source: "config/src/lib.rs",
-    output: "config_context.rs",
-    title: "ecology configuration",
-  },
+  ["brain", "brain crate"],
+  ["world-sim", "world simulation crate"],
+  ["types", "shared domain types"],
+  ["config", "ecology configuration"],
 ];
 
-async function main() {
-  const outputDirArg = process.argv[2];
-  const outputDir = path.resolve(repoRoot, outputDirArg ?? defaultOutputDir);
-
-  await mkdir(outputDir, { recursive: true });
-
-  const writtenFiles = [];
-  for (const target of targets) {
-    const sections = await collectModuleTree(target.source);
-    const outputPath = path.join(outputDir, target.output);
-    const body = renderBundle(target, sections);
-    await writeFile(outputPath, body, "utf8");
-    writtenFiles.push(path.relative(repoRoot, outputPath));
-  }
-
-  process.stdout.write(
-    `${writtenFiles.length} stitched context files written to ${path.relative(repoRoot, outputDir)}\n`,
+function collectModules(crate, check) {
+  const root = `${crate}/src`;
+  const source = `${root}/lib.rs`;
+  const files = new Set(
+    readdirSync(path.join(repoRoot, root), { recursive: true })
+      .filter((name) => name.endsWith(".rs"))
+      .map((name) => `${root}/${name.replaceAll(path.sep, "/")}`),
   );
-  for (const writtenFile of writtenFiles) {
-    process.stdout.write(`- ${writtenFile}\n`);
+  const sections = new Map();
+
+  function visit(file, directory) {
+    if (sections.has(file)) return;
+    const content = readFileSync(path.join(repoRoot, file), "utf8");
+    sections.set(file, content);
+
+    const declaration = /^\s*(?:pub(?:\([^)]+\))?\s+)?mod\s+(?:r#)?([A-Za-z_]\w*)\s*;/gm;
+    for (const [, name] of content.matchAll(declaration)) {
+      const child = `${directory}/${name}`;
+      const candidates = [`${child}.rs`, `${child}/mod.rs`].filter((p) => files.has(p));
+      if (candidates.length !== 1) {
+        const reason = candidates.length ? "Ambiguous" : "Missing";
+        throw new Error(`${reason} module '${name}' in ${file}. Expected ${child}.rs or ${child}/mod.rs`);
+      }
+      visit(candidates[0], child);
+    }
   }
+
+  visit(source, root);
+  if (check) {
+    for (const file of files) {
+      if (file === `${root}/main.rs` || file.startsWith(`${root}/bin/`)) continue;
+      if (!sections.has(file)) throw new Error(`${file} is missing from the ${crate} context`);
+    }
+  }
+  return { source, sections };
 }
 
-async function collectModuleTree(entryRelativePath) {
-  const visited = new Set();
-  const sections = [];
-  await visitModule(entryRelativePath, sections, visited);
-  return sections;
+function renderBundle({ title, source, sections }) {
+  const lines = [
+    `# ${title} stitched context`,
+    `# Source root: ${source}`,
+    `# Included files: ${sections.size}`,
+  ];
+  for (const [file, content] of sections) {
+    lines.push(
+      `// ===== BEGIN FILE: ${file} =====`,
+      content.trimEnd(),
+      `// ===== END FILE: ${file} =====`,
+    );
+  }
+  return lines.join("\n") + "\n";
 }
 
-async function visitModule(moduleRelativePath, sections, visited) {
-  const normalizedPath = normalizeRelativePath(moduleRelativePath);
-  if (visited.has(normalizedPath)) {
+function main(output) {
+  const check = output === "--check";
+  const bundles = targets.map(([crate, title]) => ({
+    name: crate.replaceAll("-", "_") + "_context.rs",
+    title,
+    ...collectModules(crate, check),
+  }));
+  if (check) {
+    const count = bundles.reduce((n, bundle) => n + bundle.sections.size, 0);
+    console.log(`Checked ${count} Rust sources in ${bundles.length} context bundles`);
     return;
   }
-  visited.add(normalizedPath);
 
-  const absolutePath = path.join(repoRoot, normalizedPath);
-  const content = await readFile(absolutePath, "utf8");
-  sections.push({
-    path: normalizedPath,
-    content,
-  });
-
-  const childModules = findFileModuleDeclarations(content);
-  for (const childModule of childModules) {
-    const childPath = await resolveChildModulePath(normalizedPath, childModule);
-    await visitModule(childPath, sections, visited);
+  const directory = path.resolve(repoRoot, output ?? "artifacts/llm-context");
+  mkdirSync(directory, { recursive: true });
+  for (const bundle of bundles) {
+    writeFileSync(path.join(directory, bundle.name), renderBundle(bundle));
   }
+  const relative = path.relative(repoRoot, directory);
+  console.log(`${bundles.length} stitched context files written to ${relative}`);
+  for (const { name } of bundles) console.log(`- ${path.join(relative, name)}`);
 }
 
-function findFileModuleDeclarations(source) {
-  const moduleNames = [];
-  const moduleDeclarationPattern = /^\s*(?:pub(?:\(crate\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/gm;
-  for (const match of source.matchAll(moduleDeclarationPattern)) {
-    moduleNames.push(match[1]);
-  }
-  return moduleNames;
-}
-
-async function resolveChildModulePath(parentRelativePath, moduleName) {
-  const parentDirectory = path.dirname(parentRelativePath);
-  const parentBaseName = path.basename(parentRelativePath, path.extname(parentRelativePath));
-
-  const nestedModulePath = path.join(parentDirectory, parentBaseName, `${moduleName}.rs`);
-  const siblingModulePath = path.join(parentDirectory, `${moduleName}.rs`);
-  const directoryModulePath = path.join(parentDirectory, moduleName, "mod.rs");
-
-  if (await fileExists(nestedModulePath)) {
-    return nestedModulePath;
-  }
-  if (await fileExists(siblingModulePath)) {
-    return siblingModulePath;
-  }
-  if (await fileExists(directoryModulePath)) {
-    return directoryModulePath;
-  }
-  throw new Error(
-    `Unable to resolve module '${moduleName}' declared from '${parentRelativePath}'`,
-  );
-}
-
-function normalizeRelativePath(relativePath) {
-  return path.normalize(relativePath).replaceAll(path.sep, "/");
-}
-
-async function fileExists(relativePath) {
-  try {
-    await access(path.join(repoRoot, relativePath));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function renderBundle(target, sections) {
-  const headerLines = [
-    `# ${target.title} stitched context`,
-    `# Source root: ${target.source}`,
-    `# Included files: ${sections.length}`,
-    "",
-  ];
-  const renderedSections = sections.map(({ path: sourcePath, content }) => {
-    const trimmedContent = content.endsWith("\n") ? content : `${content}\n`;
-    return [
-      `// ===== BEGIN FILE: ${sourcePath} =====`,
-      trimmedContent.trimEnd(),
-      `// ===== END FILE: ${sourcePath} =====`,
-      "",
-    ].join("\n");
-  });
-
-  return `${headerLines.join("\n")}${renderedSections.join("")}`;
-}
-
-main().catch((error) => {
+try {
+  main(process.argv[2]);
+} catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
-});
+}

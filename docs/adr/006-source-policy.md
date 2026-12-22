@@ -22,6 +22,16 @@ Python, shell, Make, TOML, JSON, YAML, CSS and HTML including embedded styles
 and scripts. It checks shell recipes, YAML run blocks, Git ignore lines
 and Markdown HTML comments too.
 
+The context collector keeps its output filenames, headers and literal
+file delimiters for existing readers. These are generated text under
+`artifacts/llm-context/`. Use `npm run gather:llm-context` to produce it.
+For the four bundled libraries, resolve file declarations in module order
+under the declaring module's directory. Both `name.rs` and `name/mod.rs`
+own their children under `name/`. The architecture lint checks for missing,
+ambiguous and omitted library files without writing bundles. A new layout
+using inline file modules or path overrides needs explicit support before
+it enters these bundles.
+
 ## Consequences
 
 The initial lint needs a Python runtime and parser wheels, which uv caches.

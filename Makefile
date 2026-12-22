@@ -11,6 +11,7 @@ lint-comments:
 
 lint-architecture:
 	$(PYTHON) scripts/check-architecture.py
+	node scripts/gather-llm-context.mjs --check
 
 lint-wire:
 	$(PYTHON) scripts/check-wire.py
