@@ -38,7 +38,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | `views` | brain, config, metrics, types, world-sim | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
 | `cli` | config, metrics, views, world-sim | Parse one-shot commands, drive a resident TUI, schedule independent sweep jobs and write results. |
 | `sim-server` | config, types, views, world-sim | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
-| Browser | HTTP and WebSocket | In progress |
+| Browser | HTTP and WebSocket | Done |
 | Research and tooling | CLI, archived protocols | Proposals, methods and results are indexed in [research](../../research/README.md). Historical scripts and visualizations do not participate in a simulation tick. |
 
 ### Change boundaries
@@ -88,6 +88,7 @@ replaced implementation.
 | Browser storage | The founder panel and command duplicate capacity and membership policy. The last-world key has separate handling. | Keep distinct persistence error policies and one founder admission rule. Verify stored data and errors. | Done |
 | Saved reads | Saved-world reads have separate stale response handling, active flags and several refresh triggers. | Review request identity and revision handling. Keep saved and live reads distinct. | Open |
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Open |
+| UI commands | Focus takes IDs in some panels and whole organisms in others. Busy flags are combined differently by controls. | Use one selection input and derive availability from the active operation. | Open |
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Open |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 

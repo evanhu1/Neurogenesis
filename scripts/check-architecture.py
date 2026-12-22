@@ -79,6 +79,10 @@ def browser(graph, files, errors):
     for path in sorted(modules):
         name = str(path)
         graph[name] = set()
+        core = name in {"types.ts", "protocol.ts", "world.ts"}
+        simulation = name.startswith("features/sim/") and not name.startswith(
+            "features/sim/hooks/"
+        )
         language = "tsx" if path.suffix == ".tsx" else "typescript"
         for node in nodes(parser(language).parse((WEB / path).read_bytes()).root_node):
             if node.type in {"identifier", "type_identifier", "property_identifier"}:
@@ -102,6 +106,14 @@ def browser(graph, files, errors):
                     )
 
             specifier = module_specifier(node)
+            if (
+                specifier
+                and (simulation or core)
+                and specifier.split("/")[0] in {"react", "react-dom", "three"}
+            ):
+                errors.append(
+                    f"{name}: keep UI dependencies outside the simulation model"
+                )
             if not specifier or not specifier.startswith("."):
                 continue
             target = resolve(path, specifier, modules)
@@ -112,7 +124,15 @@ def browser(graph, files, errors):
             graph[name].add(str(target))
             if name.startswith("rendering/") and target.parts[0] == "features":
                 errors.append(f"{name}: renderer must not depend on {target}")
-            if name in {"types.ts", "protocol.ts", "world.ts"} and target.parts[0] in {
+            if simulation and (
+                target.parts[0] == "rendering"
+                or (
+                    target.parts[0] == "features"
+                    and (target.parts[1] != "sim" or "hooks" in target.parts)
+                )
+            ):
+                errors.append(f"{name}: keep the session independent of {target}")
+            if core and target.parts[0] in {
                 "features",
                 "rendering",
             }:

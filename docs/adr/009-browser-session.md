@@ -1,0 +1,46 @@
+# ADR 009 · Keep one live world per browser session
+
+**Status** Accepted on 2026-12-22
+
+## Context
+
+Stream ticks, rendered poses, sampled panels and saved reports advance on
+different schedules. Previously the renderer applied deltas while mounted.
+A second path applied them when a canvas was absent. Event handlers also
+read mutable copies of React state. Two synchronous step calls could both
+pass the same pending check and race the server writer.
+
+## Decision
+
+Create one local session per mounted app. React observes its stable snapshot
+through `useSyncExternalStore`. The session publishes changes synchronously
+and guards file operations with a single activity state.
+
+| Activity | Allowed progress |
+| --- | --- |
+| Idle | Start a file operation or a stream |
+| Pending | Finish the current file operation and its detail refresh |
+| Running | Apply consecutive frames, change speed or focus, request pause |
+| Pausing | Receive final frames and wait for the server to finish |
+
+The connection belongs to the running and pausing states. A close without
+an acknowledgement leaves the prior saved revision intact. A focused HTTP
+response must belong to the current selection and snapshot. The normalized
+organism and its active action always travel together.
+
+`world.ts` owns the transition between complete snapshots and the binary
+search over ordered IDs. The session feeds the display every tick. Only
+the display interpolates poses. On attachment it receives the latest
+complete snapshot and current focus. React samples the overview at most
+every 200 ms while running, with a final sample on close. Stored reports
+refresh on a successful file operation or a confirmed stream save.
+
+## Consequences
+
+There is no process-wide store or UI library dependency in the session.
+A canvas can be replaced without transferring state. The latest world and
+the sampled overview may temporarily have different turns. Charts retain
+2,048 samples, replacing changed observations at the same turn, and restart
+when the world changes or time moves backward. The architecture check rejects
+dependencies from the session to UI modules and from renderers to tick
+processing.

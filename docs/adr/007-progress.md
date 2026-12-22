@@ -289,3 +289,16 @@ a busy machine cannot establish a performance improvement.
   founders and rejected excess or conflicting founders as before. Updated
   the temporary drift probes for the cap. Lint, all 24 tests, client replay,
   29 adapter results, eight markup states and the web build passed.
+
+- **Resident browser session.** Replaced parallel mutable refs and React
+  state with one local session and React's built-in subscription hook.
+  A selection holds its complete detail. History is bounded and independent
+  of the renderer. Verified 20 session states and 21 display notifications
+  against the prior controller with a live server and an in-memory React
+  renderer. Delaying a previous organism response kept the new focus,
+  pausing during connection saved turn nine and a detached canvas still
+  received the right saved turn. Two step calls in one event used to send
+  two posts and hit a writer conflict. Now they send one. Exercised 3,000
+  chart inputs and all eight dependency violations in disposable files.
+  The wire and comment checks, build, recorded frames, adapter and static
+  markup comparisons passed. Dia inspection remains outstanding.
