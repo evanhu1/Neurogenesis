@@ -435,3 +435,16 @@ a busy machine cannot establish a performance improvement.
   Repeated clicks on lineage 49 selected organisms 49 and 134. Rechecked
   panel markup, delayed search, storage, stream replay, type checking, build
   and all architecture checks.
+
+- **Canvas state and browser verification.** The world renderer now
+  publishes its camera mode to the controls and both start with the same
+  layer visibility. Brain fitting and painting share the input layout and
+  the same label drawing for self and directed edges. Matched 173,688
+  canvas operations across 193 draws with filtered and full sensors,
+  recurrent edges, focus changes, zoom, pan and resizes. Checked listener
+  cleanup, panel captures, replay, wire checks, types and production build.
+  Dia reconnected. Verified all seven tabs, run and pause, focus, Escape,
+  visibility, switching worlds from overview, brain zoom and pan, and
+  founder persistence and removal. A max_health query showed 20 of 116
+  matches. No console errors appeared. This completes the browser review
+  deferred at the first integration.

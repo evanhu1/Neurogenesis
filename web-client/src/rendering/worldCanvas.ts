@@ -3,12 +3,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 type Geometry = THREE.BufferGeometry;
 type XYZ = [number, number, number];
-export type RenderVisibility = {
-  organisms: boolean;
-  plants: boolean;
-  terrain: boolean;
-  vision: boolean;
-};
 
 const white = new THREE.Color(0xffffff);
 

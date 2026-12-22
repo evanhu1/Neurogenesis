@@ -92,7 +92,7 @@ replaced implementation.
 | Transport | Each endpoint builds a URL. Raw socket states and HTTP error casts reach the session. | Centralize addressing, errors and normalized frame delivery. Compare responses and frames. | Done |
 | Browser storage | The founder panel and command duplicate capacity and membership policy. The last-world key has separate handling. | Keep distinct persistence error policies and one founder admission rule. Verify stored data and errors. | Done |
 | Saved reads | Saved-world reads have separate stale response handling, active flags and several refresh triggers. | Review request identity and revision handling. Keep saved and live reads distinct. | Done |
-| Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Implemented, Dia disconnected |
+| Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Done |
 | UI commands | Focus takes IDs in some panels and whole organisms in others. Busy flags are combined differently by controls. | Use one selection input and derive availability from the active operation. | Done |
 | Cockpit | Six independent reports, tab keys and routing share one implementation file. | Separate by read and derive navigation from the tab list. Compare requests, rendering and selection. | Done |
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Done |
@@ -104,7 +104,7 @@ replaced implementation.
 | Saved reports | JSON keys and flattened metric fields are unverified in the CLI and browser reports. | Serialize typed scorecard, ecology and lineage shapes. Compare recorded, partial and disabled histories and introduce drift checks. | Done |
 | Genome reports | Mean, group, mutation state and optional drift are assembled as JSON and described separately in the browser. | Use the same typed statistics for both renderers and check omitted versus null baselines. | Done |
 | Lineage display | A process-wide color cache outlives sessions. The chart duplicates lookup and builds a transient map of all selected series. | Keep colors pure and compare ranking, pins, ties, history extremes and display output. | Done |
-| Canvas state | Camera mode and visibility defaults have multiple owners. Brain layout recomputes on redraw and resize. | Trace the drawing lifetimes and compare recorded rendering operations with retained settings. | Open |
+| Canvas state | Camera mode and visibility defaults have multiple owners. Brain layout recomputes on redraw and resize. | Trace the drawing lifetimes and compare recorded rendering operations with retained settings. | Done |
 | Reader ownership | The root of views mixes per-organism inspection with scorecards and context. Inspect and extended inspection use different source files. | Join related read functions under their existing public names. Review public exports and compare CLI and API results. | Done |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 

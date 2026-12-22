@@ -2,9 +2,10 @@ import {
   computeBrainLayout,
   renderBrain,
   zoomToFitBrain,
+  type BrainLayout,
   type BrainTransform,
 } from './brainCanvas';
-import type { BrainState } from '../types';
+import type { BrainState, NeuronId, OrganismId } from '../types';
 
 export class BrainRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -12,9 +13,7 @@ export class BrainRenderer {
   private dragState: { sx: number; sy: number; tx: number; ty: number } | null = null;
   private fitKey = '';
 
-  private brain: BrainState | null = null;
-  private activeActionNeuronId: number | null = null;
-  private actionBiases: number[] = [];
+  private layout: BrainLayout | null = null;
 
   private readonly resizeObserver: ResizeObserver;
   private disposed = false;
@@ -69,20 +68,18 @@ export class BrainRenderer {
 
   setBrain(
     brain: BrainState | null,
-    activeActionNeuronId: number | null,
-    actionBiases: number[] = [],
-    focusOrganismId: number | null = null,
+    activeActionNeuronId: NeuronId | null,
+    actionBiases: readonly number[],
+    focusOrganismId: OrganismId | null,
   ): void {
-    this.brain = brain;
-    this.activeActionNeuronId = activeActionNeuronId;
-    this.actionBiases = actionBiases;
-
     if (!brain) {
+      this.layout = null;
       this.transform = { x: 0, y: 0, scale: 1 };
       this.fitKey = '';
       this.draw();
       return;
     }
+    this.layout = computeBrainLayout(brain, activeActionNeuronId, actionBiases);
     const fitKey = [
       focusOrganismId ?? 'none',
       brain.sensory.length,
@@ -108,22 +105,14 @@ export class BrainRenderer {
   }
 
   private fitToCanvas(): void {
-    if (!this.brain) return;
-    const layout = computeBrainLayout(this.brain, this.activeActionNeuronId, this.actionBiases);
-    this.transform = zoomToFitBrain(layout, this.canvas.width, this.canvas.height);
+    if (this.layout) {
+      this.transform = zoomToFitBrain(this.layout, this.canvas.width, this.canvas.height);
+    }
   }
 
   private draw(): void {
     const ctx = this.canvas.getContext('2d');
-    if (!ctx) return;
-    renderBrain(
-      ctx,
-      this.canvas,
-      this.brain,
-      this.activeActionNeuronId,
-      this.transform,
-      this.actionBiases,
-    );
+    if (ctx) renderBrain(ctx, this.layout, this.transform);
   }
 
   private syncSize(): void {

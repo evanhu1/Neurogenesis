@@ -13,7 +13,7 @@ export default function App() {
           <WorldCanvas
             registerRenderer={world.registerRenderer} focusOrganism={world.focusOrganism}
             defocusOrganism={world.defocusOrganism} focusedOrganismId={world.focusedOrganismId}
-            worldName={world.worldName} snapshot={world.snapshot}
+            snapshot={world.snapshot}
           />
         </main>
         <div className="min-h-0 min-w-0 max-lg:h-[760px]"><CockpitPanel world={world} /></div>

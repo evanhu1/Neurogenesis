@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { findOrganism } from '../../../world';
-import { WorldRenderer } from '../../../rendering/WorldRenderer';
-import type { RenderVisibility } from '../../../rendering/worldCanvas';
+import { DEFAULT_VISIBILITY, WorldRenderer, type RenderVisibility } from '../../../rendering/WorldRenderer';
 import type { WorldController } from '../../sim/hooks/useWorld';
 
 const layers = [
@@ -12,17 +11,15 @@ const layers = [
 ] as const;
 
 type Props = Pick<WorldController,
-  'registerRenderer' | 'focusOrganism' | 'defocusOrganism' | 'focusedOrganismId' | 'snapshot' | 'worldName'>;
+  'registerRenderer' | 'focusOrganism' | 'defocusOrganism' | 'focusedOrganismId' | 'snapshot'>;
 
-export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, focusedOrganismId, snapshot, worldName }: Props) {
+export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, focusedOrganismId, snapshot }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<WorldRenderer | null>(null);
   const [overview, setOverview] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [error, setError] = useState(false);
-  const [visible, setVisible] = useState<RenderVisibility>({
-    organisms: true, plants: true, terrain: true, vision: true,
-  });
+  const [visible, setVisible] = useState<RenderVisibility>(DEFAULT_VISIBILITY);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -31,6 +28,7 @@ export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, 
       renderer = new WorldRenderer(canvasRef.current, {
         onPick: (id) => id != null ? focusOrganism(id) : defocusOrganism(),
         onHover: setHover,
+        onOverviewChange: setOverview,
       });
     } catch (err) {
       console.error(err);
@@ -52,7 +50,6 @@ export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, 
 
   useEffect(() => {
     if (focusedOrganismId == null) return;
-    setOverview(false);
     setVisible((old) => old.organisms ? old : { ...old, organisms: true });
     const release = (e: KeyboardEvent) => {
       if (e.key === 'Escape') defocusOrganism();
@@ -61,12 +58,9 @@ export function WorldCanvas({ registerRenderer, focusOrganism, defocusOrganism, 
     return () => window.removeEventListener('keydown', release);
   }, [focusedOrganismId, defocusOrganism]);
 
-  useEffect(() => { setOverview(false); }, [worldName]);
-
-  function reset(all: boolean) {
+  function reset(overview: boolean) {
     defocusOrganism();
-    rendererRef.current?.resetCamera(all);
-    setOverview(all);
+    rendererRef.current?.resetCamera(overview);
   }
 
   const selected = focusedOrganismId != null;

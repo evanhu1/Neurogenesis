@@ -4,12 +4,22 @@ import type { OrganismId, Position, WorldOrganismState, WorldSnapshot } from '..
 import { findOrganism } from '../world';
 import {
   Batch, disposeObject, outcrop, remains, sprout, organismBody, organismEyes, urchin,
-  visionCap, type RenderVisibility,
+  visionCap,
 } from './worldCanvas';
 
-export type WorldRendererOptions = {
+export const DEFAULT_VISIBILITY = Object.freeze({
+  organisms: true,
+  plants: true,
+  terrain: true,
+  vision: true,
+});
+
+export type RenderVisibility = Readonly<Record<keyof typeof DEFAULT_VISIBILITY, boolean>>;
+
+type WorldRendererOptions = {
   onPick: (id: OrganismId | null) => void;
   onHover: (id: OrganismId | null) => void;
+  onOverviewChange: (overview: boolean) => void;
 };
 
 const TAU = Math.PI * 2;
@@ -85,7 +95,7 @@ export class WorldRenderer {
   private dirty = true;
   private overview = false;
   private snapshot: WorldSnapshot | null = null;
-  private visibility: RenderVisibility = { organisms: true, plants: true, terrain: true, vision: true };
+  private visibility: RenderVisibility = DEFAULT_VISIBILITY;
 
   constructor(private canvas: HTMLCanvasElement, private options: WorldRendererOptions) {
     this.gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -178,7 +188,7 @@ export class WorldRenderer {
     this.controls.enablePan = id == null;
     this.desiredDistance = null;
     if (id != null && this.snapshot) {
-      this.overview = false;
+      this.setOverview(false);
       const o = findOrganism(this.snapshot, id);
       if (o) {
         const distance = (o.vision_distance + 0.4) / Math.sin(this.limitingAngle());
@@ -193,6 +203,11 @@ export class WorldRenderer {
     return Math.atan(Math.tan(halfAngle) * Math.min(1, this.camera.aspect));
   }
 
+  private setOverview(overview: boolean) {
+    this.overview = overview;
+    this.options.onOverviewChange(overview);
+  }
+
   resetCamera(overview = false) {
     if (!this.snapshot) return;
     const width = this.snapshot.config.world_width;
@@ -200,7 +215,7 @@ export class WorldRenderer {
     const distance = overview
       ? (width * 0.91) / Math.sin(limiting)
       : Math.min(width * 0.44, 17);
-    this.overview = overview;
+    this.setOverview(overview);
     this.desiredDistance = null;
     this.controls.target.setScalar(width / 2);
     this.camera.position.copy(CAMERA_AXIS).multiplyScalar(distance).add(this.controls.target);

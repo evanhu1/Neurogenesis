@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { BrainRenderer } from '../../rendering/BrainRenderer';
-import type { BrainState } from '../../types';
+import type { BrainState, NeuronId, OrganismId } from '../../types';
 
 type BrainCanvasProps = {
   focusedBrain: BrainState | null;
-  activeActionNeuronId: number | null;
-  focusOrganismId: number | null;
-  actionBiases: number[];
+  activeActionNeuronId: NeuronId | null;
+  focusOrganismId: OrganismId | null;
+  actionBiases: readonly number[];
 };
 
 export function BrainCanvas({

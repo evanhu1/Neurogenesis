@@ -41,6 +41,12 @@ searches keep their last result while loading. Search takes a snapshot of
 the submitted predicate and limit, and resets on a world switch. This needs
 neither a shared cache nor retries for failed commands.
 
+The world renderer owns camera mode. It reports the mode after focus or
+a camera reset so the controls reflect the view after a world switch.
+The layer toggles share one immutable default with the renderer. The brain
+renderer computes its node positions and outgoing connections once for
+each new set of inputs. Pan, zoom and resize reuse that layout.
+
 Lineage colors are a pure function of the numeric founder ID. The session
 keeps the sampled counts. The control panel chooses up to ten series from
 the focus, living pins and population rank. For long histories it preserves
