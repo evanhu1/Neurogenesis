@@ -1,12 +1,14 @@
 mod checkpoint;
-pub mod dashboards;
-pub mod inspect_ext;
+mod dashboards;
+mod inspect_ext;
 pub mod output;
+mod selection;
 mod world;
 
 pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_path};
 pub use dashboards::{eco, genome, lineage, timeseries};
-pub use inspect_ext::{brain, decide, find};
+pub use inspect_ext::{brain, decide};
+pub use selection::{find, hist, top};
 pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
 use world::{EcoSample, Recorder};
 
@@ -342,114 +344,6 @@ pub fn inspect(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()>
             "  this-tick: selected={:?} failed={} food_visible(sectors)={:?} utilization={:.3}",
             rec.selected_action, rec.action_failed, rec.food_visible, rec.utilization
         )?;
-    }
-    Ok(())
-}
-
-fn read_field<'a>(command: &str, args: &[&'a str]) -> Result<&'a str> {
-    let field = *args
-        .first()
-        .ok_or_else(|| anyhow!("{command} needs a field"))?;
-    if !inspect_ext::is_field(field) {
-        anyhow::bail!(
-            "unknown field `{field}`, valid fields: {}",
-            inspect_ext::FIND_FIELDS
-        );
-    }
-    Ok(field)
-}
-
-pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, args) = take_format(ctx.format, args);
-    let field = read_field("top", &args)?;
-    let n: usize = args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(10);
-    let orgs = ctx.sim.organisms();
-    let mut rows: Vec<_> = orgs
-        .iter()
-        .map(|o| (o, inspect_ext::org_field(ctx, o, field)))
-        .collect();
-    rows.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then_with(|| a.id.cmp(&b.id)));
-    if fmt.is_json() {
-        let rows: Vec<_> = rows.iter().take(n).map(|(o, value)| {
-            json!({ "id": o.id, "value": value, "position": o.position, "generation": o.generation,
-                "energy": o.energy, "age": o.age_turns, "consumptions": o.consumptions_count,
-                "reproductions": o.reproductions_count, "last_action": o.last_action_taken })
-        }).collect();
-        return writeln!(out, "{}", json!({"field": field, "rows": rows})).map_err(Into::into);
-    }
-    writeln!(out, "top {n} by {field}:")?;
-    for (o, value) in rows.iter().take(n) {
-        writeln!(
-            out,
-            "  id={:<6} {field}={:<12.3} energy={:.1} age={} gen={} consum={} repro={} last={:?}",
-            o.id.0,
-            value,
-            o.energy,
-            o.age_turns,
-            o.generation,
-            o.consumptions_count,
-            o.reproductions_count,
-            o.last_action_taken
-        )?;
-    }
-    Ok(())
-}
-
-pub fn hist(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, args) = take_format(ctx.format, args);
-    let field = read_field("hist", &args)?;
-    let vals: Vec<_> = ctx
-        .sim
-        .organisms()
-        .iter()
-        .map(|o| inspect_ext::org_field(ctx, o, field))
-        .collect();
-    if vals.is_empty() {
-        if fmt.is_json() {
-            writeln!(out, "{}", json!({"field": field, "n": 0, "bins": []}))?;
-        } else {
-            writeln!(out, "(no organisms)")?;
-        }
-        return Ok(());
-    }
-    let min = vals.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let bins = if min == max { 1 } else { 10 };
-    let width = ((max - min) / bins as f64).max(f64::MIN_POSITIVE);
-    let mut counts = vec![0u64; bins];
-    for v in &vals {
-        let b = (((v - min) / width) as usize).min(bins - 1);
-        counts[b] += 1;
-    }
-    if fmt.is_json() {
-        let rows: Vec<_> = counts
-            .iter()
-            .enumerate()
-            .map(|(i, &count)| {
-                let lo = min + i as f64 * width;
-                let hi = if i + 1 == bins {
-                    max
-                } else {
-                    min + (i + 1) as f64 * width
-                };
-                json!({"lo": lo, "hi": hi, "count": count})
-            })
-            .collect();
-        return writeln!(
-            out,
-            "{}",
-            json!({"field": field, "n": vals.len(), "bins": rows})
-        )
-        .map_err(Into::into);
-    }
-    let peak = counts.iter().copied().max().unwrap_or(1).max(1);
-    writeln!(out, "{field} histogram ({} organisms):", vals.len())?;
-    for (i, c) in counts.iter().enumerate() {
-        let lo = min + i as f64 * width;
-        let hi = if i + 1 == bins { max } else { lo + width };
-        let end = if i + 1 == bins { "]" } else { ")" };
-        let bar = "#".repeat((c * 40 / peak) as usize);
-        writeln!(out, "  [{lo:>9.1}, {hi:>9.1}{end} {c:>8} {bar}")?;
     }
     Ok(())
 }
