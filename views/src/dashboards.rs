@@ -1,5 +1,5 @@
 use crate::output::{opt, sparkline, Stats};
-use crate::{take_format, EcoSample, ReadCtx};
+use crate::{EcoSample, ReadCtx};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -37,8 +37,8 @@ fn mean(vals: &[f64]) -> f64 {
     }
 }
 
-pub fn eco(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, _) = take_format(ctx.format, args);
+pub fn eco(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let sim = ctx.sim;
     let turn = sim.turn();
     let pop = sim.organisms().len() as u64;
@@ -145,8 +145,8 @@ pub fn eco(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-pub fn lineage(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, _) = take_format(ctx.format, args);
+pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let sim = ctx.sim;
     let orgs = sim.organisms();
     let pop = orgs.len();
@@ -325,29 +325,13 @@ pub(super) fn gene_means(orgs: &[OrganismState]) -> BTreeMap<String, f64> {
         .collect()
 }
 
-pub fn genome(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let mut only_gene: Option<&str> = None;
-    let mut drift = false;
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--gene" => {
-                only_gene = Some(
-                    rest.get(i + 1)
-                        .copied()
-                        .ok_or_else(|| anyhow!("--gene needs a name"))?,
-                );
-                i += 2;
-            }
-            "--drift" => {
-                drift = true;
-                i += 1;
-            }
-            other => return Err(anyhow!("unknown genome arg `{other}`")),
-        }
-    }
-
+pub fn genome(
+    ctx: &ReadCtx,
+    only_gene: Option<&str>,
+    drift: bool,
+    out: &mut impl Write,
+) -> Result<()> {
+    let fmt = ctx.format;
     let sim = ctx.sim;
     let orgs = sim.organisms();
 
@@ -484,48 +468,19 @@ pub fn genome(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> 
     Ok(())
 }
 
-pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let mut cols: Vec<String> = Vec::new();
-    let mut last: Option<usize> = None;
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--cols" => {
-                let list = rest
-                    .get(i + 1)
-                    .copied()
-                    .ok_or_else(|| anyhow!("--cols needs a comma-separated list"))?;
-                cols = list.split(',').map(|s| s.trim().to_string()).collect();
-                i += 2;
-            }
-            "--last" => {
-                let k: usize = rest
-                    .get(i + 1)
-                    .copied()
-                    .ok_or_else(|| anyhow!("--last needs a value"))?
-                    .parse()?;
-                if k == 0 {
-                    return Err(anyhow!("--last must be >= 1"));
-                }
-                last = Some(k);
-                i += 2;
-            }
-            other => return Err(anyhow!("unknown timeseries arg `{other}`")),
-        }
+pub fn timeseries(
+    ctx: &ReadCtx,
+    columns: Option<&str>,
+    last: Option<usize>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let fmt = ctx.format;
+    if last == Some(0) {
+        return Err(anyhow!("--last must be >= 1"));
     }
-    if cols.is_empty() {
-        cols = [
-            "population",
-            "food",
-            "plant_consumption_rate",
-            "prey_consumption_rate",
-            "carrion_consumption_rate",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    }
+    let cols = columns.unwrap_or(
+        "population,food,plant_consumption_rate,prey_consumption_rate,carrion_consumption_rate",
+    );
 
     let rec = ctx
         .recorder
@@ -567,7 +522,7 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
     };
 
     let mut resolved: Vec<(String, Vec<f64>)> = Vec::new();
-    for name in &cols {
+    for name in cols.split(',').map(str::trim) {
         let series = sample_col(name).or_else(|| interval_col(name));
         let mut series = series.ok_or_else(|| {
             anyhow!(
@@ -581,7 +536,7 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
                 series = series[series.len() - k..].to_vec();
             }
         }
-        resolved.push((name.clone(), series));
+        resolved.push((name.to_owned(), series));
     }
 
     if fmt.is_json() {

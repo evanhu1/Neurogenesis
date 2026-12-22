@@ -1,9 +1,9 @@
-use crate::App;
+use crate::{take_format, App};
 use anyhow::{anyhow, Result};
 use serde_json::json;
 use std::io::Write;
+use views::food_summary;
 use views::output::{opt, Format};
-use views::{food_summary, take_format};
 
 impl App {
     pub(crate) fn watch(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {

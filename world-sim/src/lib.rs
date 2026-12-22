@@ -251,11 +251,11 @@ impl Simulation {
         Ok(sim)
     }
 
-    pub fn focused_organism(&self, id: OrganismId) -> Option<OrganismState> {
+    pub fn organism(&self, id: OrganismId) -> Option<&OrganismState> {
         self.organisms
             .binary_search_by_key(&id, |organism| organism.id)
             .ok()
-            .map(|idx| self.organisms[idx].clone())
+            .map(|idx| &self.organisms[idx])
     }
 
     pub fn organisms(&self) -> &[OrganismState] {

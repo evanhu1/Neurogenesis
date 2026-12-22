@@ -7,8 +7,8 @@ mod world;
 
 pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_path};
 pub use dashboards::{eco, genome, lineage, timeseries};
-pub use inspect_ext::{brain, decide};
-pub use selection::{find, hist, top};
+pub use inspect_ext::{brain, decide, BrainView};
+pub use selection::{find, hist, top, Field};
 pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
 use world::{EcoSample, Recorder};
 
@@ -35,27 +35,20 @@ impl Recorder {
 }
 
 impl ReadCtx<'_> {
+    fn organism(&self, id: u64) -> Result<&types::OrganismState> {
+        self.sim
+            .organism(types::OrganismId(id))
+            .ok_or_else(|| anyhow!("no live organism with id {id}"))
+    }
+
     pub fn live_scorecard(&self) -> Option<(Scorecard, usize, bool)> {
         let rec = self.recorder?;
         Some(rec.scorecard(&rec.intervals.snapshot()))
     }
 }
 
-pub fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a str>) {
-    let mut fmt = default;
-    let mut rest = Vec::with_capacity(args.len());
-    for &a in args {
-        match a {
-            "--json" => fmt = Format::Json,
-            "--text" => fmt = Format::Text,
-            _ => rest.push(a),
-        }
-    }
-    (fmt, rest)
-}
-
-pub fn turn(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, _) = take_format(ctx.format, args);
+pub fn turn(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let t = ctx.sim.turn();
     if fmt.is_json() {
         writeln!(out, "{}", json!({ "turn": t })).map_err(Into::into)
@@ -64,8 +57,8 @@ pub fn turn(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     }
 }
 
-pub fn scorecard(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, _) = take_format(ctx.format, args);
+pub fn scorecard(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let Some(rec) = ctx.recorder else {
         anyhow::bail!("recording is off; advance a world with a metric sidecar before `scorecard`");
     };
@@ -144,8 +137,8 @@ pub fn scorecard(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<(
     Ok(())
 }
 
-pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, _) = take_format(ctx.format, args);
+pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let scorecard = ctx.live_scorecard();
     let scaled = ctx.sim.experiment_scaled();
     let sim = ctx.sim;
@@ -235,8 +228,8 @@ pub fn state(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-pub fn food(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, _) = take_format(ctx.format, args);
+pub fn food(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let sim = ctx.sim;
     let (plants, corpses, energy) = food_summary(sim);
     let total = plants + corpses;
@@ -266,19 +259,10 @@ pub fn food(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     .map_err(Into::into)
 }
 
-pub fn inspect(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let id: u64 = rest
-        .first()
-        .ok_or_else(|| anyhow!("inspect needs an organism id"))?
-        .parse()?;
+pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let sim = ctx.sim;
-    let idx = sim
-        .organisms()
-        .iter()
-        .position(|o| o.id.0 == id)
-        .ok_or_else(|| anyhow!("no live organism with id {id}"))?;
-    let o = &sim.organisms()[idx];
+    let o = ctx.organism(id)?;
     let rec = sim.action_record(o.id);
     if fmt.is_json() {
         let value = json!({

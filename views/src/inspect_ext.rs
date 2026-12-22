@@ -1,6 +1,6 @@
 use crate::output::{Format, Stats};
-use crate::{take_format, ReadCtx};
-use anyhow::{anyhow, bail, Result};
+use crate::ReadCtx;
+use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::io::Write;
 use types::{
@@ -8,35 +8,10 @@ use types::{
     ACTION_NEURON_ID_BASE, INTER_NEURON_ID_BASE,
 };
 
-pub fn brain(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let id: u64 = rest
-        .first()
-        .ok_or_else(|| anyhow!("brain needs an organism id"))?
-        .parse()?;
-    let mut view = BrainView::Summary;
-    let mut i = 1;
-    while i < rest.len() {
-        match rest[i] {
-            "--view" => {
-                view =
-                    BrainView::parse(rest.get(i + 1).copied().ok_or_else(|| {
-                        anyhow!("--view needs summary|synapses|activations|dot")
-                    })?)?;
-                i += 2;
-            }
-            other => bail!("unknown brain arg `{other}`"),
-        }
-    }
-
-    let sim = ctx.sim;
-    let idx = sim
-        .organisms()
-        .iter()
-        .position(|o| o.id.0 == id)
-        .ok_or_else(|| anyhow!("no live organism with id {id}"))?;
-    let o = &sim.organisms()[idx];
-    let rec = sim.action_record(o.id);
+pub fn brain(ctx: &ReadCtx, id: u64, view: BrainView, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
+    let o = ctx.organism(id)?;
+    let rec = ctx.sim.action_record(o.id);
 
     match view {
         BrainView::Summary => brain_summary(o, rec, fmt, out),
@@ -46,20 +21,11 @@ pub fn brain(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     }
 }
 
-pub fn decide(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-    let id: u64 = rest
-        .first()
-        .ok_or_else(|| anyhow!("decide needs an organism id"))?
-        .parse()?;
-    let temperature = ctx.sim.config().action_temperature;
+pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let sim = ctx.sim;
-    let idx = sim
-        .organisms()
-        .iter()
-        .position(|o| o.id.0 == id)
-        .ok_or_else(|| anyhow!("no live organism with id {id}"))?;
-    let o = &sim.organisms()[idx];
+    let temperature = sim.config().action_temperature;
+    let o = ctx.organism(id)?;
     let rec = sim.action_record(o.id);
 
     let Some(rec) = rec else {
@@ -181,7 +147,9 @@ pub fn decide(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> 
     Ok(())
 }
 
-enum BrainView {
+#[derive(Default)]
+pub enum BrainView {
+    #[default]
     Summary,
     Synapses,
     Activations,
@@ -189,7 +157,7 @@ enum BrainView {
 }
 
 impl BrainView {
-    fn parse(s: &str) -> Result<BrainView> {
+    pub fn parse(s: &str) -> Result<BrainView> {
         Ok(match s {
             "summary" => BrainView::Summary,
             "synapses" => BrainView::Synapses,

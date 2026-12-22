@@ -1,4 +1,4 @@
-use crate::{take_format, ReadCtx};
+use crate::ReadCtx;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -7,7 +7,7 @@ use types::OrganismState;
 
 #[derive(Clone, Copy, Display, EnumString, VariantNames)]
 #[strum(serialize_all = "snake_case")]
-enum Field {
+pub enum Field {
     Id,
     X,
     Y,
@@ -33,6 +33,11 @@ enum Field {
 }
 
 impl Field {
+    pub fn parse(name: &str) -> Result<Self> {
+        name.parse()
+            .map_err(|_| anyhow!("unknown field `{name}`, valid fields: {}", Self::names()))
+    }
+
     fn names() -> String {
         Self::VARIANTS.join(" ")
     }
@@ -112,40 +117,16 @@ const DEFAULT_FIND_FIELDS: &[Field] = &[
     Field::Reproductions,
 ];
 
-pub fn find(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, rest) = take_format(ctx.format, args);
-
-    let mut expr_tokens: Vec<&str> = Vec::new();
-    let mut fields_spec: Option<&str> = None;
-    let mut limit: usize = 20;
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--fields" => {
-                fields_spec = Some(
-                    rest.get(i + 1)
-                        .copied()
-                        .ok_or_else(|| anyhow!("--fields needs a comma-separated list"))?,
-                );
-                i += 2;
-            }
-            "--limit" => {
-                limit = rest
-                    .get(i + 1)
-                    .ok_or_else(|| anyhow!("--limit needs a value"))?
-                    .parse()?;
-                i += 2;
-            }
-            tok => {
-                expr_tokens.extend(tok.split_whitespace());
-                i += 1;
-            }
-        }
-    }
-    if expr_tokens.is_empty() {
-        bail!("find needs a predicate, e.g. `find energy > 100 and age < 50`");
-    }
-    let predicate = Predicate::parse(&expr_tokens)?;
+pub fn find(
+    ctx: &ReadCtx,
+    expression: &[&str],
+    fields_spec: Option<&str>,
+    limit: Option<usize>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let fmt = ctx.format;
+    let limit = limit.unwrap_or(20);
+    let predicate = Predicate::parse(expression)?;
 
     let fields: Vec<Field> = match fields_spec {
         Some(s) => s
@@ -212,18 +193,9 @@ pub fn find(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-fn read_field(command: &str, args: &[&str]) -> Result<Field> {
-    let name = args
-        .first()
-        .ok_or_else(|| anyhow!("{command} needs a field"))?;
-    name.parse()
-        .map_err(|_| anyhow!("unknown field `{name}`, valid fields: {}", Field::names()))
-}
-
-pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, args) = take_format(ctx.format, args);
-    let field = read_field("top", &args)?;
-    let n: usize = args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(10);
+pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
+    let n = count.unwrap_or(10);
     let orgs = ctx.sim.organisms();
     let mut rows: Vec<_> = orgs.iter().map(|o| (o, field.value(ctx, o))).collect();
     rows.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then_with(|| a.id.cmp(&b.id)));
@@ -254,9 +226,8 @@ pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-pub fn hist(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
-    let (fmt, args) = take_format(ctx.format, args);
-    let field = read_field("hist", &args)?;
+pub fn hist(ctx: &ReadCtx, field: Field, out: &mut impl Write) -> Result<()> {
+    let fmt = ctx.format;
     let vals: Vec<_> = ctx
         .sim
         .organisms()
@@ -372,8 +343,11 @@ struct Predicate {
 impl Predicate {
     fn parse(tokens: &[&str]) -> Result<Predicate> {
         let mut flat = Vec::new();
-        for &t in tokens {
-            split_comparison_token(t, &mut flat);
+        for token in tokens.iter().flat_map(|s| s.split_whitespace()) {
+            split_comparison_token(token, &mut flat);
+        }
+        if flat.is_empty() {
+            bail!("find needs a predicate, e.g. `find energy > 100 and age < 50`");
         }
         let mut iter = flat.into_iter();
 

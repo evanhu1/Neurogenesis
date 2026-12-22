@@ -1,14 +1,16 @@
 mod dashboards;
+mod reads;
 mod sweep;
 mod tui;
 
 use anyhow::{anyhow, bail, Result};
+use reads::ReadCommand;
 use serde_json::json;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use views::output::Format;
 use views::{
-    destination_metrics, resolve_metrics_path, take_format, NewWorldParams, OpenMode, World,
+    destination_metrics, resolve_metrics_path, NewWorldParams, OpenMode, World,
     DEFAULT_REPORT_EVERY,
 };
 
@@ -28,25 +30,17 @@ fn is_mutating(cmd: &str) -> bool {
     matches!(cmd, "step" | "run-to" | "watch")
 }
 
-fn is_read_only(cmd: &str) -> bool {
-    matches!(
-        cmd,
-        "turn"
-            | "scorecard"
-            | "pillars"
-            | "state"
-            | "eco"
-            | "food"
-            | "lineage"
-            | "genome"
-            | "timeseries"
-            | "inspect"
-            | "top"
-            | "hist"
-            | "find"
-            | "brain"
-            | "decide"
-    )
+fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a str>) {
+    let mut fmt = default;
+    let mut rest = Vec::with_capacity(args.len());
+    for &a in args {
+        match a {
+            "--json" => fmt = Format::Json,
+            "--text" => fmt = Format::Text,
+            _ => rest.push(a),
+        }
+    }
+    (fmt, rest)
 }
 
 fn print_world_help(out: &mut impl Write) -> Result<()> {
@@ -219,46 +213,20 @@ impl App {
         args: &[&str],
         out: &mut impl Write,
     ) -> Result<()> {
-        if is_read_only(cmd) {
-            return self.run_read(cmd, args, out);
-        }
         match cmd {
             "step" => self.step(args, out),
             "run-to" => self.run_to(args, out),
             "bench" => self.bench(args, out),
             "watch" => self.watch(args, out),
             "query" => self.query(out),
-            other => bail!("unknown command `{other}` (try `help`)"),
+            other => other
+                .parse::<ReadCommand>()
+                .map_err(|_| anyhow!("unknown command `{other}` (try `help`)"))?
+                .run(self, args, out),
         }
     }
 
-    pub(crate) fn run_read(
-        &mut self,
-        cmd: &str,
-        args: &[&str],
-        out: &mut impl Write,
-    ) -> Result<()> {
-        let ctx = self.world.read(self.format);
-        match cmd {
-            "turn" => views::turn(&ctx, args, out),
-            "scorecard" | "pillars" => views::scorecard(&ctx, args, out),
-            "state" => views::state(&ctx, args, out),
-            "eco" => views::eco(&ctx, args, out),
-            "food" => views::food(&ctx, args, out),
-            "lineage" => views::lineage(&ctx, args, out),
-            "genome" => views::genome(&ctx, args, out),
-            "timeseries" => views::timeseries(&ctx, args, out),
-            "inspect" => views::inspect(&ctx, args, out),
-            "top" => views::top(&ctx, args, out),
-            "hist" => views::hist(&ctx, args, out),
-            "find" => views::find(&ctx, args, out),
-            "brain" => views::brain(&ctx, args, out),
-            "decide" => views::decide(&ctx, args, out),
-            other => bail!("unknown read command `{other}` (try `help`)"),
-        }
-    }
-
-    fn query(&mut self, out: &mut impl Write) -> Result<()> {
+    fn query(&self, out: &mut impl Write) -> Result<()> {
         let stdin = io::stdin();
         let mut failures = 0usize;
         for line in stdin.lock().lines() {
@@ -270,13 +238,10 @@ impl App {
             let mut parts = line.split_whitespace();
             let sub = parts.next().unwrap_or("");
             let sub_args: Vec<&str> = parts.collect();
-            let result = if is_read_only(sub) {
-                self.run_read(sub, &sub_args, out)
-            } else {
-                Err(anyhow!(
-                    "`{sub}` is not a read command (not allowed in query)"
-                ))
-            };
+            let result = sub
+                .parse::<ReadCommand>()
+                .map_err(|_| anyhow!("`{sub}` is not a read command (not allowed in query)"))
+                .and_then(|cmd| cmd.run(self, &sub_args, out));
             if let Err(e) = result {
                 failures += 1;
                 writeln!(
@@ -368,7 +333,7 @@ impl App {
     }
 
     fn emit_turn(&self, fmt: Format, out: &mut impl Write) -> Result<()> {
-        views::turn(&self.world.read(fmt), &[], out)
+        views::turn(&self.world.read(fmt), out)
     }
 }
 

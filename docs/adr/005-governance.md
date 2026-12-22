@@ -72,7 +72,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | Done |
 | Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Done |
 | Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Done |
-| Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | In progress |
+| Reads | Command dispatch and allowlist differ. Field names, validation and extraction repeat. | Use one dispatch and typed selection for all callers. Compare query, TUI and HTTP. | Done |
 | Metrics | Duplicate interval snapshots, repeated rate selectors and completion-order sweep reduction. | Share metric vocabulary, bound scheduling and order results. Compare seed outputs and cohort counts. | Open |
 | Simulation | Half-angles, learning schedule, population counts and mutation mappings cross owners. | Review each formula and caller, preserve distinct quantities, compare replay bytes and throughput. | Open |
 | Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Open |
@@ -164,6 +164,15 @@ Cargo rejects crate cycles. Browser edges include type imports.
   integer presentation and histogram edges. Compared 213 query lines against
   the original executable, including 36 errors and both output formats.
   CLI, HTTP, stream replay, lint and the existing tests passed.
+
+- **Typed reads** The CLI parses options once. Its read command enum is
+  the batch allowlist and accepts both scorecard names. Axum extracts typed
+  parameters and calls the same renderers without constructing synthetic
+  CLI arguments. The engine's binary search now returns a borrow, reused for
+  inspection, decisions, brains and live focus. Only a response owning a
+  full organism needs a clone. After removing the old dispatch and string
+  adapters, all 213 query lines, 14 CLI files, HTTP responses, stream
+  frames, lint and existing tests matched or passed.
 
 ### Pending confirmation
 

@@ -1,6 +1,8 @@
+mod reads;
+
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
-use axum::http::{header, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -18,7 +20,7 @@ use tower_http::cors::CorsLayer;
 use tracing::{error, info, warn};
 use types::OrganismGenome;
 use uuid::Uuid;
-use views::{NewWorldParams, OpenMode, ReadCtx, World, DEFAULT_REPORT_EVERY};
+use views::{NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
 use world_sim::Simulation;
 
 #[derive(Clone)]
@@ -99,34 +101,6 @@ fn save_bundle(root: &FsPath, name: &str, world: &World) -> Result<(), AppError>
         .map_err(|e| AppError::Internal(format!("saving world '{name}': {e:#}")))
 }
 
-fn json_bytes_response(bytes: Vec<u8>) -> Response {
-    ([(header::CONTENT_TYPE, "application/json")], bytes).into_response()
-}
-
-fn run_read(
-    loaded: &World,
-    f: impl FnOnce(&ReadCtx, &mut Vec<u8>) -> anyhow::Result<()>,
-) -> Result<Vec<u8>, AppError> {
-    let ctx = loaded.read(views::output::Format::Json);
-    let mut buf = Vec::new();
-    f(&ctx, &mut buf).map_err(|e| AppError::BadRequest(e.to_string()))?;
-    Ok(buf)
-}
-
-async fn blocking_read(
-    root: Arc<PathBuf>,
-    name: String,
-    f: impl FnOnce(&World) -> Result<Vec<u8>, AppError> + Send + 'static,
-) -> Result<Response, AppError> {
-    let bytes = tokio::task::spawn_blocking(move || {
-        let loaded = load_bundle(&root, &name, OpenMode::Read)?;
-        f(&loaded)
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("read worker join error: {e}")))??;
-    Ok(json_bytes_response(bytes))
-}
-
 #[derive(Debug)]
 enum AppError {
     NotFound(String),
@@ -197,36 +171,6 @@ struct StepRequest {
 #[derive(Deserialize)]
 struct RunToRequest {
     turn: u64,
-}
-
-#[derive(Deserialize)]
-struct TopQuery {
-    n: Option<usize>,
-}
-
-#[derive(Deserialize)]
-struct BrainQuery {
-    view: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct FindQuery {
-    expr: String,
-    limit: Option<usize>,
-    fields: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct GenomeQuery {
-    gene: Option<String>,
-    #[serde(default)]
-    drift: bool,
-}
-
-#[derive(Deserialize)]
-struct TimeseriesQuery {
-    cols: Option<String>,
-    last: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -302,21 +246,7 @@ fn build_app(state: AppState) -> Router {
         .route("/worlds/{name}/step", post(step_world))
         .route("/worlds/{name}/run-to", post(run_to_world))
         .route("/worlds/{name}/stream", get(stream_world))
-        .route("/worlds/{name}/state", get(read_state))
-        .route("/worlds/{name}/turn", get(read_turn))
-        .route("/worlds/{name}/scorecard", get(read_scorecard))
-        .route("/worlds/{name}/pillars", get(read_scorecard))
-        .route("/worlds/{name}/eco", get(read_eco))
-        .route("/worlds/{name}/lineage", get(read_lineage))
-        .route("/worlds/{name}/genome", get(read_genome))
-        .route("/worlds/{name}/timeseries", get(read_timeseries))
-        .route("/worlds/{name}/food", get(read_food))
-        .route("/worlds/{name}/inspect/{id}", get(read_inspect))
-        .route("/worlds/{name}/brain/{id}", get(read_brain))
-        .route("/worlds/{name}/decide/{id}", get(read_decide))
-        .route("/worlds/{name}/top/{field}", get(read_top))
-        .route("/worlds/{name}/hist/{field}", get(read_hist))
-        .route("/worlds/{name}/find", get(read_find))
+        .merge(reads::routes())
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -445,12 +375,12 @@ async fn get_snapshot(
 }
 
 fn organism_detail(sim: &Simulation, id: types::OrganismId) -> Option<OrganismDetail> {
-    let organism = sim.focused_organism(id)?;
+    let organism = sim.organism(id)?;
     Some(OrganismDetail {
         turn: sim.turn(),
         active_action_neuron_id: organism.last_action_taken.neuron_id(),
-        reproduction_ready: sim.reproduction_ready(&organism),
-        organism,
+        reproduction_ready: sim.reproduction_ready(organism),
+        organism: organism.clone(),
     })
 }
 
@@ -514,193 +444,6 @@ async fn run_to_world(
     .await
     .map_err(|e| AppError::Internal(format!("run-to worker join error: {e}")))??;
     Ok(Json(response))
-}
-
-async fn read_state(
-    Path(name): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::state(c, &[], b))
-    })
-    .await
-}
-
-async fn read_turn(
-    Path(name): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::turn(c, &[], b))
-    })
-    .await
-}
-
-async fn read_scorecard(
-    Path(name): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::scorecard(c, &[], b))
-    })
-    .await
-}
-
-async fn read_eco(
-    Path(name): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::eco(c, &[], b))
-    })
-    .await
-}
-
-async fn read_lineage(
-    Path(name): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::lineage(c, &[], b))
-    })
-    .await
-}
-
-async fn read_food(
-    Path(name): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, |l| {
-        run_read(l, |c, b| views::food(c, &[], b))
-    })
-    .await
-}
-
-async fn read_genome(
-    Path(name): Path<String>,
-    Query(q): Query<GenomeQuery>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let mut args: Vec<&str> = Vec::new();
-        if let Some(gene) = q.gene.as_deref() {
-            args.push("--gene");
-            args.push(gene);
-        }
-        if q.drift {
-            args.push("--drift");
-        }
-        run_read(l, |c, b| views::genome(c, &args, b))
-    })
-    .await
-}
-
-async fn read_timeseries(
-    Path(name): Path<String>,
-    Query(q): Query<TimeseriesQuery>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let last = q.last.map(|n| n.to_string());
-        let mut args: Vec<&str> = Vec::new();
-        if let Some(cols) = q.cols.as_deref() {
-            args.push("--cols");
-            args.push(cols);
-        }
-        if let Some(last) = last.as_deref() {
-            args.push("--last");
-            args.push(last);
-        }
-        run_read(l, |c, b| views::timeseries(c, &args, b))
-    })
-    .await
-}
-
-async fn read_inspect(
-    Path((name, id)): Path<(String, u64)>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let id = id.to_string();
-        run_read(l, |c, b| views::inspect(c, &[&id], b))
-    })
-    .await
-}
-
-async fn read_decide(
-    Path((name, id)): Path<(String, u64)>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let id = id.to_string();
-        run_read(l, |c, b| views::decide(c, &[&id], b))
-    })
-    .await
-}
-
-async fn read_brain(
-    Path((name, id)): Path<(String, u64)>,
-    Query(q): Query<BrainQuery>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let id = id.to_string();
-        let view = q.view;
-        let mut args: Vec<&str> = vec![&id];
-        if let Some(view) = view.as_deref() {
-            args.push("--view");
-            args.push(view);
-        }
-        run_read(l, |c, b| views::brain(c, &args, b))
-    })
-    .await
-}
-
-async fn read_top(
-    Path((name, field)): Path<(String, String)>,
-    Query(q): Query<TopQuery>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let n = q.n.map(|n| n.to_string());
-        let mut args: Vec<&str> = vec![&field];
-        if let Some(n) = n.as_deref() {
-            args.push(n);
-        }
-        run_read(l, |c, b| views::top(c, &args, b))
-    })
-    .await
-}
-
-async fn read_hist(
-    Path((name, field)): Path<(String, String)>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        run_read(l, |c, b| views::hist(c, &[&field], b))
-    })
-    .await
-}
-
-async fn read_find(
-    Path(name): Path<String>,
-    Query(q): Query<FindQuery>,
-    State(state): State<AppState>,
-) -> Result<Response, AppError> {
-    blocking_read(state.world_root.clone(), name, move |l| {
-        let limit = q.limit.map(|n| n.to_string());
-        let mut args: Vec<&str> = q.expr.split_whitespace().collect();
-        if let Some(limit) = limit.as_deref() {
-            args.push("--limit");
-            args.push(limit);
-        }
-        if let Some(fields) = q.fields.as_deref() {
-            args.push("--fields");
-            args.push(fields);
-        }
-        run_read(l, |c, b| views::find(c, &args, b))
-    })
-    .await
 }
 
 async fn stream_world(
