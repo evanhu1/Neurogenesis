@@ -43,9 +43,7 @@ pub fn align_genome_vectors<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &
 }
 
 pub fn valid_seed_rates(config: &SeedGenomeConfig) -> bool {
-    mutation_rates::seed_mutation_rate_values(config)
-        .iter()
-        .all(|r| (0.0..=1.0).contains(r))
+    mutation_rates::valid_rates(&mutation_rates::seed_rates(config))
 }
 
 pub fn valid_traits(genome: &OrganismGenome) -> bool {
@@ -66,9 +64,7 @@ pub fn valid_traits(genome: &OrganismGenome) -> bool {
         .iter()
         .all(|v| v.is_finite() && *v >= 0.0)
         && (p.hebb_eta_gain * p.juvenile_eta_scale).is_finite()
-        && mutation_rates::mutation_rate_gene_values(genome)
-            .iter()
-            .all(|r| (0.0..=1.0).contains(r))
+        && mutation_rates::valid_rates(&genome.mutation_rates)
 }
 
 pub fn valid_genome(genome: &OrganismGenome) -> bool {

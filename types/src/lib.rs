@@ -339,40 +339,24 @@ pub struct PlasticityGenes {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
 pub struct MutationRateGenes {
-    #[serde(default)]
     pub age_of_maturity: f32,
-    #[serde(default)]
     pub body_mass: f32,
-    #[serde(default)]
     pub max_organism_age: f32,
-    #[serde(default)]
     pub vision_distance: f32,
-    #[serde(default)]
     pub recurrent_inputs: f32,
-    #[serde(default)]
     pub hebb_eta_gain: f32,
-    #[serde(default)]
     pub juvenile_eta_scale: f32,
-    #[serde(default)]
     pub inter_bias: f32,
-    #[serde(default)]
     pub inter_update_rate: f32,
-    #[serde(default)]
     pub eligibility_retention: f32,
-    #[serde(default)]
     pub synapse_prune_threshold: f32,
-    #[serde(default)]
     pub synapse_weight_perturbation: f32,
-    #[serde(default)]
     pub add_synapse: f32,
-    #[serde(default)]
     pub remove_synapse: f32,
-    #[serde(default)]
     pub remove_neuron: f32,
-    #[serde(default)]
     pub add_neuron_split_edge: f32,
-    #[serde(default)]
     pub max_weight_delta_per_tick: f32,
 }
 

@@ -1,6 +1,7 @@
 mod checkpoint;
 mod dashboards;
 mod ecology;
+mod genes;
 mod inspect_ext;
 pub mod output;
 mod selection;

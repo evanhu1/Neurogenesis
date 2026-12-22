@@ -1,4 +1,4 @@
-use crate::{checkpoint, dashboards, output::Format, ReadCtx};
+use crate::{checkpoint, genes::PopulationGenes, output::Format, ReadCtx};
 use anyhow::{anyhow, ensure, Result};
 use config::WorldConfigSource;
 use metrics::{
@@ -148,7 +148,7 @@ fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
     Recorder {
         ledger,
         intervals: IntervalSeries::new(report_every),
-        gene_means_at_start: dashboards::gene_means(sim.organisms()),
+        gene_means_at_start: PopulationGenes::new(sim.organisms()).means(),
         samples: Vec::new(),
         started_turn,
         recorded_through_turn: started_turn,

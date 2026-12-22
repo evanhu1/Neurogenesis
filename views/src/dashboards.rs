@@ -1,3 +1,4 @@
+use crate::genes::{gene_stats, PopulationGenes, GENES};
 use crate::output::{opt, spark, Stats};
 use crate::ReadCtx;
 use anyhow::{anyhow, Result};
@@ -5,15 +6,6 @@ use metrics::{EcoSample, RATES};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
-use types::OrganismState;
-
-fn mean(vals: &[f64]) -> f64 {
-    if vals.is_empty() {
-        0.0
-    } else {
-        vals.iter().sum::<f64>() / vals.len() as f64
-    }
-}
 
 pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let fmt = ctx.format;
@@ -79,110 +71,8 @@ pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-type Extractor = fn(&OrganismState) -> f64;
-const GENES: &[(&str, &str, Extractor)] = &[
-    ("num_neurons", "topology", |o| {
-        o.genome.topology.num_neurons as f64
-    }),
-    ("num_synapses", "topology", |o| {
-        o.genome.topology.num_synapses as f64
-    }),
-    ("vision_distance", "topology", |o| {
-        o.genome.topology.vision_distance as f64
-    }),
-    ("recurrent_inputs", "topology", |o| {
-        f64::from(o.genome.topology.recurrent_inputs)
-    }),
-    ("age_of_maturity", "lifecycle", |o| {
-        o.genome.lifecycle.age_of_maturity as f64
-    }),
-    ("body_mass", "lifecycle", |o| {
-        o.genome.lifecycle.body_mass as f64
-    }),
-    ("max_organism_age", "lifecycle", |o| {
-        o.genome.lifecycle.max_organism_age as f64
-    }),
-    ("hebb_eta_gain", "plasticity", |o| {
-        o.genome.plasticity.hebb_eta_gain as f64
-    }),
-    ("juvenile_eta_scale", "plasticity", |o| {
-        o.genome.plasticity.juvenile_eta_scale as f64
-    }),
-    ("eligibility_retention", "plasticity", |o| {
-        o.genome.plasticity.eligibility_retention as f64
-    }),
-    ("max_weight_delta_per_tick", "plasticity", |o| {
-        o.genome.plasticity.max_weight_delta_per_tick as f64
-    }),
-    ("synapse_prune_threshold", "plasticity", |o| {
-        o.genome.plasticity.synapse_prune_threshold as f64
-    }),
-];
-
-const MUTATIONS: &[(&str, Extractor)] = &[
-    ("recurrent_inputs", |o| {
-        o.genome.mutation_rates.recurrent_inputs as f64
-    }),
-    ("age_of_maturity", |o| {
-        o.genome.mutation_rates.age_of_maturity as f64
-    }),
-    ("body_mass", |o| o.genome.mutation_rates.body_mass as f64),
-    ("max_organism_age", |o| {
-        o.genome.mutation_rates.max_organism_age as f64
-    }),
-    ("vision_distance", |o| {
-        o.genome.mutation_rates.vision_distance as f64
-    }),
-    ("hebb_eta_gain", |o| {
-        o.genome.mutation_rates.hebb_eta_gain as f64
-    }),
-    ("juvenile_eta_scale", |o| {
-        o.genome.mutation_rates.juvenile_eta_scale as f64
-    }),
-    ("inter_bias", |o| o.genome.mutation_rates.inter_bias as f64),
-    ("inter_update_rate", |o| {
-        o.genome.mutation_rates.inter_update_rate as f64
-    }),
-    ("eligibility_retention", |o| {
-        o.genome.mutation_rates.eligibility_retention as f64
-    }),
-    ("synapse_prune_threshold", |o| {
-        o.genome.mutation_rates.synapse_prune_threshold as f64
-    }),
-    ("synapse_weight_perturbation", |o| {
-        o.genome.mutation_rates.synapse_weight_perturbation as f64
-    }),
-    ("add_synapse", |o| {
-        o.genome.mutation_rates.add_synapse as f64
-    }),
-    ("remove_synapse", |o| {
-        o.genome.mutation_rates.remove_synapse as f64
-    }),
-    ("remove_neuron", |o| {
-        o.genome.mutation_rates.remove_neuron as f64
-    }),
-    ("add_neuron_split_edge", |o| {
-        o.genome.mutation_rates.add_neuron_split_edge as f64
-    }),
-    ("max_weight_delta_per_tick", |o| {
-        o.genome.mutation_rates.max_weight_delta_per_tick as f64
-    }),
-];
-
-pub(super) fn gene_means(orgs: &[OrganismState]) -> BTreeMap<String, f64> {
-    if orgs.is_empty() {
-        return BTreeMap::new();
-    }
-    let average = |f: Extractor| orgs.iter().map(f).sum::<f64>() / orgs.len() as f64;
-    GENES
-        .iter()
-        .map(|&(name, _, f)| (name.to_owned(), average(f)))
-        .chain(
-            MUTATIONS
-                .iter()
-                .map(|&(name, f)| (format!("mutation_rate_{name}"), average(f))),
-        )
-        .collect()
+fn is_hot(mean: f64) -> bool {
+    mean > 1e-6 * 10.0
 }
 
 pub fn genome(
@@ -195,8 +85,6 @@ pub fn genome(
     let sim = ctx.sim;
     let orgs = sim.organisms();
 
-    let genes = GENES;
-    let mut_genes = MUTATIONS;
     let baseline = ctx.recorder.filter(|_| drift);
     let change = |key: &str, current: f64| -> Option<f64> {
         if orgs.is_empty() {
@@ -206,19 +94,8 @@ pub fn genome(
     };
 
     if let Some(name) = only_gene {
-        let (key, extract) = match genes.iter().find(|(g, _, _)| *g == name) {
-            Some((_, _, f)) => (name.to_owned(), *f),
-            None => {
-                let rate = name.strip_prefix("mutation_rate_").unwrap_or(name);
-                let (_, f) = mut_genes
-                    .iter()
-                    .find(|(g, _)| *g == rate)
-                    .ok_or_else(|| anyhow!("unknown gene `{name}`"))?;
-                (format!("mutation_rate_{rate}"), *f)
-            }
-        };
-        let stats = Stats::of(orgs.iter().map(extract));
-        let delta = stats.and_then(|s| change(&key, s.mean));
+        let (key, stats) = gene_stats(orgs, name)?;
+        let delta = stats.and_then(|s| change(key, s.mean));
         if fmt.is_json() {
             let mut v = json!({ "gene": key, "stats": stats });
             if drift {
@@ -237,8 +114,10 @@ pub fn genome(
         return Ok(());
     }
 
+    let population = PopulationGenes::new(orgs);
     let drift_values = if drift {
-        gene_means(orgs)
+        population
+            .means()
             .into_iter()
             .filter_map(|(name, value)| change(&name, value).map(|v| (name, v)))
             .collect::<BTreeMap<_, _>>()
@@ -248,18 +127,15 @@ pub fn genome(
 
     if fmt.is_json() {
         let mut gene_obj = serde_json::Map::new();
-        for (name, group, f) in genes {
+        for (name, group, f) in GENES {
             let s = Stats::of(orgs.iter().map(f));
             gene_obj.insert((*name).to_string(), json!({ "group": group, "stats": s }));
         }
         let mut mut_obj = serde_json::Map::new();
-        let floor = 1e-6;
-        for (name, f) in mut_genes {
-            let vals: Vec<f64> = orgs.iter().map(f).collect();
-            let m = mean(&vals);
+        for (rate, mean) in population.rates {
             mut_obj.insert(
-                (*name).to_string(),
-                json!({ "mean": m, "state": if m > floor * 10.0 { "hot" } else { "cold" } }),
+                rate.name.to_owned(),
+                json!({ "mean": mean, "state": if is_hot(mean) { "hot" } else { "cold" } }),
             );
         }
         let mut v = json!({
@@ -276,7 +152,7 @@ pub fn genome(
 
     writeln!(out, "genome-gene distribution @ population {}:", orgs.len())?;
     let mut last_group = "";
-    for (name, group, f) in genes {
+    for (name, group, f) in GENES {
         if *group != last_group {
             writeln!(out, "  [{group}]")?;
             last_group = group;
@@ -287,15 +163,15 @@ pub fn genome(
         }
     }
     writeln!(out, "  [mutation_rates] (hot = mean above floor)")?;
-    let floor = 1e-6;
-    let mut hot: Vec<(&str, f64)> = Vec::new();
-    let mut cold: Vec<&str> = Vec::new();
-    for (name, f) in mut_genes {
-        let m = mean(&orgs.iter().map(f).collect::<Vec<_>>());
-        if m > floor * 10.0 {
-            hot.push((name, m));
+    let mut rates = population.rates;
+    rates.sort_by_key(|(rate, _)| rate.name != "recurrent_inputs");
+    let mut hot = Vec::new();
+    let mut cold = Vec::new();
+    for (rate, mean) in rates {
+        if is_hot(mean) {
+            hot.push((rate.name, mean));
         } else {
-            cold.push(name);
+            cold.push(rate.name);
         }
     }
     hot.sort_by(|a, b| b.1.total_cmp(&a.1));

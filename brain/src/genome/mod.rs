@@ -19,6 +19,7 @@ mod topology;
 use mutation_rates::{
     effective_mutation_rate, effective_mutation_rates, mutate_mutation_rate_genes,
 };
+pub use mutation_rates::{MutationRateGene, MUTATION_RATE_GENES};
 use sanitization::reconcile_synapse_count;
 pub use sanitization::{align_genome_vectors, valid_genome, valid_seed_rates, valid_traits};
 pub(crate) use scalar::inter_alpha_from_log_time_constant;

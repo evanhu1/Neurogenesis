@@ -174,3 +174,12 @@ a busy machine cannot establish a performance improvement.
   the parallel sweep passed. Across six alternating pairs of 3,200 ticks on
   the same recorded world the two medians were 2,705 and 2,751 ticks/s.
   The ranges overlap. This is a regression check only.
+
+- **Mutation fields** The existing mutation-order table now builds seed
+  rates, inherited-value arrays, validated fields and the reporting catalog.
+  Derive the count and destructure the array when writing back. A missing
+  field breaks compilation. The text report keeps its original ordering
+  for tied rates. A separate population projection supplies both initial
+  and current means. All 92 gene queries matched at both endpoints, including
+  short names, full names, drift and formatting. Four replays, the sweep,
+  213 query lines, saved bytes, lint, minimal build and tests passed.

@@ -7,12 +7,18 @@ const META_MUTATION_BASELINE_PULL: f32 = 0.15;
 const META_MUTATION_SECOND_GENE_PROBABILITY: f32 = 0.35;
 const META_MUTATION_THIRD_GENE_PROBABILITY: f32 = 0.1;
 const MUTATION_RATE_BASELINE_FLOOR_FRACTION: f32 = 0.05;
-const MUTATION_RATE_GENE_COUNT: usize = 17;
+const MUTATION_RATE_GENE_COUNT: usize = MUTATION_RATE_GENES.len();
 const MUTATION_RATE_MIN: f32 = 1.0e-4;
 const MUTATION_RATE_MAX: f32 = 0.5;
 const MUTATION_RATE_LOGIT_EPSILON: f32 = 1.0e-6;
 const MUTATION_RATE_LATENT_MAX: f32 = 13.815_511;
 const MUTATION_RATE_LATENT_MIN: f32 = -MUTATION_RATE_LATENT_MAX;
+
+pub struct MutationRateGene {
+    pub name: &'static str,
+    pub seed_field: &'static str,
+    pub read: fn(&OrganismGenome) -> f32,
+}
 
 macro_rules! define_mutation_rate_ops {
     ( $( $gene:ident : $seed_field:ident ),+ $(,)? ) => {
@@ -32,23 +38,25 @@ macro_rules! define_mutation_rate_ops {
             }
         }
 
-        pub(super) fn mutation_rate_gene_values(genome: &OrganismGenome) -> [f32; MUTATION_RATE_GENE_COUNT] {
-            [$(genome.mutation_rates.$gene),+]
+        pub const MUTATION_RATE_GENES: &[MutationRateGene] = &[
+            $(MutationRateGene {
+                name: stringify!($gene),
+                seed_field: stringify!($seed_field),
+                read: |genome| genome.mutation_rates.$gene,
+            },)+
+        ];
+
+        pub(super) fn seed_rates(config: &SeedGenomeConfig) -> MutationRateGenes {
+            MutationRateGenes { $($gene: config.$seed_field,)+ }
         }
 
-        pub(super) fn seed_mutation_rate_values(config: &SeedGenomeConfig) -> [f32; MUTATION_RATE_GENE_COUNT] {
-            [$(config.$seed_field),+]
+        fn values(rates: &MutationRateGenes) -> [f32; MUTATION_RATE_GENE_COUNT] {
+            [$(rates.$gene),+]
         }
 
-        fn apply_mutation_rate_gene_values(
-            genome: &mut OrganismGenome,
-            rates: [f32; MUTATION_RATE_GENE_COUNT],
-        ) {
-            let mut _i = 0;
-            $(
-                genome.mutation_rates.$gene = rates[_i];
-                _i += 1;
-            )+
+        fn from_values(rates: [f32; MUTATION_RATE_GENE_COUNT]) -> MutationRateGenes {
+            let [$($gene),+] = rates;
+            MutationRateGenes { $($gene,)+ }
         }
     };
 }
@@ -73,13 +81,19 @@ define_mutation_rate_ops! {
     max_weight_delta_per_tick:   mutation_rate_max_weight_delta_per_tick,
 }
 
+pub(super) fn valid_rates(rates: &MutationRateGenes) -> bool {
+    values(rates)
+        .iter()
+        .all(|value| (0.0..=1.0).contains(value))
+}
+
 pub(super) fn mutate_mutation_rate_genes<R: Rng + ?Sized>(
     genome: &mut OrganismGenome,
     seed_genome_config: &SeedGenomeConfig,
     rng: &mut R,
 ) {
-    let mut rates = mutation_rate_gene_values(genome);
-    let baseline_rates = seed_mutation_rate_values(seed_genome_config);
+    let mut rates = values(&genome.mutation_rates);
+    let baseline_rates = values(&seed_rates(seed_genome_config));
     let mutations_to_apply = 1
         + usize::from(rng.random::<f32>() < META_MUTATION_SECOND_GENE_PROBABILITY)
         + usize::from(rng.random::<f32>() < META_MUTATION_THIRD_GENE_PROBABILITY);
@@ -93,7 +107,7 @@ pub(super) fn mutate_mutation_rate_genes<R: Rng + ?Sized>(
         rates[idx] = mutate_single_mutation_rate(rates[idx], baseline_rates[idx], rng);
     }
 
-    apply_mutation_rate_gene_values(genome, rates);
+    genome.mutation_rates = from_values(rates);
 }
 
 fn clamp_mutation_rate(rate: f32) -> f32 {
