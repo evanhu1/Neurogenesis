@@ -1,19 +1,5 @@
 import type { ReadState } from '../sim/hooks/useRead';
 
-export function fmt(value: number | null | undefined, digits = 3): string {
-  return value == null || !Number.isFinite(value) ? 'n/a' : value.toFixed(digits);
-}
-
-export function fmtInt(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? 'n/a' : Math.round(value).toLocaleString();
-}
-
-export function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/60">{children}</h3>
-  );
-}
-
 export function Sparkline({
   values,
   className = 'text-ink/70',
@@ -91,7 +77,7 @@ export function TabFrame({
   children?: React.ReactNode;
 }) {
   if (state.error) {
-    return <p className="p-4 text-[11px] text-[#a4492e]">{state.error}</p>;
+    return <p className="p-4 text-[11px] text-clay">{state.error}</p>;
   }
   if (state.data == null) {
     return (

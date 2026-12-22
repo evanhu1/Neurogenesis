@@ -1,8 +1,9 @@
+import { formatFloat, formatInteger, SectionLabel } from '../../presentation';
 import { colorForSpeciesId } from '../../speciesColor';
 import type { StatsSummary } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import { Bar, fmt, fmtInt, SectionLabel, TabFrame, type TabProps } from './primitives';
+import { Bar, TabFrame, type TabProps } from './primitives';
 
 function Histogram({ counts }: { counts: number[] }) {
   const peak = Math.max(1, ...counts);
@@ -19,7 +20,7 @@ function Histogram({ counts }: { counts: number[] }) {
 
 function statLine(s: StatsSummary | null): string {
   if (!s) return 'n/a';
-  return `min ${fmt(s.min, 1)} · p50 ${fmt(s.p50, 1)} · mean ${fmt(s.mean, 2)} · max ${fmt(s.max, 1)}`;
+  return `min ${formatFloat(s.min, 1)} · p50 ${formatFloat(s.p50, 1)} · mean ${formatFloat(s.mean, 2)} · max ${formatFloat(s.max, 1)}`;
 }
 
 export function LineageTab({ worldName, revision }: TabProps) {
@@ -33,7 +34,7 @@ export function LineageTab({ worldName, revision }: TabProps) {
             <SectionLabel>Generation distribution</SectionLabel>
             <Histogram counts={lineage.generation.histogram} />
             {lineage.generation_time != null && (
-              <p className="text-xs text-ink/75">Mean parent age at birth · {fmt(lineage.generation_time, 1)} turns</p>
+              <p className="text-xs text-ink/75">Mean parent age at birth · {formatFloat(lineage.generation_time, 1)} turns</p>
             )}
             <p className="font-mono text-[11px] text-ink/70">{statLine(lineage.generation.stats)}</p>
           </div>
@@ -51,7 +52,7 @@ export function LineageTab({ worldName, revision }: TabProps) {
                 <span className="w-14 shrink-0 truncate font-mono text-ink/70">#{sp.species_id}</span>
                 <Bar frac={sp.pct / 100} />
                 <span className="w-16 shrink-0 text-right font-mono text-ink/70">
-                  {fmtInt(sp.count)} · {sp.pct.toFixed(1)}%
+                  {formatInteger(sp.count)} · {formatFloat(sp.pct, 1)}%
                 </span>
               </div>
             ))}

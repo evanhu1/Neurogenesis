@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SectionLabel } from '../../presentation';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 import type { WorldController } from '../sim/hooks/useWorld';
@@ -27,14 +28,6 @@ const RUN_BUTTON = {
 
 const INPUT_CLASSES =
   'rounded-lg border border-line bg-surface/60 px-2 py-1 font-mono text-[11px] text-ink/85 outline-none transition focus:border-accent/50 disabled:cursor-not-allowed disabled:opacity-40';
-
-function SectionLabel({ children }: { children: string }) {
-  return (
-    <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/60">
-      {children}
-    </h3>
-  );
-}
 
 type SimulationControlsPanelProps = {
   world: WorldController;

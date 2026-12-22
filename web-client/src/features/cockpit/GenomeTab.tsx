@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
+import { formatFloat, formatInteger, formatPercent, SectionLabel } from '../../presentation';
 import type { StatsSummary } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import { fmt, fmtInt, SectionLabel, Stat, TabFrame, type TabProps } from './primitives';
+import { Stat, TabFrame, type TabProps } from './primitives';
 
 export function GenomeTab({ worldName, revision }: TabProps) {
   const read = useRead(worldName, worldClient.getGenome, { revision });
@@ -25,18 +26,18 @@ export function GenomeTab({ worldName, revision }: TabProps) {
       {genome && (
         <>
           {genome.genes.recurrent_inputs?.stats && (
-            <Stat label="Recurrence enabled" value={fmt(100 * genome.genes.recurrent_inputs.stats.mean, 1) + '%'} />
+            <Stat label="Recurrence enabled" value={formatPercent(genome.genes.recurrent_inputs.stats.mean)} />
           )}
           {genome.baseline_turn != null && genome.drift && Object.keys(genome.drift).length > 0 && (
             <div className="space-y-1.5">
-              <SectionLabel>Change since turn {fmtInt(genome.baseline_turn)}</SectionLabel>
+              <SectionLabel>Change since turn {formatInteger(genome.baseline_turn)}</SectionLabel>
               {['vision_distance', 'num_neurons', 'num_synapses', 'body_mass', 'recurrent_inputs'].map((key) => {
                 const delta = genome.drift?.[key];
                 if (delta == null) return null;
                 return (
                   <div key={key} className="flex justify-between gap-2 text-[11px] text-ink/75">
                     <span>{key.replaceAll('_', ' ')}</span>
-                    <span className="font-mono">{delta > 0 ? '+' : ''}{fmt(delta, 3)}</span>
+                    <span className="font-mono">{delta > 0 ? '+' : ''}{formatFloat(delta, 3)}</span>
                   </div>
                 );
               })}
@@ -50,7 +51,7 @@ export function GenomeTab({ worldName, revision }: TabProps) {
                   <div key={gene.name} className="contents">
                     <dt className="truncate text-ink/65">{gene.name}</dt>
                     <dd className="truncate text-right font-mono text-ink/75">
-                      {gene.stats ? `${fmt(gene.stats.mean, 3)} · [${fmt(gene.stats.min, 2)}, ${fmt(gene.stats.max, 2)}]` : 'n/a'}
+                      {gene.stats ? `${formatFloat(gene.stats.mean, 3)} · [${formatFloat(gene.stats.min, 2)}, ${formatFloat(gene.stats.max, 2)}]` : 'n/a'}
                     </dd>
                   </div>
                 ))}
@@ -65,7 +66,7 @@ export function GenomeTab({ worldName, revision }: TabProps) {
                   <div key={name} className="flex items-center gap-2 text-[11px]">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
                     <span className="flex-1 truncate text-ink/55">{name}</span>
-                    <span className="font-mono text-ink/60">{fmt(m.mean, 5)}</span>
+                    <span className="font-mono text-ink/60">{formatFloat(m.mean, 5)}</span>
                   </div>
                 ))}
               </div>

@@ -1,8 +1,8 @@
 import { useState } from 'react';
+import { formatFloat, SectionLabel } from '../../presentation';
 import type { OrganismId } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import { SectionLabel } from './primitives';
 
 type Search = { name: string; expression: string; limit: number };
 
@@ -68,7 +68,7 @@ export function FindTab({
         </p>
       </div>
 
-      {error && <p className="text-[11px] text-[#a4492e]">{error}</p>}
+      {error && <p className="text-[11px] text-clay">{error}</p>}
 
       {result && (
         <div className="space-y-1.5">
@@ -96,7 +96,7 @@ export function FindTab({
                   >
                     {columns.map((c) => (
                       <td key={c} className="px-1 py-0.5">
-                        {typeof row[c] === 'boolean' ? (row[c] ? 'yes' : 'no') : Number.isInteger(row[c]) ? row[c] : row[c].toFixed(2)}
+                        {typeof row[c] === 'boolean' ? (row[c] ? 'yes' : 'no') : Number.isInteger(row[c]) ? row[c] : formatFloat(row[c], 2)}
                       </td>
                     ))}
                   </tr>

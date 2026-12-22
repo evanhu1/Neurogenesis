@@ -1,3 +1,4 @@
+import { SectionLabel } from '../../presentation';
 import { founderStatus, MAX_FOUNDERS } from '../sim/founders';
 import type { FounderEntry, OrganismState } from '../../types';
 
@@ -22,10 +23,10 @@ export function FounderPoolPanel({
   return (
     <section className="mt-3 border-t border-line pt-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/60">
+        <SectionLabel>
           Founders
           <span className="ml-1.5 font-mono text-ink/50">{entries.length}/{MAX_FOUNDERS}</span>
-        </h3>
+        </SectionLabel>
         <button type="button" disabled={!canSave} onClick={onSave}
           className="ml-auto mr-2 text-[11px] font-semibold text-accent disabled:opacity-40">
           {saved ? 'Saved' : full ? 'Full' : selected ? 'Save #' + selected.id : 'Save selected'}

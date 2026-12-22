@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { SectionLabel } from '../../presentation';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { FounderPoolPanel } from './FounderPoolPanel';
 import { SessionOverviewPanel } from './SessionOverviewPanel';
@@ -37,9 +38,7 @@ export function ControlPanel({ world }: ControlPanelProps) {
       <SimulationControlsPanel world={world} />
 
       <div className="mt-4 border-t border-line pt-4">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/60">
-          Founder lineages
-        </h3>
+        <SectionLabel>Founder lineages</SectionLabel>
         <SpeciesPopulationChart
           key={world.worldName}
           history={world.speciesPopulationHistory}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { formatFloat, formatPercent } from '../../presentation';
 import { colorForSpeciesId } from '../../speciesColor';
 import type { MutationRateGenes, OrganismState, WorldSnapshot } from '../../types';
 import { BrainCanvas } from './BrainCanvas';
@@ -23,14 +24,6 @@ type StatItem = {
 };
 
 type SectionKey = 'genome' | 'mutationRates';
-
-function formatFloat(value: number, digits = 3): string {
-  return Number.isFinite(value) ? value.toFixed(digits) : 'n/a';
-}
-
-function formatPercent(value: number): string {
-  return `${(value * 100).toFixed(1)}%`;
-}
 
 function StatGrid({ stats }: { stats: StatItem[] }) {
   return (
@@ -217,7 +210,7 @@ export function InspectorContent({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-1 text-[11px] text-ink/75">
                   <span>Position (x, y, z)</span>
-                  <span className="font-mono">{focusedOrganism.position.map((v) => v.toFixed(2)).join(' · ')}</span>
+                  <span className="font-mono">{focusedOrganism.position.map((v) => formatFloat(v, 2)).join(' · ')}</span>
                 </div>
                 {snapshot && (
                   <>

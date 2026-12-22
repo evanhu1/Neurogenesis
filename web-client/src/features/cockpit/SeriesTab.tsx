@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
+import { formatFloat } from '../../presentation';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import { fmt, Sparkline, TabFrame, type TabProps } from './primitives';
+import { Sparkline, TabFrame, type TabProps } from './primitives';
 
 const SERIES_COLUMNS = [
   'population',
@@ -65,7 +66,7 @@ export function SeriesTab({ worldName, revision }: TabProps) {
               <div key={col} className="space-y-1">
                 <div className="flex items-baseline justify-between">
                   <span className="font-mono text-[11px] text-ink/70">{col}</span>
-                  <span className="font-mono text-[11px] text-ink/70">{fmt(last ?? null, 4)}</span>
+                  <span className="font-mono text-[11px] text-ink/70">{formatFloat(last ?? null, 4)}</span>
                 </div>
                 <Sparkline values={series} className="text-ink/70" />
               </div>

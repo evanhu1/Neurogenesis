@@ -1,7 +1,8 @@
+import { formatFloat, formatInteger, formatPercent, SectionLabel } from '../../presentation';
 import type { OutcomeRates } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import { fmt, fmtInt, SectionLabel, Sparkline, Stat, TabFrame, type TabProps } from './primitives';
+import { Sparkline, Stat, TabFrame, type TabProps } from './primitives';
 
 export function ScorecardTab({ worldName, revision }: TabProps) {
   const read = useRead(worldName, worldClient.getScorecard, { revision });
@@ -35,29 +36,29 @@ export function ScorecardTab({ worldName, revision }: TabProps) {
         <div className="flex items-center justify-between">
           <SectionLabel>Outcomes</SectionLabel>
           <span className="font-mono text-[11px] text-ink/70">
-            {start + 1 === end ? 'Turn ' + fmtInt(end) : 'Turns ' + fmtInt(start + 1) + '–' + fmtInt(end)}
+            {start + 1 === end ? 'Turn ' + formatInteger(end) : 'Turns ' + formatInteger(start + 1) + '–' + formatInteger(end)}
           </span>
         </div>
         {(card.partial || card.scaled) && (
-          <p className="text-[11px] text-[#a4492e]">
+          <p className="text-[11px] text-clay">
             {card.partial && 'Partial history. '}{card.scaled && 'Scaled world.'}
           </p>
         )}
         <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-          <Stat label="Births" value={fmtInt(counts.births)} />
-          <Stat label="Deaths" value={fmtInt(counts.deaths)} />
-          <Stat label="Kills" value={fmtInt(counts.kills)} />
-          <Stat label="Live descendants" value={fmtInt(card.living_descendants)} />
+          <Stat label="Births" value={formatInteger(counts.births)} />
+          <Stat label="Deaths" value={formatInteger(counts.deaths)} />
+          <Stat label="Kills" value={formatInteger(counts.kills)} />
+          <Stat label="Live descendants" value={formatInteger(card.living_descendants)} />
         </div>
       </div>
       <div className="space-y-2.5 border-t border-line pt-3">
         <SectionLabel>Meals per 1,000 organism turns</SectionLabel>
-        <p className="text-[11px] text-ink/65">{fmtInt(counts.organism_turns)} organism turns observed</p>
+        <p className="text-[11px] text-ink/65">{formatInteger(counts.organism_turns)} organism turns observed</p>
         {meals.map(([label, key, count]) => (
           <div key={key}>
             <div className="flex items-baseline justify-between text-xs">
-              <span>{label} <span className="text-[11px] text-ink/60">· {fmtInt(count)} meals</span></span>
-              <span className="font-mono">{card[key] == null ? '—' : fmt(card[key] * 1000, 2)}</span>
+              <span>{label} <span className="text-[11px] text-ink/60">· {formatInteger(count)} meals</span></span>
+              <span className="font-mono">{card[key] == null ? '—' : formatFloat(card[key] * 1000, 2)}</span>
             </div>
             {trend(key)}
           </div>
@@ -68,17 +69,17 @@ export function ScorecardTab({ worldName, revision }: TabProps) {
           <div key={key} className="space-y-0.5">
             <div className="flex items-baseline justify-between text-xs">
               <span>{label}</span>
-              <span className="font-mono">{card[key] == null ? '—' : fmt(card[key] * 100, 1) + '%'}</span>
+              <span className="font-mono">{card[key] == null ? '—' : formatPercent(card[key])}</span>
             </div>
             <p className="text-[11px] text-ink/60">
-              {total ? fmtInt(successes) + ' of ' + fmtInt(total) : empty}
+              {total ? formatInteger(successes) + ' of ' + formatInteger(total) : empty}
             </p>
             {trend(key)}
           </div>
         ))}
         <p className="text-[11px] leading-4 text-ink/65">
           Each birth counts once, {card.survival_age} turns later.
-          {intervals.length > 1 && ' Shading marks the intervals pooled above. Each full interval spans ' + fmtInt(granular.report_every) + ' turns.'}
+          {intervals.length > 1 && ' Shading marks the intervals pooled above. Each full interval spans ' + formatInteger(granular.report_every) + ' turns.'}
         </p>
       </div>
     </TabFrame>

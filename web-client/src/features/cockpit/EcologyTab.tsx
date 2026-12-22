@@ -1,13 +1,14 @@
 import { useState } from 'react';
+import { formatFloat, formatInteger, formatPercent, SectionLabel } from '../../presentation';
 import type { OrganismId, WorldSnapshot } from '../../types';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import { Bar, fmt, fmtInt, SectionLabel, Sparkline, Stat, TabFrame, type TabProps } from './primitives';
+import { Bar, Sparkline, Stat, TabFrame, type TabProps } from './primitives';
 
 const DEATH_CAUSES = [
   { key: 'starvation', label: 'Starvation', color: 'bg-[#b07a3a]' },
-  { key: 'age', label: 'Age', color: 'bg-[#7d8a5a]' },
-  { key: 'predation', label: 'Predation', color: 'bg-[#a4492e]' },
+  { key: 'age', label: 'Age', color: 'bg-olive' },
+  { key: 'predation', label: 'Predation', color: 'bg-clay' },
   { key: 'other', label: 'Other', color: 'bg-[#8a8374]' },
 ] as const;
 
@@ -37,23 +38,23 @@ function Habitat({ snapshot, onFocusOrganism }: {
           <h2 className="text-lg font-semibold tracking-tight">Living world</h2>
           <span className="font-mono text-[11px] text-ink/70">{config.world_width} × {config.world_width} × {config.world_width}</span>
         </div>
-        <p className="text-xs leading-5 text-ink/65">Turn {fmtInt(snapshot.turn)} · Highest generation {fmtInt(maxGeneration)}</p>
+        <p className="text-xs leading-5 text-ink/65">Turn {formatInteger(snapshot.turn)} · Highest generation {formatInteger(maxGeneration)}</p>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
         {counts.map(([name, count, color]) =>
           <div key={name} className="border-l-2 pl-2.5" style={{ borderColor: color }}>
             <dt className="text-[11px] font-medium text-ink/65">{name}</dt>
-            <dd className="font-mono text-lg font-medium tracking-tight">{fmtInt(count)}</dd>
+            <dd className="font-mono text-lg font-medium tracking-tight">{formatInteger(count)}</dd>
           </div>,
         )}
       </dl>
       <div className="space-y-2">
         <SectionLabel>Last turn</SectionLabel>
         <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-          <Stat label="Births" value={fmtInt(metrics.reproductions_last_turn)} />
-          <Stat label="Meals" value={fmtInt(metrics.consumptions_last_turn)} />
-          <Stat label="Kills" value={fmtInt(metrics.predations_last_turn)} />
-          <Stat label="Starvations" value={fmtInt(metrics.starvations_last_turn)} />
+          <Stat label="Births" value={formatInteger(metrics.reproductions_last_turn)} />
+          <Stat label="Meals" value={formatInteger(metrics.consumptions_last_turn)} />
+          <Stat label="Kills" value={formatInteger(metrics.predations_last_turn)} />
+          <Stat label="Starvations" value={formatInteger(metrics.starvations_last_turn)} />
         </div>
       </div>
       {featured ? (
@@ -83,7 +84,7 @@ export function EcologyTab({ worldName, revision, snapshot, onFocusOrganism }: T
       <TabFrame state={read}>
         {ecology && (
           <>
-            <SectionLabel>Saved history · turn {fmtInt(ecology.turn)}</SectionLabel>
+            <SectionLabel>Saved history · turn {formatInteger(ecology.turn)}</SectionLabel>
             {!trajectory?.ticks ? (
               <p className="text-xs leading-5 text-ink/65">Pause after running to see population, food, and causes of death over time.</p>
             ) : (
@@ -96,10 +97,10 @@ export function EcologyTab({ worldName, revision, snapshot, onFocusOrganism }: T
                 </div>
                 <div className="space-y-1">
                   <SectionLabel>Food</SectionLabel>
-                  <Sparkline values={trajectory.food_series} className="text-[#7d8a5a]" />
+                  <Sparkline values={trajectory.food_series} className="text-olive" />
                 </div>
                 <div className="space-y-1.5">
-                  <SectionLabel>Deaths by cause · {fmtInt(trajectory.deaths_by_cause.total)} total</SectionLabel>
+                  <SectionLabel>Deaths by cause · {formatInteger(trajectory.deaths_by_cause.total)} total</SectionLabel>
                   {DEATH_CAUSES.map((cause) => {
                     const deaths = trajectory.deaths_by_cause;
                     const n = deaths[cause.key];
@@ -109,18 +110,18 @@ export function EcologyTab({ worldName, revision, snapshot, onFocusOrganism }: T
                         <span className="w-16 shrink-0 text-ink/65">{cause.label}</span>
                         <Bar frac={frac} className={cause.color} />
                         <span className="w-16 shrink-0 text-right font-mono text-ink/70">
-                          {fmtInt(n)} · {(frac * 100).toFixed(0)}%
+                          {formatInteger(n)} · {formatPercent(frac, 0)}
                         </span>
                       </div>
                     );
                   })}
                 </div>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
-                  <Stat label="Births/tick" value={fmt(trajectory.births_per_tick, 4)} />
-                  <Stat label="Deaths/tick" value={fmt(trajectory.deaths_per_tick, 4)} />
-                  <Stat label="Meals/tick" value={fmt(trajectory.consumptions_per_tick, 4)} />
-                  <Stat label="Kills/tick" value={fmt(trajectory.predations_per_tick, 4)} />
-                  <Stat label="Carrying cap." value={fmt(trajectory.carrying_capacity_est, 1)} />
+                  <Stat label="Births/tick" value={formatFloat(trajectory.births_per_tick, 4)} />
+                  <Stat label="Deaths/tick" value={formatFloat(trajectory.deaths_per_tick, 4)} />
+                  <Stat label="Meals/tick" value={formatFloat(trajectory.consumptions_per_tick, 4)} />
+                  <Stat label="Kills/tick" value={formatFloat(trajectory.predations_per_tick, 4)} />
+                  <Stat label="Carrying cap." value={formatFloat(trajectory.carrying_capacity_est, 1)} />
                 </div>
               </>
             )}

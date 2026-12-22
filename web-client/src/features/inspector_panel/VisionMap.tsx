@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatFloat } from '../../presentation';
 import type { BrainState, VisionChannel, VisionSector } from '../../types';
 
 const peripheral: VisionSector[] = [
@@ -75,7 +76,7 @@ export function VisionMap({ brain, halfAngle, fovea, range, sensed, interactionH
               {channels.map((channel) => (
                 <div key={channel} className="flex justify-between">
                   <dt className="text-ink/70">{channel}</dt>
-                  <dd className="font-mono">{inputs.get(active)![channel].toFixed(2)}</dd>
+                  <dd className="font-mono">{formatFloat(inputs.get(active)?.[channel], 2)}</dd>
                 </div>
               ))}
             </dl>

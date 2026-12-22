@@ -30,7 +30,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #bdcec9 transparent;
+    scrollbar-color: theme('colors.scrollbar') transparent;
   }
 
   ::-webkit-scrollbar {
@@ -40,7 +40,7 @@
 
   ::-webkit-scrollbar-thumb {
     border-radius: 3px;
-    background: #bdcec9;
+    background: theme('colors.scrollbar');
   }
 
   ::-webkit-scrollbar-track {
@@ -64,7 +64,7 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: #087562;
+    background: theme('colors.accent');
     margin-top: -5px;
     cursor: pointer;
   }

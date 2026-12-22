@@ -327,3 +327,11 @@ a busy machine cannot establish a performance improvement.
   zero and one opened Inspect, retaining the same focus left a manual
   selection alone, and three series edits sent the expected columns.
   Repeated the web checks including stale search, static markup and replay.
+
+- **Presentation.** One section heading and shared finite-number, integer
+  and ratio formatters now serve eleven modules. Palette values come from
+  the Tailwind theme. Preserved the compact inspector heading, SVG coordinate
+  precision and pre-scaled lineage percentages. All 351 CSS declarations
+  by selector matched after the palette rename. Compared eight static views
+  and 13 panel captures with the renamed classes and adjacent percent text
+  normalized. The rest of the web verification passed.

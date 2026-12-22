@@ -90,7 +90,7 @@ replaced implementation.
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Implemented, Dia disconnected |
 | UI commands | Focus takes IDs in some panels and whole organisms in others. Busy flags are combined differently by controls. | Use one selection input and derive availability from the active operation. | Done |
 | Cockpit | Six independent reports, tab keys and routing share one implementation file. | Separate by read and derive navigation from the tab list. Compare requests, rendering and selection. | Done |
-| Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Open |
+| Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Done |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |
 
 ### Pending confirmation
