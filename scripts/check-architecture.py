@@ -83,11 +83,7 @@ def browser(graph, files, errors):
         for node in nodes(parser(language).parse((WEB / path).read_bytes()).root_node):
             if node.type in {"identifier", "type_identifier", "property_identifier"}:
                 symbol = node.text.decode()
-                if (
-                    symbol in {"fetch", "WebSocket"}
-                    and node.type != "type_identifier"
-                    and name != TRANSPORT
-                ):
+                if symbol in {"fetch", "WebSocket"} and name != TRANSPORT:
                     errors.append(f"{name}: move {symbol} to {TRANSPORT}")
                 if symbol == "localStorage" and name not in STORAGE:
                     errors.append(f"{name}: use the session storage functions")

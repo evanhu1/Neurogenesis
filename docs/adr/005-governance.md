@@ -84,6 +84,9 @@ replaced implementation.
 | Instrumentation | Checking metrics and world-sim together fails with a missing field. The state definition and initializers use different crate features. | Give the state type one constructor. Verify minimal, mixed and full feature builds and replay bytes. | Done |
 | Server | Route handlers manually create command arguments. World-file addressing, writer leases and stream lifetime share a file. | Encapsulate leases and checkpoint I/O, preserve all routes and conflict responses. | Done |
 | Data contracts | The web client has extensive wire aliases and handwritten field mirrors. | Keep a normalized boundary and [check field drift against Rust](008-wire-contract.md). | Done |
+| Transport | Each endpoint builds a URL. Raw socket states and HTTP error casts reach the session. | Centralize addressing, errors and normalized frame delivery. Compare responses and frames. | Done |
+| Browser storage | The founder panel and command duplicate capacity and membership policy. The last-world key has separate handling. | Keep distinct persistence error policies and one founder admission rule. Verify stored data and errors. | Open |
+| Saved reads | Saved-world reads have separate stale response handling, active flags and several refresh triggers. | Review request identity and revision handling. Keep saved and live reads distinct. | Open |
 | Browser | Renderer and controller both apply deltas, focus state is split, raw and normalized ID aliases repeat. | Pick one live owner, validate wire shape, simplify UI primitives and verify in Dia. | Open |
 | Design system | Repeated numeric formats, captions and colors appear across cockpit, controls and inspection. | Share identical presentation rules and keep context-specific semantics. | Open |
 | Review | Historical reports and current documentation coexist. | Keep operational decisions at stable paths. Flag records below for owner review. | Done |

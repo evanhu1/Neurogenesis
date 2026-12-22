@@ -262,3 +262,11 @@ a busy machine cannot establish a performance improvement.
   and type-only telemetry variants passed 21 tests each. The full suite,
   lint, four replays, six sweep runs, founders, files, HTTP and streams
   also matched.
+
+- **Browser transport.** One client encodes names and query strings,
+  translates failure bodies into status-bearing errors and owns raw socket
+  operations. Features can send typed control messages and close the
+  connection. The architecture check now also rejects raw WebSocket types
+  in features. Compared 29 request results and stream frames, the saved
+  snapshot, eight React markup states and the 426-frame replay. Lints,
+  type checking and the production build passed.

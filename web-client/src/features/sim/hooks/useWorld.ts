@@ -8,7 +8,7 @@ import type {
   WorldOrganismState,
   WorldSnapshot,
 } from '../../../types';
-import { openStream, sendControl, worldClient } from '../api/worldClient';
+import { openStream, RequestError, worldClient, type WorldStream } from '../api/worldClient';
 import { SPEED_LEVELS } from '../constants';
 import { clearPersistedWorldName, loadPersistedWorldName, persistWorldName } from '../storage';
 import { hasFounder, loadFounders, MAX_FOUNDERS, storeFounders } from '../founders';
@@ -109,7 +109,7 @@ export function useWorld(): WorldController {
 
   const rendererRef = useRef<WorldRenderer | null>(null);
   const latestSnapshotRef = useRef<WorldSnapshot | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef = useRef<WorldStream | null>(null);
   const pausePending = useRef(false);
   const worldNameRef = useRef<string | null>(null);
   const isRunningRef = useRef(false);
@@ -175,7 +175,7 @@ export function useWorld(): WorldController {
     setFocusedOrganismId(null);
     setFocusedOrganism(null);
     setActiveActionNeuronId(null);
-    sendControl(wsRef.current, { type: 'Focus', id: null });
+    wsRef.current?.send({ type: 'Focus', id: null });
   }, []);
 
   const refreshFocusedDetail = useCallback(async () => {
@@ -183,7 +183,7 @@ export function useWorld(): WorldController {
     const id = focusedOrganismIdRef.current;
     if (!name || id == null) return;
     if (isRunningRef.current) {
-      sendControl(wsRef.current, { type: 'Focus', id });
+      wsRef.current?.send({ type: 'Focus', id });
       return;
     }
     const turn = latestSnapshotRef.current?.turn;
@@ -196,7 +196,7 @@ export function useWorld(): WorldController {
       setActiveActionNeuronId(detail.active_action_neuron_id);
     } catch (err) {
       if (!current()) return;
-      if ((err as { status?: number }).status === 404) defocusOrganism();
+      if (err instanceof RequestError && err.status === 404) defocusOrganism();
       else setError(err, 'Failed to inspect the organism');
     }
   }, [defocusOrganism, setError]);
@@ -218,11 +218,11 @@ export function useWorld(): WorldController {
         onOpen: () => {
           if (wsRef.current !== socket) return;
           if (pausePending.current) {
-            sendControl(socket, { type: 'Pause' });
+            socket.send({ type: 'Pause' });
             return;
           }
-          sendControl(socket, { type: 'Speed', tps: SPEED_LEVELS[speedIndexRef.current] });
-          sendControl(socket, { type: 'Focus', id: focusedOrganismIdRef.current });
+          socket.send({ type: 'Speed', tps: SPEED_LEVELS[speedIndexRef.current] });
+          socket.send({ type: 'Focus', id: focusedOrganismIdRef.current });
         },
         onFrame: (frame) => {
           if (wsRef.current !== socket) return;
@@ -287,7 +287,7 @@ export function useWorld(): WorldController {
     if (isRunningRef.current) {
       pausePending.current = true;
       setIsStepPending(true);
-      sendControl(wsRef.current, { type: 'Pause' });
+      wsRef.current?.send({ type: 'Pause' });
     } else {
       startStream(name, SPEED_LEVELS[speedIndexRef.current]);
     }
@@ -297,7 +297,7 @@ export function useWorld(): WorldController {
     const next = Math.max(0, Math.min(SPEED_LEVELS.length - 1, levelIndex));
     speedIndexRef.current = next;
     setSpeedLevelIndexState(next);
-    sendControl(wsRef.current, { type: 'Speed', tps: SPEED_LEVELS[next] });
+    wsRef.current?.send({ type: 'Speed', tps: SPEED_LEVELS[next] });
   }, []);
 
   const adoptWorld = useCallback(
