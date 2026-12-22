@@ -31,11 +31,6 @@ pub use expression::{express_genome, make_action_neuron, make_sensory_neuron};
 const MIN_ACTION_TEMPERATURE: f32 = 1.0e-6;
 pub(crate) const EXPLICIT_IDLE_LOGIT_BIAS: f32 = -0.01;
 
-/// Fast tanh approximation using a Padé rational polynomial.
-/// Accurate to ~1e-5 for |x| ≲ 4.2; worst-case absolute error grows to ~1e-4
-/// near the cutoff (≈9.6e-5 at |x| = 4.97). The 4.97 cutoff is where the
-/// rational reaches ≈1.0, chosen so the clamp to exact ±1.0 for larger inputs
-/// is continuous (jump ≈6e-7), not for the 1e-5 bound.
 #[inline(always)]
 pub(crate) fn fast_tanh(x: f32) -> f32 {
     if x >= 4.97 {

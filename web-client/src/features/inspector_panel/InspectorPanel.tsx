@@ -91,8 +91,6 @@ function CollapsibleSection({
   );
 }
 
-// Chrome-less inspector body: identity row + organism stats + neural network.
-// Rendered inside the cockpit's "Inspect" tab (the tab strip is the header).
 export function InspectorContent({
   focusedOrganism,
   activeActionNeuronId,

@@ -1,6 +1,3 @@
-//! Egocentric spherical vision. An object between two preferred directions
-//! still stimulates a receptor. Each field aims through its nearest apparent
-//! object, then resolves actual ray/sphere intersections front to back.
 use crate::space::{swept_distance_squared, Kind, Space};
 use types::{
     ActionType, OrganismState, SensoryReceptor, Vec3, VisionChannel, VisionSector,
@@ -137,8 +134,6 @@ fn scan(
             return false;
         }
         let local = inverse * offset;
-        // A center behind the eye can only occlude a forward ray if its
-        // sphere crosses the eye plane.
         if local.x < -b.radius {
             return false;
         }
@@ -154,8 +149,6 @@ fn scan(
             local,
             distance_squared: d2,
             radius_squared: b.radius * b.radius,
-            // Preserve the full-strength first stride for food and animals.
-            // A wide outcrop can enter the field before its centre is in range.
             strength: ((range + b.radius.max(1.0) - distance) / range).clamp(0.0, 1.0),
             visual: b.visual,
             kind: b.kind,
@@ -171,7 +164,6 @@ fn scan(
     })
 }
 
-/// Empty fields still see the limbs of large, off-center objects.
 fn field_axis(sector: VisionSector, (radius, forward): (f32, f32)) -> Vec3 {
     use VisionSector::*;
     let diagonal = radius * std::f32::consts::FRAC_1_SQRT_2;
@@ -340,8 +332,6 @@ mod tests {
         }
         let scan = scan(&o, &space, &mut VisionScratch::default())[VisionSector::Forward as usize];
         assert!(scan.food_visible);
-        // Food(0) at distance 1: signal=1.0, vis=1.0, opacity=0.5 → red += 0.5, vis *= 0.5 → 0.5
-        // Food(1) at distance 2: signal=0.75, vis=0.5, opacity=0.25 → blue += 0.09375, vis *= 0.75 → 0.375
         assert_eq!(
             scan.color,
             ColorSignal {

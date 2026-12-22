@@ -21,12 +21,6 @@ pub fn align_genome_vectors<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &
         sample_initial_bias(rng)
     });
 
-    // Padding fixes lengths but leaves existing entries untouched; a NaN
-    // bias/log-tau from malformed intake would flow through `express_genome`
-    // and poison activations exactly like a NaN synapse weight (see
-    // `sanitize_synapse_genes`), and `perturb_clamped` propagates NaN, so it
-    // would persist heritably. Resample non-finite entries; well-formed
-    // genomes draw no RNG, preserving bit-for-bit determinism.
     for bias in genome
         .brain
         .inter_biases
@@ -45,10 +39,6 @@ pub fn align_genome_vectors<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &
 
     sanitize_synapse_genes(genome);
 
-    // `sanitize_synapse_genes` may have dropped/deduped malformed edges;
-    // reconcile the count so the first `mutate_genome` on a malformed
-    // founder doesn't treat the stale target as a request to grow brand-new
-    // random synapses. No-op for well-formed genomes.
     genome.topology.num_synapses = genome.brain.edges.len() as u32;
 }
 
@@ -58,8 +48,6 @@ pub fn valid_seed_rates(config: &SeedGenomeConfig) -> bool {
         .all(|r| (0.0..=1.0).contains(r))
 }
 
-/// Check inherited traits before accepting an external founder. Malformed
-/// connectivity can be repaired by align_genome_vectors, invalid rates cannot.
 pub fn valid_traits(genome: &OrganismGenome) -> bool {
     let p = &genome.plasticity;
     let c = genome.lifecycle.body_color;
@@ -83,8 +71,6 @@ pub fn valid_traits(genome: &OrganismGenome) -> bool {
             .all(|r| (0.0..=1.0).contains(r))
 }
 
-/// Expressions index inherited vectors by neuron id. Validate these once on
-/// file intake as well as in debug builds at mutation time.
 pub fn valid_genome(genome: &OrganismGenome) -> bool {
     let count = genome.topology.num_neurons;
     let brain = &genome.brain;
@@ -121,14 +107,6 @@ fn valid_synapses(genome: &OrganismGenome) -> bool {
 }
 
 pub(super) fn reconcile_synapse_count<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
-    // Every mutation operator maintains sorted-unique (pre, post) keys
-    // (sorted-position inserts in topology.rs, the strictly monotone ID remap
-    // in `mutate_remove_neuron`), pair validity (candidates are enumerated
-    // from the valid ranges only), and constrained finite weights
-    // (`constrain_weight` / clamped weight sampling), and disk intake runs
-    // the full `sanitize_synapse_genes` in `align_genome_vectors` — so an
-    // unconditional exit sanitize is pure re-verification. Keep it
-    // debug-only.
     debug_assert!(valid_synapses(genome));
 
     let target = genome.topology.num_synapses as usize;
@@ -142,10 +120,6 @@ pub(super) fn reconcile_synapse_count<R: Rng + ?Sized>(genome: &mut OrganismGeno
 
 pub(super) fn sanitize_synapse_genes(genome: &mut OrganismGenome) {
     let num_neurons = genome.topology.num_neurons;
-    // Non-finite weights must be dropped here: `constrain_weight` propagates
-    // NaN (NaN != 0.0, NaN.signum() is NaN, clamp keeps NaN), so a NaN weight
-    // from malformed intake (e.g. an external founder snapshot) would otherwise be
-    // copied verbatim into the runtime brain and poison all activations.
     genome.brain.edges.retain(|edge| {
         edge.weight.is_finite()
             && is_valid_synapse_pair(edge.pre_neuron_id, edge.post_neuron_id, num_neurons)
@@ -166,10 +140,6 @@ pub(super) fn is_valid_synapse_pair(pre: NeuronId, post: NeuronId, num_neurons: 
         return false;
     }
 
-    // Inter-neuron self-connections are permitted: they act as gated memory
-    // cells because inter→inter edges read previous-tick activations in
-    // `evaluate_brain`, so a self-edge lets a neuron retain/gate its own
-    // state across ticks (useful for reversal learning / adaptation).
     true
 }
 

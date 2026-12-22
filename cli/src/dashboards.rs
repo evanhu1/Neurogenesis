@@ -1,9 +1,3 @@
-//! The `watch` mutating loop: advance to a target turn, emitting a compact
-//! metrics row every `--every` ticks. Advancement and metric derivation come
-//! from `views`; this file owns only the loop and its row formatting (the
-//! read dashboards themselves — eco/lineage/genome/timeseries — live in
-//! `views`).
-
 use crate::App;
 use anyhow::{anyhow, Result};
 use serde_json::json;
@@ -47,8 +41,6 @@ impl App {
             ));
         }
 
-        // Advance in `every`-sized chunks, emitting a row after each, plus a
-        // final partial chunk landing exactly on `target`.
         while self.sim.as_ref().map(|s| s.turn()).unwrap_or(target) < target {
             let now = self.sim.as_ref().map(|s| s.turn()).unwrap_or(target);
             let step = every.min(target - now);
@@ -58,7 +50,6 @@ impl App {
         Ok(())
     }
 
-    /// Emit one compact metrics row for `watch` (text or one JSON object/line).
     fn emit_watch_row(&self, fmt: Format, out: &mut impl Write) -> Result<()> {
         let ctx = self.read_ctx()?;
         let scorecard = ctx.live_scorecard();

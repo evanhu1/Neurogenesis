@@ -78,8 +78,6 @@ impl Simulation {
         let cost = self.config.move_action_energy_cost;
         for (idx, decision) in decisions.iter().enumerate() {
             let organism = &mut self.organisms[idx];
-            // The only change since sensing can be an earlier birth. If it
-            // claimed this site, look for another before sampling.
             let site = match decision.birth_site {
                 Some(p) if !births.is_empty() && self.space.blocked(p, ORGANISM_RADIUS) => {
                     reproduction::birth_site(organism, &self.space, cost)
@@ -129,8 +127,6 @@ fn intent_from_selected_action(
     selected_action_logit: f32,
     synapse_ops: u64,
 ) -> OrganismIntent {
-    // Keep the one-command neural policy. Its analog logit sets the stride
-    // or angular excursion without snapping the resulting pose to a lattice.
     let strength = (0.75 + selected_action_logit * 0.25).clamp(0.5, 1.0);
     let angle = strength * std::f32::consts::FRAC_PI_4;
     let facing = organism.facing;

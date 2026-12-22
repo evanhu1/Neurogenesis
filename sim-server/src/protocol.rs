@@ -1,9 +1,3 @@
-//! Wire schema for the thin file-server. A world is a file on disk; these are
-//! the client-facing views the server serializes over HTTP + the WebSocket
-//! animation stream. Render-shaped organism/food/terrain data only — the
-//! CLI-parity research reads (state/scorecard/inspect/brain/…) are produced by
-//! `views` and forwarded as raw JSON, so they have no structs here.
-
 use serde::{Deserialize, Serialize};
 use types::{
     organism_visual, FoodState, MetricsSnapshot, OrganismFacing, OrganismId, OrganismMove,
@@ -18,8 +12,6 @@ pub struct ApiError {
     pub message: String,
 }
 
-/// Render-shaped organism: position + display-relevant scalar state + the
-/// genome-derived visual properties, without the full brain/genome payload.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorldOrganismState {
     pub id: OrganismId,
@@ -63,8 +55,6 @@ impl From<&OrganismState> for WorldOrganismState {
     }
 }
 
-/// Full render snapshot of a world (the canvas feed): every organism, food, and
-/// terrain body plus the current metrics. Avoid cloning full genomes and brains.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorldSnapshotView {
     pub turn: u64,
@@ -106,8 +96,6 @@ impl From<&Simulation> for WorldSnapshotView {
     }
 }
 
-/// Packed as an array per organism in live id order. The tuple contains
-/// id, energy, health, damage, plants, prey and offspring.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Vitals(OrganismId, f32, f32, f32, u64, u64, u64);
 
@@ -125,8 +113,6 @@ impl From<&OrganismState> for Vitals {
     }
 }
 
-/// One tick's incremental change, applied by the client-side renderer to
-/// animate between full snapshots.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TickDeltaView {
     pub turn: u64,
@@ -156,8 +142,6 @@ impl TickDeltaView {
     }
 }
 
-/// Frames pushed over the `/worlds/{name}/stream` WebSocket: an initial full
-/// snapshot, then one delta per advanced tick.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", content = "data")]
 #[allow(clippy::large_enum_variant)]
@@ -169,8 +153,6 @@ pub enum StreamFrame {
     Error(ApiError),
 }
 
-/// Changing speed and inspecting a living brain operate on the resident
-/// simulation. Pause acknowledges persistence before the next file command.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum StreamControl {
@@ -179,9 +161,6 @@ pub enum StreamControl {
     Pause,
 }
 
-/// The full detail of a single organism (brain + genome), for the inspector
-/// panel's brain visualization. `active_action_neuron_id` is the action neuron
-/// the organism most recently fired.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OrganismDetail {
     pub turn: u64,

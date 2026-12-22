@@ -1,5 +1,3 @@
-// Geometry is in units of the physical collision radius. The simulation and
-// renderer use the same body frame (+X nose, +Y dorsal, +Z right).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -14,8 +12,6 @@ export type RenderVisibility = {
 
 const white = new THREE.Color(0xffffff);
 
-// Bake individual parts into one geometry per instance batch. Vertex colors
-// give the body a light belly and the leaves and spines contrasting tips.
 function tint(geometry: Geometry, lower: number, upper = lower): Geometry {
   const positions = geometry.getAttribute('position');
   const colors = new Float32Array(positions.count * 3);
@@ -59,7 +55,6 @@ export function organismBody() {
   body.computeVertexNormals();
   const parts: Geometry[] = [tint(body, 0xffffff, 0xc4dcee)];
   for (const side of [-1, 1]) {
-    // Twin tail lobes and swept pectorals, all inside the unit envelope.
     parts.push(
       tint(new THREE.OctahedronGeometry(1).scale(0.34, 0.06, 0.15)
         .rotateY(side * 0.58).translate(-0.66, 0.01, 0.14 * side), 0x88aac1, 0xf7ffff),
@@ -106,8 +101,6 @@ export function remains() {
 }
 
 export function outcrop() {
-  // Keep the outline close to the actual solid sphere. Flat normals reveal
-  // overlapping surfaces and give the large rocks a distinct silhouette.
   const g = new THREE.IcosahedronGeometry(1, 2);
   const vertices = g.getAttribute('position');
   const v = new THREE.Vector3();
@@ -152,7 +145,7 @@ export class Batch {
   private allocate(capacity: number) {
     const mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.frustumCulled = false; // Visibility is resolved per instance.
+    mesh.frustumCulled = false;
     mesh.count = 0;
     this.scene.add(mesh);
     return mesh;
@@ -188,8 +181,6 @@ export class Batch {
   }
 }
 
-// Surface of a spherical sector in body coordinates. The meridians run
-// along sector boundaries, halfway between adjacent peripheral receptors.
 export function visionCap(halfAngle: number, fovea: number) {
   const outer = THREE.MathUtils.degToRad(halfAngle);
   const inner = THREE.MathUtils.degToRad(fovea);
@@ -212,13 +203,10 @@ export function visionCap(halfAngle: number, fovea: number) {
     line(Array.from({ length: 25 }, (_, j) => vertex(inner + (outer - inner) * j / 24, phi)), 0.45);
     line([new THREE.Vector3(), vertex(outer, phi)], 0.23);
   }
-  // Cross-sections in the local yaw and pitch planes show the continuous
-  // field of view through the centre of the fovea.
   for (const phi of [0, Math.PI / 2]) {
     line(Array.from({ length: 65 }, (_, i) => vertex(outer * (i / 32 - 1), phi)), 0.55);
   }
   line([new THREE.Vector3(), vertex(0, 0)], 0.84);
-  // The polar axis of SphereGeometry is +Y, rotate to the organism's +X.
   const shell = new THREE.SphereGeometry(1, 64, 32, 0, Math.PI * 2, 0, outer);
   shell.rotateZ(-Math.PI / 2);
   cap.add(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({

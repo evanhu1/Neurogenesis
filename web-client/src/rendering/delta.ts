@@ -1,9 +1,6 @@
 import { normalizeMetrics } from '../protocol';
 import type { TickDelta, WorldOrganismState, WorldSnapshot } from '../types';
 
-// The server maintains ascending organism ids. Its live vitals have exactly
-// the survivor order followed by the births. Never associate values by the
-// pre-death population index.
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
   if (delta.turn !== snapshot.turn + 1) throw new Error('Missing simulation tick');
   const movements = new Map(delta.moves.map(({ id, to }) => [id, to]));
@@ -28,7 +25,6 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
   }
   for (const child of delta.spawned) organisms.push(child);
 
-  // An old-age corpse can be consumed in its birth tick.
   let foods = snapshot.foods;
   if (removedFoods.size || delta.food_spawned.length) {
     foods = foods.filter((food) => !removedFoods.has(food.id));

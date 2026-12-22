@@ -72,9 +72,7 @@ export type WorldController = {
   isStepPending: boolean;
   speedLevels: readonly number[];
   speedLevelIndex: number;
-  /** The turn of the world's last persisted state (create / step / pause). */
   savedTurn: number | null;
-  /** Bumps whenever the world file is saved, so cockpit reads know to refetch. */
   revision: number;
   errorText: string | null;
   registerRenderer: (renderer: WorldRenderer | null) => void;
@@ -141,15 +139,11 @@ export function useWorld(): WorldController {
     [recordSpeciesHistory],
   );
 
-  // Mark the world file as persisted at `turn` so the cockpit reads refetch.
-  // Fires only on saves (create / step / pause), never per stream tick.
   const markSaved = useCallback((turn: number) => {
     setSavedTurn(turn);
     setRevision((r) => r + 1);
   }, []);
 
-  // Apply a full snapshot to the renderer + React overview state (static feed:
-  // load / create / step / run-to). These all correspond to a server-side save.
   const commitSnapshot = useCallback(
     (snap: WorldSnapshot) => {
       latestSnapshotRef.current = snap;
@@ -160,14 +154,11 @@ export function useWorld(): WorldController {
     [markSaved, pushOverviewFrom],
   );
 
-  // Read the renderer's in-memory snapshot into React overview state (during a
-  // live run the renderer, not React, holds the per-tick world).
   const syncFromRenderer = useCallback(() => {
     const snap = latestSnapshotRef.current;
     if (!snap) return;
     latestSnapshotRef.current = snap;
     pushOverviewFrom(snap);
-    // Defocus if the focused organism has died out of the world.
     const focusId = focusedOrganismIdRef.current;
     if (focusId != null && !snap.organisms.some((o) => o.id === focusId)) {
       focusedOrganismIdRef.current = null;
@@ -187,8 +178,6 @@ export function useWorld(): WorldController {
     sendControl(wsRef.current, { type: 'Focus', id: null });
   }, []);
 
-  // Inspect the live resident world while streaming. A late HTTP response
-  // must not overwrite a newer selection, step or live frame.
   const refreshFocusedDetail = useCallback(async () => {
     const name = worldNameRef.current;
     const id = focusedOrganismIdRef.current;
@@ -219,8 +208,6 @@ export function useWorld(): WorldController {
       renderer.setFocusedOrganismId(focusedOrganismIdRef.current);
     }
   }, []);
-
-  // --- Streaming ------------------------------------------------------------
 
   const startStream = useCallback(
     (name: string, tps: number) => {
@@ -313,8 +300,6 @@ export function useWorld(): WorldController {
     sendControl(wsRef.current, { type: 'Speed', tps: SPEED_LEVELS[next] });
   }, []);
 
-  // --- World lifecycle ------------------------------------------------------
-
   const adoptWorld = useCallback(
     (name: string, snap: WorldSnapshot) => {
       worldNameRef.current = name;
@@ -389,8 +374,6 @@ export function useWorld(): WorldController {
     [commitSnapshot, isStepPending, refreshFocusedDetail, setError],
   );
 
-  // --- Focus ----------------------------------------------------------------
-
   const focusOrganismById = useCallback(
     (id: number) => {
       if (!latestSnapshotRef.current?.organisms.some((o) => o.id === id)) {
@@ -413,8 +396,6 @@ export function useWorld(): WorldController {
     (organism: WorldOrganismState) => focusOrganismById(organism.id),
     [focusOrganismById],
   );
-
-  // --- Founders ------------------------------------------------------------
 
   const updateFounders = useCallback((entries: FounderEntry[]) => {
     try {
@@ -450,12 +431,7 @@ export function useWorld(): WorldController {
 
   const clearFounderPool = useCallback(() => updateFounders([]), [updateFounders]);
 
-  // --- Effects --------------------------------------------------------------
-
-  // Load a persisted world (or create a fresh one) on mount.
   useEffect(() => {
-    // Run once, even under React 18 StrictMode's double-invoke, so we don't race
-    // two `createWorld` calls and leave a stray world file on disk.
     if (initStartedRef.current) return;
     initStartedRef.current = true;
     void (async () => {
@@ -471,7 +447,6 @@ export function useWorld(): WorldController {
       }
       await createWorld();
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => () => {
@@ -480,7 +455,6 @@ export function useWorld(): WorldController {
     socket?.close();
   }, []);
 
-  // Sample the renderer's live world into overview/chart state while running.
   useEffect(() => {
     if (!isRunning) return;
     const id = window.setInterval(syncFromRenderer, OVERVIEW_SAMPLE_INTERVAL_MS);

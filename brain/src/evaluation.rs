@@ -1,12 +1,7 @@
 use super::*;
 
-/// Evaluate an already-sensed organism. The world owns spatial perception.
 pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) -> BrainEvaluation {
     let mut result = BrainEvaluation::default();
-    // `align_genome_vectors` forces `action_biases` to ACTION_COUNT on every
-    // mutation and at external-genome intake, and seed genomes are built with
-    // exactly ACTION_COUNT entries — fail fast instead of silently zeroing
-    // evolved biases.
     debug_assert_eq!(organism.genome.brain.action_biases.len(), ACTION_COUNT);
     let mut action_bias_values = [0.0_f32; ACTION_COUNT];
     action_bias_values.copy_from_slice(&organism.genome.brain.action_biases[..ACTION_COUNT]);
@@ -23,15 +18,9 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
     for sensory in &brain.sensory {
-        // Inactive receptors (empty visual fields, unset
-        // last-action flags, ...) contribute nothing: both accumulators are
-        // no-ops at zero activation, so skip the partitioning outright.
         if sensory.neuron.activation == 0.0 {
             continue;
         }
-        // Outgoing edges are sorted by post ID, so inter-targeting edges form
-        // a prefix and action-targeting edges a suffix; the split index is
-        // cached by `refresh_action_synapse_starts_and_count`.
         let (inter_edges, action_edges) = sensory.synapses.split_at(sensory.action_synapse_start);
         result.synapse_ops += accumulate_inter_inputs(
             inter_edges,
@@ -56,8 +45,6 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
     let stage_started = Instant::now();
     for (idx, neuron) in brain.inter.iter_mut().enumerate() {
         let alpha = neuron.alpha;
-        // `neuron.state` still holds the previous-tick value: nothing between
-        // the accumulation loops and here writes inter state.
         neuron.state = (1.0 - alpha) * neuron.state + alpha * scratch.inter_inputs[idx];
         neuron.neuron.activation = super::fast_tanh(neuron.state);
     }
@@ -90,9 +77,6 @@ pub fn evaluate_brain(organism: &mut OrganismState, scratch: &mut BrainScratch) 
     result
 }
 
-/// Unnormalized action weights, idle weight and total in sampling order.
-/// The decision inspector and the simulation use the same distribution.
-/// No logits selects the uniform control, including Idle.
 pub fn action_weights(
     action_logits: Option<[f32; ACTION_COUNT]>,
     action_temperature: f32,
@@ -104,8 +88,6 @@ pub fn action_weights(
     } else {
         0.0
     };
-    // Exclude the slot before normalization. An unavailable high logit must
-    // never underflow all of the available weights at low temperatures.
     if !reproduction_available {
         logits[action_index(ActionType::Reproduce)] = f32::NEG_INFINITY;
     }
@@ -156,7 +138,6 @@ fn accumulate_inter_inputs(
         let Some(idx) = inter_index(edge.post_neuron_id, inter_inputs.len()) else {
             continue;
         };
-        // `inter_index` already proved `idx < inter_inputs.len()`.
         inter_inputs[idx] += source_activation * edge.weight;
         synapse_ops += 1;
     }

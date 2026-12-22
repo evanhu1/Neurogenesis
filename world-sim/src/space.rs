@@ -1,5 +1,3 @@
-//! Periodic Euclidean geometry. Buckets are a transient broad phase only.
-//! They neither define positions nor limit the number of bodies in a region.
 use types::{
     organism_visual, FoodId, FoodState, OrganismId, OrganismState, TerrainBody, TerrainType, Vec3,
     VisualProperties, FOOD_RADIUS, INTERACTION_REACH, ORGANISM_RADIUS,
@@ -59,7 +57,6 @@ impl Body {
 
 #[inline]
 pub(crate) fn wrap(p: Vec3, width: f32) -> Vec3 {
-    // A tiny negative remainder can round up to exactly the period.
     let component = |x: f32| {
         let v = x.rem_euclid(width);
         if v < width {
@@ -71,8 +68,6 @@ pub(crate) fn wrap(p: Vec3, width: f32) -> Vec3 {
     Vec3::new(component(p.x), component(p.y), component(p.z))
 }
 
-/// Shortest displacement between two canonical points. Exactly antipodal
-/// components retain their signs so delta(b,a) == -delta(a,b).
 #[inline]
 pub(crate) fn delta(from: Vec3, to: Vec3, width: f32) -> Vec3 {
     let d = to - from;
@@ -85,9 +80,6 @@ pub(crate) fn delta(from: Vec3, to: Vec3, width: f32) -> Vec3 {
     )
 }
 
-/// Minimum distance over a whole movement, including two bodies travelling
-/// at once. The nearest periodic copy may change mid-sweep in small worlds.
-/// Relative travel is at most two strides, no longer than one period.
 #[inline]
 pub(crate) fn swept_distance_squared(offset: Vec3, travel: Vec3, width: f32) -> f32 {
     let d2 = travel.length_squared();
@@ -103,8 +95,6 @@ pub(crate) fn swept_distance_squared(offset: Vec3, travel: Vec3, width: f32) -> 
     if end.abs().max_element() <= width * 0.5 {
         return best;
     }
-    // Each crossed axis has two possible images, one on each side of
-    // the seam. A single midpoint image can miss diagonal crossings.
     let shifts = |v: f32| {
         [0.0, -width.copysign(v)]
             .into_iter()
@@ -166,7 +156,6 @@ impl Space {
     pub fn insert(&mut self, body: Body) {
         let idx = self.index(body.position);
         let bucket = &mut self.buckets[idx];
-        // Stable traversal, even after arbitrary relocations or a reload.
         let slot = bucket.partition_point(|b| b.kind < body.kind);
         debug_assert!(bucket.get(slot).is_none_or(|b| b.kind != body.kind));
         bucket.insert(slot, body);
@@ -184,10 +173,6 @@ impl Space {
         bucket.remove(slot)
     }
 
-    /// For a query strictly smaller than the period, an unwrapped bucket
-    /// range tells us the periodic displacement of *all* its bodies. Visit
-    /// the parts of the range outside the canonical box without per-body
-    /// remainder or minimum-image operations. Distances are in bucket units.
     #[inline]
     fn axis(&self, origin: f32, distance: f32) -> impl Iterator<Item = (i32, f32, f32)> + Clone {
         let lo = ((origin - distance) * self.scale).floor() as i32;
@@ -203,15 +188,11 @@ impl Space {
             } else {
                 (i, 0.0)
             };
-            // A conservative lower bound to the closest center. Allow for
-            // rounding near bucket boundaries, including wrapped ones.
             let gap = ((i as f32 + 0.5 - center).abs() - 0.500_1).max(0.0);
             (index, shift, gap * gap)
         })
     }
 
-    /// Visit each center inside the periodic sphere exactly once. Buckets
-    /// only reject distant candidates. All hits use exact world coordinates.
     #[inline]
     pub fn any_near(
         &self,
@@ -223,8 +204,6 @@ impl Space {
         let n = self.side;
         let scaled = distance * self.scale;
         if scaled * 2.0 + 1.0 >= n as f32 {
-            // The query can reach both copies of a bucket in small worlds.
-            // Enumerate its contents once and choose the nearest image per body.
             for body in self.buckets.iter().flatten() {
                 let offset = delta(center, body.position, self.width);
                 let d2 = offset.length_squared();
@@ -298,8 +277,6 @@ impl Space {
         )
     }
 
-    /// First reachable body in a forward grasp cone. Look up after movement,
-    /// so a target can escape. An intervening rock always blocks the strike.
     pub fn target_ahead(&self, organism: &OrganismState) -> Option<Kind> {
         let origin = organism.position;
         let forward = organism.facing.forward();

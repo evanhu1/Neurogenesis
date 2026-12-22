@@ -1,6 +1,3 @@
-// Normalize at the network boundary. Vec3 and quaternion tuples use the same
-// ordering in Serde and Three.js. Derived metrics, focused details and packed live vitals
-// need conversion.
 import type {
   ApiMetricsSnapshot,
   ApiStreamFrame,

@@ -11,21 +11,9 @@ const MUTATION_RATE_GENE_COUNT: usize = 17;
 const MUTATION_RATE_MIN: f32 = 1.0e-4;
 const MUTATION_RATE_MAX: f32 = 0.5;
 const MUTATION_RATE_LOGIT_EPSILON: f32 = 1.0e-6;
-/// Latent clamp implied by `MUTATION_RATE_LOGIT_EPSILON` (the single source
-/// of truth): `logit(1 - ε) = ln((1 - ε) / ε) ≈ 13.815510` for ε = 1e-6,
-/// rounded up at f32 precision so `mutation_rate_to_latent` /
-/// `mutation_rate_from_latent` round-trip at the `MUTATION_RATE_MIN`/`MAX`
-/// boundaries instead of snapping inward on the first meta-mutation.
 const MUTATION_RATE_LATENT_MAX: f32 = 13.815_511;
 const MUTATION_RATE_LATENT_MIN: f32 = -MUTATION_RATE_LATENT_MAX;
 
-/// Generates the `EffectiveMutationRates` struct and all gene-value
-/// extraction/application functions from a single field list. Adding or
-/// removing a mutation-rate gene only requires updating this invocation;
-/// the macro guarantees that the struct, the genome-to-array extraction,
-/// the config-to-array extraction, the array-to-genome application, and
-/// the effective-rate construction all stay in sync. The array size is
-/// cross-checked against `MUTATION_RATE_GENE_COUNT` at compile time.
 macro_rules! define_mutation_rate_ops {
     ( $( $gene:ident : $seed_field:ident ),+ $(,)? ) => {
         pub(super) struct EffectiveMutationRates {
@@ -141,13 +129,6 @@ fn mutate_single_mutation_rate<R: Rng + ?Sized>(
     baseline_rate: f32,
     rng: &mut R,
 ) -> f32 {
-    // Zero is absorbing: a mutation-rate gene inherited as exactly 0.0 is
-    // exempt from meta-mutation and stays 0.0 forever (logit(0) is -inf
-    // anyway, and the exploration floor would otherwise resurrect it).
-    // Zeroing a rate in the seed config therefore hard-disables that
-    // operator for the lineage. The early return draws no RNG; the skip
-    // condition is a pure function of the inherited genome, so determinism
-    // is preserved.
     if current_rate == 0.0 {
         return 0.0;
     }

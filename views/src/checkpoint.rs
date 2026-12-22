@@ -1,6 +1,3 @@
-//! Checkpoint I/O shared by the CLI, interactive terminal and server.
-//! The sidecar names the exact CBOR bytes it accompanies. Forks can have
-//! equal turns and seeds, and paths can change without changing identity.
 use crate::{sibling_metrics_path, Recorder};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -17,8 +14,6 @@ struct Sidecar<T> {
     recorder: T,
 }
 
-// Put buffering *above* the digest to hash large chunks in the same pass
-// that reads or writes the world, with no extra copy of a large population.
 struct HashedFile<'a> {
     file: &'a mut File,
     hash: Sha256,
@@ -54,8 +49,6 @@ fn validate_history(sim: &Simulation, recorder: &Recorder) -> Result<()> {
     Ok(())
 }
 
-/// Absence is allowed for unrecorded worlds. A present, unrelated or corrupt
-/// history must never feed a read, a continuation, or a fork.
 pub fn load_checkpoint(
     world: &str,
     metrics: Option<&str>,
@@ -103,8 +96,6 @@ pub fn load_checkpoint(
     Ok((sim, Some(saved.recorder)))
 }
 
-// Resolve parent aliases before comparing rename destinations. A path
-// containing e.g. `../` can still name the same file as a sibling.
 fn output_path(path: &Path) -> Result<PathBuf> {
     let name = path
         .file_name()
@@ -118,8 +109,6 @@ fn output_path(path: &Path) -> Result<PathBuf> {
     Ok(parent.join(name))
 }
 
-/// Keep a custom sidecar for an in-place advance. A fork owns its own sibling,
-/// even if recording is disabled and an older destination history must go.
 pub fn destination_metrics(
     source: &str,
     metrics: Option<&str>,
@@ -155,8 +144,6 @@ fn stage(path: &Path) -> Result<NamedTempFile> {
         .with_context(|| format!("staging '{}'", path.display()))
 }
 
-/// Stage both files before replacing either. Each rename is atomic. If a
-/// reader straddles the renames, it rejects the mismatched pair above.
 pub fn save_checkpoint(
     sim: &Simulation,
     world_path: &str,
@@ -200,8 +187,6 @@ pub fn save_checkpoint(
         None
     };
 
-    // In particular, a --no-metrics fork must invalidate a previous
-    // destination history. The source pair remains untouched.
     let replaces_sibling = match &staged_metrics {
         Some((_, path)) => *path == sibling,
         None => false,

@@ -4,8 +4,6 @@ use types::{ActionType, BrainState, NeuronId, SensoryReceptor, SynapseEdge};
 pub const SENSORY_COUNT: u32 = SensoryReceptor::TOTAL_NEURON_COUNT;
 pub const ACTION_COUNT: usize = ActionType::ALL.len();
 pub const ACTION_COUNT_U32: u32 = ACTION_COUNT as u32;
-// Single source of truth for the wire-visible neuron-ID layout lives in
-// types; these are local aliases, not independent definitions.
 pub const INTER_ID_BASE: u32 = types::INTER_NEURON_ID_BASE;
 pub const ACTION_ID_BASE: u32 = types::ACTION_NEURON_ID_BASE;
 
@@ -54,9 +52,6 @@ pub(crate) fn constrain_weight(weight: f32) -> f32 {
             .clamp(SYNAPSE_STRENGTH_MIN, SYNAPSE_STRENGTH_MAX)
 }
 
-/// Recomputes every sensory and inter neuron's `action_synapse_start` and
-/// refreshes `synapse_count`. Called at birth and from the runtime prune
-/// path; allocation-free.
 pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {
     let mut total_synapses = 0usize;
     for sensory_neuron in brain.sensory.iter_mut() {
@@ -87,8 +82,6 @@ pub(crate) fn debug_assert_sorted_by_post_neuron_id(edges: &[SynapseEdge]) {
     );
 }
 
-/// Check the cached splits and indices that the evaluation and plasticity
-/// loops use directly. A malformed file must fail at load, before the first tick.
 pub fn valid_brain_layout(brain: &BrainState) -> bool {
     let count = brain.inter.len();
     if count > (ACTION_ID_BASE - INTER_ID_BASE) as usize

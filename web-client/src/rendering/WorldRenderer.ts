@@ -21,7 +21,6 @@ function surface(shininess: number, specular: number) {
   return new THREE.MeshPhongMaterial({ vertexColors: true, shininess, specular });
 }
 
-// Nearest periodic image to the viewer (or the start of a movement).
 function near(value: number, center: number, width: number) {
   return value - width * Math.round((value - center) / width);
 }
@@ -37,10 +36,6 @@ function selectionRing() {
     new THREE.LineBasicMaterial({ color: 0xfff7cd, depthTest: false, transparent: true, opacity: 0.95 }));
 }
 
-/** An orbiting camera and a single periodic copy of the simulation volume.
- * Instances are shared by all visible bodies. Only motion is interpolated.
- * Selection, metrics and lookups always refer to the most recent sim tick.
- */
 export class WorldRenderer {
   private readonly gl: THREE.WebGLRenderer;
   private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.04, 500);
@@ -188,8 +183,6 @@ export class WorldRenderer {
       this.overview = false;
       const o = findOrganism(this.snapshot, id);
       if (o) {
-        // Fit the whole cap, including views down its axis. A unit sphere
-        // tangent to the projection plane subtends asin(1 / distance).
         const distance = (o.vision_distance + 0.4) / Math.sin(this.limitingAngle());
         this.desiredDistance = THREE.MathUtils.clamp(distance, 3.3, this.controls.maxDistance);
       }
@@ -222,8 +215,6 @@ export class WorldRenderer {
     this.direction.fromArray(o.facing);
     const from = t < 1 ? this.previous.get(o.id) : undefined;
     if (from) {
-      // Interpolate on the short side of every wrap, including during a
-      // camera follow. A crossing never flies back across the whole world.
       locate(this.temp, from.position, this.position, width);
       this.position.lerp(this.temp, 1 - t);
       this.direction.slerp(this.quat.fromArray(from.facing), 1 - t);
@@ -284,8 +275,6 @@ export class WorldRenderer {
       if (depth < front + r || depth > this.fog.far ||
           Math.abs(q.x) > depth * halfWidth + r * 1.3 ||
           Math.abs(q.y) > depth * halfHeight + r * 1.3) return false;
-      // Keep the followed animal observable even when the camera orbits
-      // behind a rock. This cutaway affects display only.
       if (focus && depth < distance - r && q.x*q.x + q.y*q.y < (r + 0.26) ** 2) return false;
       return true;
     };
@@ -313,7 +302,6 @@ export class WorldRenderer {
       for (const food of world.foods) {
         locate(this.position, food.position, this.origin, width);
         if (!visible(r)) continue;
-        // Stable site orientation, including after regrowth at a new id.
         this.direction.setFromAxisAngle(this.axis, food.position[0] * 5.3);
         this.direction.multiply(this.quat.setFromAxisAngle(CAMERA_AXIS, food.position[2] * 2.7));
         this.matrix.compose(this.position, this.direction, this.size);
@@ -379,7 +367,6 @@ export class WorldRenderer {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     let best = Infinity;
     let found = null;
-    // Permit a small screen-space pick target even at overview scale.
     const pixel = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / rect.height;
     for (let i = 0; i < this.pickCount; i += 4) {
       this.sphere.center.fromArray(this.pickPoints, i);
@@ -392,7 +379,6 @@ export class WorldRenderer {
       best = distance;
       found = this.drawnOrganisms[this.pickPoints[i + 3]];
     }
-    // Live deltas may have removed or inserted organisms since this draw.
     return found ? findOrganism(snapshot, found.id) : null;
   }
 

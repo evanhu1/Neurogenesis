@@ -274,7 +274,6 @@ export function renderBrain(
     ctx.textBaseline = 'alphabetic';
   };
 
-  // Draw synapses
   ctx.lineWidth = 1;
   for (const neuron of [...focusedBrain.sensory, ...focusedBrain.inter]) {
     const pre = positions.get(neuron.neuron.neuron_id);
@@ -295,7 +294,6 @@ export function renderBrain(
     }
   }
 
-  // Draw nodes
   for (const [, node] of positions) {
     ctx.beginPath();
     ctx.fillStyle =
@@ -308,7 +306,6 @@ export function renderBrain(
     ctx.fill();
     if (node.isActive) {
       ctx.strokeStyle = '#b45309';
-      // Keep highlight visible even when zoomed out.
       ctx.lineWidth = Math.max(2.0, 2.0 / Math.max(scale, 0.05));
       ctx.stroke();
     }

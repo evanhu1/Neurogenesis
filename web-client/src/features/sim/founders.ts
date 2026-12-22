@@ -25,7 +25,6 @@ export function storeFounders(entries: FounderEntry[]) {
   else localStorage.removeItem(STORAGE_KEY);
 }
 
-// Compare inherited genes only. Learned weights belong to the living brain.
 export function hasFounder(entries: FounderEntry[], genome: OrganismGenome) {
   const key = JSON.stringify(genome);
   return entries.some(entry => JSON.stringify(entry.genome) === key);

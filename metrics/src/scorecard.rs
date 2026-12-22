@@ -1,5 +1,3 @@
-//! Pool the final tenth of reporting intervals. A short, open interval
-//! contributes its actual exposure instead of the weight of a full interval.
 use crate::{Counts, IntervalMetrics, Outcomes, SURVIVAL_AGE};
 use serde::Serialize;
 

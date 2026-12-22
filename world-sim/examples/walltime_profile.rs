@@ -10,7 +10,7 @@ fn main() {
     let mut config = WorldConfig::perf_fixture();
     config.intent_parallel_threads = threads;
     let mut sim = Simulation::new(config, 42).expect("init");
-    sim.advance_n(200); // warmup
+    sim.advance_n(200);
     let started = Instant::now();
     sim.advance_n(10000);
     let elapsed = started.elapsed();

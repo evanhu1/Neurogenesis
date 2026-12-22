@@ -1,12 +1,3 @@
-//! sim-server — a thin, stateless file-server over `world.bin` files.
-//!
-//! A world is a file on disk under `--world-root`; every request loads it, runs
-//! one command (mirroring the cli verbs via the shared `views` crate),
-//! and — for mutating commands — saves it back. The one stateful surface is the
-//! `/worlds/{name}/stream` WebSocket, which holds a world resident only for the
-//! duration of a live animation feed and persists it on disconnect. There is no
-//! session registry: the file IS the durable state.
-
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
 use axum::http::{header, StatusCode};
@@ -30,8 +21,6 @@ use uuid::Uuid;
 use views::{ReadCtx, Recorder};
 use world_sim::{SimError, Simulation};
 
-/// Default report interval for new worlds and worlds missing a sidecar.
-/// Matches the CLI default.
 const DEFAULT_REPORT_EVERY: u64 = 10_000;
 
 #[derive(Clone)]
@@ -41,8 +30,6 @@ struct AppState {
     writers: Arc<Mutex<HashSet<String>>>,
 }
 
-// Keep the lease until the blocking save finishes, even if the browser goes
-// away. Two simultaneous streams must never rewind one another's world.
 struct Writer {
     name: String,
     writers: Arc<Mutex<HashSet<String>>>,
@@ -69,12 +56,6 @@ impl Drop for Writer {
     }
 }
 
-// ---------------------------------------------------------------------------
-// World-file addressing
-// ---------------------------------------------------------------------------
-
-/// Validate a world name is a safe single path segment (no traversal, no
-/// separators). Names map to `<world_root>/<name>.bin`.
 fn valid_world_name(name: &str) -> Result<(), AppError> {
     if name.is_empty() || name.len() > 128 {
         return Err(AppError::BadRequest(
@@ -101,7 +82,6 @@ fn world_bin_path(root: &FsPath, name: &str) -> PathBuf {
     root.join(format!("{name}.bin"))
 }
 
-/// A world loaded from disk together with its metric sidecar (if present).
 struct Loaded {
     sim: Simulation,
     recorder: Option<Recorder>,
@@ -149,13 +129,10 @@ fn save_bundle(
         .map_err(|e| AppError::Internal(format!("saving world '{name}': {e:#}")))
 }
 
-/// Build a JSON `Response` from bytes a `views` read wrote (already a
-/// complete JSON document + trailing newline).
 fn json_bytes_response(bytes: Vec<u8>) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], bytes).into_response()
 }
 
-/// Run a `views` read against a loaded world, capturing its JSON output.
 fn run_read(
     loaded: &Loaded,
     f: impl FnOnce(&ReadCtx, &mut Vec<u8>) -> anyhow::Result<()>,
@@ -172,9 +149,6 @@ fn run_read(
     Ok(buf)
 }
 
-/// Load a world on the blocking pool and run a read closure, returning a JSON
-/// response. Reads are pure but touch the filesystem + CPU, so they run off the
-/// async runtime.
 async fn blocking_read(
     root: Arc<PathBuf>,
     name: String,
@@ -188,10 +162,6 @@ async fn blocking_read(
     .map_err(|e| AppError::Internal(format!("read worker join error: {e}")))??;
     Ok(json_bytes_response(bytes))
 }
-
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
 
 #[derive(Debug)]
 enum AppError {
@@ -236,17 +206,11 @@ impl From<SimError> for AppError {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Request / response bodies
-// ---------------------------------------------------------------------------
-
 #[derive(Serialize)]
 struct HealthResponse {
     status: &'static str,
 }
 
-/// Result of a mutating world command: the world's name + its fresh render
-/// snapshot, so the client can update the canvas immediately.
 #[derive(Serialize)]
 struct WorldResponse {
     name: String,
@@ -258,14 +222,11 @@ struct NewWorldRequest {
     name: Option<String>,
     seed: Option<u64>,
     config: Option<String>,
-    /// Inline `key=value` config overrides (same vocabulary as `cli --set`).
     #[serde(default)]
     set: Vec<String>,
-    /// `[world_width, num_organisms]` scale override (marks the world non-canonical).
     scale: Option<[u32; 2]>,
     threads: Option<u32>,
     report_every: Option<u64>,
-    /// An explicit seed population, used only at world creation.
     #[serde(default)]
     founder_genomes: Vec<OrganismGenome>,
 }
@@ -312,23 +273,23 @@ struct TimeseriesQuery {
 
 #[derive(Deserialize)]
 struct StreamQuery {
-    /// Ticks per second to stream; 0 (default) means as fast as possible.
     tps: Option<u32>,
 }
-
-// ---------------------------------------------------------------------------
-// CLI + startup
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Parser)]
 #[command(name = "sim-server")]
 #[command(about = "Thin file-server over world.bin files")]
 struct Cli {
-    /// Directory holding world files (`<name>.bin` + `<name>.metrics`).
-    #[arg(long, default_value = "artifacts/worlds")]
+    #[arg(
+        long,
+        default_value = "artifacts/worlds",
+        help = "Directory holding world files (`<name>.bin` + `<name>.metrics`)"
+    )]
     world_root: PathBuf,
-    /// Bincode-encoded OrganismGenome for all founders of new worlds.
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Bincode-encoded OrganismGenome for all founders of new worlds"
+    )]
     seed_genome_snapshot: Option<PathBuf>,
 }
 
@@ -415,10 +376,6 @@ fn build_app(state: AppState) -> Router {
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { status: "ok" })
 }
-
-// ---------------------------------------------------------------------------
-// World lifecycle + render views
-// ---------------------------------------------------------------------------
 
 async fn list_worlds(State(state): State<AppState>) -> Result<Json<Vec<String>>, AppError> {
     let root = state.world_root.clone();
@@ -625,10 +582,6 @@ async fn run_to_world(
     Ok(Json(response))
 }
 
-// ---------------------------------------------------------------------------
-// CLI-parity reads (forwarded from views as raw JSON)
-// ---------------------------------------------------------------------------
-
 async fn read_state(
     Path(name): Path<String>,
     State(state): State<AppState>,
@@ -815,10 +768,6 @@ async fn read_find(
     })
     .await
 }
-
-// ---------------------------------------------------------------------------
-// Live animation stream (the one resident, transient stateful surface)
-// ---------------------------------------------------------------------------
 
 async fn stream_world(
     ws: WebSocketUpgrade,

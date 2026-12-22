@@ -1,8 +1,5 @@
 use super::*;
 
-/// One full body mass of energy (net of the action fee) can support two
-/// half shares. Prefer the rear and try the other directions in body space.
-/// The parent may be at any position and orientation, including across a seam.
 pub(super) fn birth_site(parent: &OrganismState, space: &Space, cost: f32) -> Option<Vec3> {
     if parent.energy - cost < parent.genome.lifecycle.body_mass as f32 {
         return None;
@@ -27,12 +24,10 @@ pub(super) fn birth_site(parent: &OrganismState, space: &Space, cost: f32) -> Op
 }
 
 impl Simulation {
-    /// Whether the current energy balance and surroundings permit a split.
     pub fn reproduction_ready(&self, organism: &OrganismState) -> bool {
         birth_site(organism, &self.space, self.config.move_action_energy_cost).is_some()
     }
 
-    /// No other action can claim the site between sampling and insertion.
     pub(super) fn split(&mut self, idx: usize, position: Vec3) -> ReproductionEvent {
         let share = self.organisms[idx].energy * 0.5;
         let child_id = self

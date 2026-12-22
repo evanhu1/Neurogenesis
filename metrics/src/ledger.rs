@@ -1,13 +1,9 @@
-//! Per-organism lifetime facts. Only living organisms occupy ledger entries.
-
 use crate::schema::{OrganismLifetimeRow, OrganismOrigin};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use types::{ActionRecord, OrganismId, ReproductionEvent};
 
-/// Identity hasher for integer-keyed HashMaps. OrganismId values are unique
-/// monotonic u64s, so the identity function is a perfect hash.
 #[derive(Default)]
 struct IdHasher(u64);
 
@@ -34,7 +30,6 @@ pub struct OrganismEntry {
     total_actions: u64,
     plant_consumptions: u64,
     prey_consumptions: u64,
-    /// Exclude meals taken before a partial recording started.
     starting_plants: u64,
     starting_prey: u64,
 }
@@ -67,7 +62,6 @@ impl OrganismEntry {
     }
 }
 
-// Hash table insertion order can change after a save and reload.
 fn serialize_by_id<S: serde::Serializer>(
     map: &IdHashMap<OrganismId, OrganismEntry>,
     serializer: S,
@@ -96,8 +90,6 @@ impl Ledger {
         }
     }
 
-    /// The same origin rule applies to a fresh world, a birth and a live
-    /// organism encountered when recording starts partway through a run.
     pub fn birth(&mut self, id: OrganismId, generation: u64) -> &mut OrganismEntry {
         let origin = if generation > 0 {
             OrganismOrigin::Descendant
@@ -122,9 +114,7 @@ impl Ledger {
         entry.starting_prey = organism.prey_consumptions_count;
     }
 
-    /// Ingest one tick's worth of one organism's action record.
     pub fn record_action(&mut self, record: &ActionRecord) {
-        // Absent sidecar entry means we never saw this organism's birth — skip.
         let Some(entry) = self.sidecar.get_mut(&record.organism_id) else {
             return;
         };
@@ -154,8 +144,6 @@ impl Ledger {
         Some(entry.into_lifetime_row(Some(tick)))
     }
 
-    /// Drain remaining live entries at run end. Called once after the last
-    /// tick completes so every organism contributes a lifetime row.
     pub fn drain_survivors(&mut self) -> Vec<OrganismLifetimeRow> {
         let survivors = std::mem::take(&mut self.sidecar);
         self.descendant_population = 0;
@@ -165,7 +153,6 @@ impl Ledger {
             .collect()
     }
 
-    /// Mean parent age at successful delivery during the recorded span.
     pub fn generation_time(&self) -> Option<f64> {
         (self.births > 0).then(|| self.total_parent_age as f64 / self.births as f64)
     }
@@ -174,9 +161,6 @@ impl Ledger {
         self.descendant_population
     }
 
-    /// Select the living organism with the most offspring. Ties are broken by
-    /// lowest id to keep snapshot selection deterministic. Returns `None` when
-    /// no living organism has reproduced yet.
     pub fn top_reproducer(&self) -> Option<&OrganismEntry> {
         let mut best: Option<&OrganismEntry> = None;
         for entry in self.sidecar.values() {

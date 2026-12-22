@@ -1,9 +1,3 @@
-// The research cockpit: the right-hand column. A tab strip over the shared read
-// surface the agent's CLI uses — organism inspector plus scorecard / ecology /
-// lineage / genome / timeseries / find. Read tabs reflect the world file's
-// last-persisted state (they refetch when the file is saved, i.e. on
-// create / step / pause), with a manual refresh and an "as of turn N" marker.
-
 import { useEffect, useRef, useState } from 'react';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { InspectorContent } from '../inspector_panel/InspectorPanel';
@@ -26,8 +20,6 @@ export function CockpitPanel({ world }: { world: WorldController }) {
   const [manualNonce, setManualNonce] = useState(0);
   const readRevision = world.revision + manualNonce;
 
-  // Jump to the inspector when an organism is newly selected (e.g. canvas click
-  // or a find-row click).
   const prevFocusRef = useRef<number | null>(null);
   useEffect(() => {
     if (world.focusedOrganismId != null && world.focusedOrganismId !== prevFocusRef.current) {

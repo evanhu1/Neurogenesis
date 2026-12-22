@@ -1,8 +1,3 @@
-// Shared building blocks for the research-cockpit tabs: an inline-SVG sparkline,
-// a fetch-on-active/refetch-on-revision hook, and small formatting helpers.
-// Styling mirrors the existing panels (JetBrains-mono numerics, uppercase
-// tracked section labels, earthy tokens).
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function fmt(value: number | null | undefined, digits = 3): string {
@@ -19,9 +14,6 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Compact inline sparkline. Nulls/NaNs are treated as gaps. `highlightFrom`
- *  (fraction 0..1 of the series) shades the tail window — used by the scorecard to
- *  mark the intervals whose counts are pooled. */
 export function Sparkline({
   values,
   className = 'text-ink/70',
@@ -45,7 +37,6 @@ export function Sparkline({
   const x = (i: number) => (n <= 1 ? 0 : (i / (n - 1)) * width);
   const y = (v: number) => height - 2 - ((v - min) / span) * (height - 4);
 
-  // Build a path, breaking at gaps.
   let d = '';
   let penDown = false;
   values.forEach((v, i) => {
@@ -78,7 +69,6 @@ export function Sparkline({
   );
 }
 
-/** A horizontal proportion bar (0..1). */
 export function Bar({ frac, className = 'bg-accent/50' }: { frac: number; className?: string }) {
   const clamped = Math.max(0, Math.min(1, frac));
   return (
@@ -90,9 +80,6 @@ export function Bar({ frac, className = 'bg-accent/50' }: { frac: number; classN
 
 type ReadState<T> = { data: T | null; loading: boolean; error: string | null };
 
-/** Fetch `fetcher()` when the tab is active and the world has a name, and
- *  refetch whenever `revision` changes (i.e. the world file was saved) while
- *  active. Cockpit reads reflect the last persisted state by design. */
 export function useWorldRead<T>(
   active: boolean,
   worldName: string | null,

@@ -1,23 +1,8 @@
-//! views — the shared data plane for the NeuroGenesis research tooling.
-//!
-//! Owns world/metric-sidecar file IO, recording-aware advancement, world
-//! construction, and every read command as a function that renders to a writer
-//! (text or JSON, chosen per call). Both `cli` (agent-facing shell) and
-//! `sim-server` (the human-facing web backend) are thin frontends over this
-//! crate, so the numbers the agent and the researcher see are identical by
-//! construction.
-//!
-//! Read commands take a [`ReadCtx`] (a borrowed view of a loaded world + its
-//! optional metric recorder) and write to any [`std::io::Write`]. They are pure
-//! reads: no world mutation, no `--out`.
-
 mod checkpoint;
 pub mod dashboards;
 pub mod inspect_ext;
 pub mod output;
 
-// Flat re-exports so callers use `views::eco` / `views::find` alongside
-// the reads defined directly in this module (`state`, `scorecard`, …).
 pub use checkpoint::{destination_metrics, load_checkpoint, save_checkpoint};
 pub use dashboards::{eco, genome, lineage, timeseries};
 pub use inspect_ext::{brain, decide, find};
@@ -35,21 +20,16 @@ use std::path::{Path, PathBuf};
 use types::EntityId;
 use world_sim::Simulation;
 
-/// Resumable ecological history, bound on disk to one exact world checkpoint.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Recorder {
     pub ledger: Ledger,
     pub intervals: IntervalSeries,
     gene_means_at_start: std::collections::BTreeMap<String, f64>,
     pub samples: Vec<EcoSample>,
-    /// Turn at which recording began. `> 0` means already-alive organisms were
-    /// back-registered with partial lifetime counters (windows are approximate).
     pub started_turn: u64,
     pub recorded_through_turn: u64,
 }
 
-/// One per recorded tick: a cheap, whole-world ecology snapshot from the
-/// `TickDelta` metrics (no extra organism scans), powering `eco`/`timeseries`.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct EcoSample {
     pub population: u32,
@@ -64,10 +44,6 @@ pub struct EcoSample {
     pub reproductions: u32,
 }
 
-/// A borrowed, read-only view of a loaded world plus its optional metric
-/// recorder — the argument every read command takes. `format`/`scaled` carry
-/// the caller's presentation defaults (per-command `--json`/`--text` still
-/// override `format`).
 pub struct ReadCtx<'a> {
     pub sim: &'a Simulation,
     pub recorder: Option<&'a Recorder>,
@@ -77,7 +53,6 @@ pub struct ReadCtx<'a> {
 }
 
 impl ReadCtx<'_> {
-    /// Ecological outcomes pooled over the latest reporting intervals.
     pub fn live_scorecard(&self) -> Option<(Scorecard, usize, bool)> {
         let rec = self.recorder?;
         let intervals = rec.intervals.snapshot();
@@ -97,8 +72,6 @@ impl ReadCtx<'_> {
     }
 }
 
-/// Strip `--json` / `--text` from `args`, returning the effective format (the
-/// per-command flag overriding `default`) and the rest.
 pub fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a str>) {
     let mut fmt = default;
     let mut rest = Vec::with_capacity(args.len());
@@ -112,12 +85,6 @@ pub fn take_format<'a>(default: Format, args: &[&'a str]) -> (Format, Vec<&'a st
     (fmt, rest)
 }
 
-// ---------------------------------------------------------------------------
-// World / metric-sidecar file IO
-// ---------------------------------------------------------------------------
-
-/// Resolve the metric sidecar path: `None` when `no_metrics`; the explicit path
-/// when given; otherwise the `<world>.metrics` sibling.
 pub fn resolve_metrics_path(
     world_path: &str,
     explicit: Option<&str>,
@@ -132,7 +99,6 @@ pub fn resolve_metrics_path(
     Some(sibling_metrics_path(world_path))
 }
 
-/// The `<world>.metrics` sibling path for a world file.
 pub fn sibling_metrics_path(world_path: &str) -> String {
     PathBuf::from(world_path)
         .with_extension("metrics")
@@ -140,12 +106,6 @@ pub fn sibling_metrics_path(world_path: &str) -> String {
         .into_owned()
 }
 
-// ---------------------------------------------------------------------------
-// Config construction
-// ---------------------------------------------------------------------------
-
-/// Build a `WorldConfig` from a config file path + inline `--set` overrides.
-/// No overrides → the plain loader.
 pub fn world_config_with_overrides(
     config_path: &str,
     sets: &[(String, String)],
@@ -161,9 +121,6 @@ pub fn world_config_with_overrides(
     world_config_from_raw_overrides(&world_raw, &seed_genome_raw, sets)
 }
 
-/// The patch+reparse half of [`world_config_with_overrides`], taking raw TOML so
-/// a caller (`sweep`) can read the config files once and reuse them across many
-/// override-sets.
 pub fn world_config_from_raw_overrides(
     world_raw: &str,
     seed_genome_raw: &str,
@@ -175,8 +132,6 @@ pub fn world_config_from_raw_overrides(
         .map_err(|e| anyhow!("config after --set failed schema validation: {e}"))
 }
 
-/// Seed genome settings use a `seed.` prefix. Unqualified names belong to
-/// the world, even if both files happen to contain a field with the same name.
 fn apply_config_overrides<'a>(
     raw: &'a str,
     sets: &[(String, String)],
@@ -201,8 +156,6 @@ fn apply_config_overrides<'a>(
     Ok(toml::to_string(&doc)?.into())
 }
 
-/// Set `key` in the first `[section]` sub-table that already contains it.
-/// Returns true if a home was found.
 fn set_in_tables(doc: &mut toml::Table, key: &str, value: &toml::Value) -> bool {
     if doc.contains_key(key) {
         doc.insert(key.to_string(), value.clone());
@@ -232,11 +185,6 @@ fn coerce_toml_value(raw: &str) -> toml::Value {
     toml::Value::String(raw.to_string())
 }
 
-// ---------------------------------------------------------------------------
-// World construction + recording-aware advancement
-// ---------------------------------------------------------------------------
-
-/// Inputs to [`build_world`] — a config path plus the overrides `new` accepts.
 pub struct NewWorldParams {
     pub config_path: String,
     pub seed: u64,
@@ -247,16 +195,12 @@ pub struct NewWorldParams {
     pub founder_genome_pool: Vec<types::OrganismGenome>,
 }
 
-/// A freshly constructed world plus the derived flags a caller reports/persists.
 pub struct BuiltWorld {
     pub sim: Simulation,
     pub report_every: u64,
     pub scaled: bool,
 }
 
-/// Construct a world from a config file + inline `--set` overrides + optional
-/// `--scale`/`--threads`. Presentation (the `new` summary line) stays with the
-/// caller; this only builds.
 pub fn build_world(params: NewWorldParams) -> Result<BuiltWorld> {
     let mut config = world_config_with_overrides(&params.config_path, &params.sets)?;
     if let Some(t) = params.threads {
@@ -276,9 +220,6 @@ pub fn build_world(params: NewWorldParams) -> Result<BuiltWorld> {
     })
 }
 
-/// Begin recording on a world: build a fresh ledger and back-register the live
-/// population (founders exactly at turn 0, otherwise a partial window). Used when
-/// `new` mints a sidecar and when a mutating command finds no existing sidecar.
 pub fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
     let mut ledger = Ledger::new();
     let started_turn = sim.turn();
@@ -297,19 +238,12 @@ pub fn start_recording(sim: &Simulation, report_every: u64) -> Recorder {
     }
 }
 
-/// Advance `n` ticks. When a recorder is passed, each tick's delta is fed to the
-/// ledger via the shared `ingest_tick`; otherwise this is the fast,
-/// allocation-free scrub path (delta dropped).
 pub fn advance(sim: &mut Simulation, mut recorder: Option<&mut Recorder>, n: u64) {
     for _ in 0..n {
         tick_recording(sim, recorder.as_deref_mut());
     }
 }
 
-/// Advance the simulation exactly one tick, feeding the delta to the recorder
-/// ledger when one is present, and return the delta. This is the per-tick unit
-/// behind [`advance`]; a resident driver (e.g. the server's live stream) uses
-/// the returned delta to animate while still recording metrics identically.
 pub fn tick_recording(sim: &mut Simulation, recorder: Option<&mut Recorder>) -> types::TickDelta {
     let delta = sim.tick();
     if let Some(rec) = recorder {
@@ -342,10 +276,6 @@ pub fn tick_recording(sim: &mut Simulation, recorder: Option<&mut Recorder>) -> 
     }
     delta
 }
-
-// ---------------------------------------------------------------------------
-// Reads (formerly `impl App` methods in cli/src/main.rs)
-// ---------------------------------------------------------------------------
 
 pub fn turn(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, _) = take_format(ctx.format, args);
@@ -657,7 +587,6 @@ pub fn top(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let field = read_field("top", &args)?;
     let n: usize = args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(10);
     let orgs = ctx.sim.organisms();
-    // Evaluate the requested field once, including spatial readiness checks.
     let mut rows: Vec<_> = orgs
         .iter()
         .map(|o| (o, inspect_ext::org_field(ctx, o, field)))
@@ -748,11 +677,6 @@ pub fn hist(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Shared read helpers
-// ---------------------------------------------------------------------------
-
-/// One shared rendering for state, watch and scorecard.
 pub fn scorecard_value(p: &Scorecard, n_intervals: usize, partial: bool) -> serde_json::Value {
     let mut value = json!(p);
     value["intervals"] = json!(n_intervals);
@@ -760,7 +684,6 @@ pub fn scorecard_value(p: &Scorecard, n_intervals: usize, partial: bool) -> serd
     value
 }
 
-/// Plant/corpse counts and total food energy across the world.
 pub fn food_summary(sim: &Simulation) -> (u64, u64, f64) {
     let mut plants = 0u64;
     let mut corpses = 0u64;

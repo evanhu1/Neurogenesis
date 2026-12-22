@@ -1,8 +1,3 @@
-// The research-cockpit read tabs — each surfaces one cli read (scorecard, eco,
-// lineage, genome, timeseries, find) as a designed panel. They fetch the live
-// server endpoints and reflect the world file's last-persisted state (see
-// `useWorldRead`). Styling matches the inspector: mono numerics, tracked labels.
-
 import { useMemo, useState } from 'react';
 import { colorForSpeciesId } from '../../speciesColor';
 import type {
@@ -35,8 +30,6 @@ function TabFrame({
   }
   return <div className="space-y-4 p-3.5">{children}</div>;
 }
-
-// --- Scorecard -------------------------------------------------------------
 
 export function ScorecardTab({ worldName, revision, active }: TabProps) {
   const read = useWorldRead(active, worldName, revision, () => worldClient.getScorecard(worldName!));
@@ -119,8 +112,6 @@ export function ScorecardTab({ worldName, revision, active }: TabProps) {
     </div>
   );
 }
-
-// --- Ecology ---------------------------------------------------------------
 
 const DEATH_CAUSES = [
   { key: 'starvation', label: 'Starvation', color: 'bg-[#b07a3a]' },
@@ -247,8 +238,6 @@ export function EcologyTab({ worldName, revision, active, snapshot, onSelect }: 
   );
 }
 
-// --- Lineage ---------------------------------------------------------------
-
 function Histogram({ counts, className = 'bg-accent/50' }: { counts: number[]; className?: string }) {
   const peak = Math.max(1, ...counts);
   return (
@@ -306,8 +295,6 @@ export function LineageTab({ worldName, revision, active }: TabProps) {
     </TabFrame>
   );
 }
-
-// --- Genome ----------------------------------------------------------------
 
 export function GenomeTab({ worldName, revision, active }: TabProps) {
   const read = useWorldRead(active, worldName, revision, () => worldClient.getGenome(worldName!));
@@ -390,8 +377,6 @@ export function GenomeTab({ worldName, revision, active }: TabProps) {
   );
 }
 
-// --- Timeseries ------------------------------------------------------------
-
 const SERIES_COLUMNS = [
   'population',
   'descendants',
@@ -465,8 +450,6 @@ export function SeriesTab({ worldName, revision, active }: TabProps) {
     </TabFrame>
   );
 }
-
-// --- Find ------------------------------------------------------------------
 
 export function FindTab({
   worldName,
@@ -572,7 +555,6 @@ export function FindTab({
   );
 }
 
-// Small shared stat cell used by ecology.
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-2">

@@ -5,11 +5,10 @@ use world_sim::Simulation;
 fn main() {
     let config = WorldConfig::perf_fixture();
     let mut sim = Simulation::new(config, 42).expect("init");
-    sim.advance_n(200); // warmup
+    sim.advance_n(200);
 
     eprintln!("Organisms after warmup: {}", sim.metrics().organisms);
 
-    // Measure total
     let started = Instant::now();
     sim.advance_n(1000);
     let elapsed = started.elapsed();

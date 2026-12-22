@@ -22,14 +22,12 @@ STUDIES = [
     'interleaved-vocabulary-screen', 'context-gated-readout',
 ]
 
-
 def study(name):
     slug = '2026-09-09-' + name
     paths = [RUNS / state / slug for state in ('completed', 'active')]
     present = [p for p in paths if p.exists()]
     assert len(present) == 1, (name, present)
     return present[0]
-
 
 def episodes(rows, phase):
     result, current = [], []
@@ -43,14 +41,12 @@ def episodes(rows, phase):
     assert not current
     return result
 
-
 def interval(values):
     rng = random.Random(93231)
     draws = sorted(sum(rng.choices(values, k=len(values))) / len(values)
                    for _ in range(10000))
     return {'mean': sum(values) / len(values), 'percentile_95': [draws[249], draws[9749]],
             'unit': 'lifetime', 'resamples': 10000, 'seed': 93231}
-
 
 def run(destination, plot):
     destination.mkdir(parents=True, exist_ok=True)
@@ -122,8 +118,6 @@ def run(destination, plot):
                 unique_characters=len(chars), unique_per_position=[len(c) for c in counts],
                 query_both_characters_seen=sum(all(c in chars for c in q) for q in queries),
                 query_both_positions_seen=sum(all(q[j] in counts[j] for j in range(2)) for q in queries)))
-    # Exact integer certificate for the four required positive margins in the
-    # additive-context proof. Variables: d(ab), d(ba), v(copy), v(reverse).
     coefficients = [[1, 0, 1, 0], [-1, 0, 0, -1], [0, -1, -1, 0], [0, 1, 0, 1]]
     coefficient_sum = [sum(row[j] for row in coefficients) for j in range(4)]
     assert coefficient_sum == [0] * 4
@@ -165,7 +159,6 @@ def run(destination, plot):
     print(json.dumps({'effects': effects, 'seconds': summary['total_seconds'],
                       'charged_synapse_operations': summary['total_charged_synapse_operations'],
                       'position_covered_queries_at_64': [r['query_both_positions_seen'] for r in coverage if r['demos'] == 64]}, indent=2))
-
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

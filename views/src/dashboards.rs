@@ -1,7 +1,3 @@
-//! Aggregate dashboard reads: ecological dynamics, lineage/species composition,
-//! genome-gene drift, and recorded timeseries. Free functions over a
-//! [`crate::ReadCtx`], rendering to a writer (text or JSON).
-
 use crate::output::{opt, sparkline, Stats};
 use crate::{take_format, EcoSample, ReadCtx};
 use anyhow::{anyhow, Result};
@@ -10,18 +6,12 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use types::OrganismState;
 
-/// Cap on sparkline width: long series are bucket-averaged down to this many
-/// chars so output stays token-cheap.
 const SPARK_CAP: usize = 40;
 
-/// Downsample `vals` to at most `SPARK_CAP` points by averaging contiguous
-/// buckets, then render a sparkline. Short series pass through untouched.
 fn spark(vals: &[f64]) -> String {
     sparkline(&downsample(vals))
 }
 
-/// Average-pool `vals` into at most `SPARK_CAP` buckets. Returns a clone when
-/// already short enough.
 fn downsample(vals: &[f64]) -> Vec<f64> {
     if vals.len() <= SPARK_CAP {
         return vals.to_vec();
@@ -55,7 +45,6 @@ pub fn eco(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let descendants = sim.organisms().iter().filter(|o| o.generation > 0).count() as u64;
     let (plants, corpses, food_energy) = crate::food_summary(sim);
 
-    // Point-in-time block (always present).
     let recorder = ctx.recorder;
     let have_traj = recorder.map(|r| !r.samples.is_empty()).unwrap_or(false);
 
@@ -78,7 +67,6 @@ pub fn eco(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
             let n = s.len() as f64;
             let cons: Vec<f64> = s.iter().map(|x| x.consumptions as f64).collect();
             let preds: Vec<f64> = s.iter().map(|x| x.predations as f64).collect();
-            // Start of the last ~20% of samples (at least one sample).
             let tail = (s.len() - s.len() / 5).min(s.len() - 1);
             let cc: Vec<f64> = s[tail..].iter().map(|x| x.population as f64).collect();
             v["trajectory"] = json!({
@@ -92,7 +80,6 @@ pub fn eco(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
                     "starvation": starv,
                     "age": aged,
                     "predation": preyed,
-                    // total - itemized (e.g. spike-hazard kills, not separately counted)
                     "other": deaths.saturating_sub(starv + aged + preyed),
                 },
                 "consumptions_per_tick": mean(&cons),
@@ -167,7 +154,6 @@ pub fn lineage(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()>
     let gen_stats = Stats::of(&gens);
     let generation_time = ctx.recorder.and_then(|rec| rec.ledger.generation_time());
 
-    // Founder-lineage (species) composition: count per species_id.
     let mut species: Vec<(u64, u64)> = Vec::new();
     for o in orgs {
         let sid = o.species_id.0;
@@ -181,7 +167,6 @@ pub fn lineage(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()>
     by_count.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let top: Vec<(u64, u64)> = by_count.iter().take(8).copied().collect();
 
-    // Generation-distribution histogram (per integer generation up to max).
     let max_gen = gens.iter().cloned().fold(0.0, f64::max) as usize;
     let mut gen_hist = vec![0u64; max_gen + 1];
     for o in orgs {
@@ -274,7 +259,6 @@ const GENES: &[(&str, &str, Extractor)] = &[
     }),
 ];
 
-// Mutation-rate genes: summarized as hot/cold.
 const MUTATIONS: &[(&str, Extractor)] = &[
     ("recurrent_inputs", |o| {
         o.genome.mutation_rates.recurrent_inputs as f64
@@ -325,8 +309,6 @@ const MUTATIONS: &[(&str, Extractor)] = &[
     }),
 ];
 
-/// Keep a single sample at recording start, including the actual founder
-/// pool if one was supplied. The trait is inherited wiring, before pruning.
 pub(super) fn gene_means(orgs: &[OrganismState]) -> BTreeMap<String, f64> {
     if orgs.is_empty() {
         return BTreeMap::new();
@@ -380,7 +362,6 @@ pub fn genome(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> 
     };
     let collect = |f: Extractor| -> Vec<f64> { orgs.iter().map(f).collect() };
 
-    // Single-gene mode.
     if let Some(name) = only_gene {
         let (key, extract) = match genes.iter().find(|(g, _, _)| *g == name) {
             Some((_, _, f)) => (name.to_owned(), *f),
@@ -431,7 +412,6 @@ pub fn genome(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> 
                 json!({ "group": group, "stats": s.map(|s| s.json()) }),
             );
         }
-        // Mutation rates: report mean + hot/cold classification.
         let mut mut_obj = serde_json::Map::new();
         let floor = 1e-6;
         for (name, f) in mut_genes {
@@ -554,7 +534,6 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
         return Err(anyhow!("no recorded samples yet; advance the sim first"));
     }
 
-    // Sample-keyed columns (per recorded tick).
     let s = &rec.samples;
     let sample_col = |name: &str| -> Option<Vec<f64>> {
         let f: fn(&EcoSample) -> f64 = match name {
@@ -571,7 +550,6 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
         Some(s.iter().map(f).collect())
     };
 
-    // Interval-keyed columns (per reporting interval, from the metrics layer).
     let intervals = rec.intervals.snapshot();
     let interval_col = |name: &str| -> Option<Vec<f64>> {
         let f: fn(&metrics::IntervalMetrics) -> f64 = match name {
@@ -588,7 +566,6 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
         Some(intervals.iter().map(f).collect())
     };
 
-    // Resolve each requested column to a numeric series, trimming to --last.
     let mut resolved: Vec<(String, Vec<f64>)> = Vec::new();
     for name in &cols {
         let series = sample_col(name).or_else(|| interval_col(name));
@@ -610,7 +587,6 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
     if fmt.is_json() {
         let mut obj = serde_json::Map::new();
         for (name, series) in &resolved {
-            // NaN isn't valid JSON; encode missing interval values as null.
             let arr: Vec<Value> = series
                 .iter()
                 .map(|&v| if v.is_nan() { Value::Null } else { json!(v) })
@@ -621,8 +597,6 @@ pub fn timeseries(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<
     }
 
     for (name, series) in &resolved {
-        // For sparkline + last value, treat NaN as gaps by substituting the
-        // series mean so scaling stays sane; report last real value.
         let finite: Vec<f64> = series.iter().copied().filter(|v| v.is_finite()).collect();
         let fill = mean(&finite);
         let plot: Vec<f64> = series

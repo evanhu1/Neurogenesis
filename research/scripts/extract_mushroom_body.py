@@ -19,10 +19,8 @@ import pyarrow.feather as feather
 pa.set_cpu_count(1)
 pa.set_io_thread_count(1)
 
-
 def save(path, value):
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
-
 
 def role(row):
     if row["class"] == "Kenyon_Cell":
@@ -34,7 +32,6 @@ def role(row):
     if row["class"] == "DAN" and (row["type"] or "").startswith(("PAM", "PPL")):
         return "candidate_DAN"
     return None
-
 
 def extract(source, destination):
     started = time.monotonic()
@@ -56,7 +53,6 @@ def extract(source, destination):
             all_members[mapping[str(row["bodyId"])]].append(row)
     mixed_labels = {label: len(all_members[label]) - len(group)
                     for label, group in members.items() if len(all_members[label]) != len(group)}
-    # Do not silently import non-core neurons bundled into a cross-matched label.
     assert not mixed_labels, f"mixed membership needs manual boundary decision: {mixed_labels}"
     labels = set(members)
     mbons = {k for k, v in members.items() if any(r["role"] == "MBON" for r in v)}
@@ -141,7 +137,6 @@ def extract(source, destination):
                      "Unmapped neurons excluded from graph statistics; inspect missing_mapping"])
     save(destination / "summary.json", summary)
     print(json.dumps(summary, indent=2))
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

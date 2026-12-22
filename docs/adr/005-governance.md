@@ -68,7 +68,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Batch | Evidence at baseline | Choice and verification | State |
 | --- | --- | --- | --- |
-| Source policy | Line, block, inline, Rust doc and config comments. Clap derives two help strings from docs. | Parse syntax, preserve help as data, lint staged and untracked sources. Compare help, build and tests. | Open |
+| Source policy | Line, block, inline, Rust doc and config comments. Clap derives two help strings from docs. | Parse syntax, preserve help as data, lint staged and untracked sources. Compare help, build and tests. | [Done](006-source-policy.md) |
 | Build | Tracked native build tree, redundant dependencies, two web lockfiles, no CI. | Trace actual consumers. Enforce package edges and deterministic builds. | In progress |
 | Configuration | Three readers locate the seed file. Overrides live outside config. CLI and server assemble worlds separately. | Share the input pair and construction. Compare overrides, errors and saved bytes. | Open |
 | Session | CLI and TUI represent unloaded worlds, duplicate scaling and cadence. Server repeats load, save and advance. | Represent a loaded world once. Check explicit, missing and disabled histories and forks. | Open |
@@ -98,6 +98,13 @@ Cargo rejects crate cycles. Browser edges include type imports.
   source referenced this directory. Stop tracking the cache and ignore it
   alongside `target/`. The local files stay on disk. Verified the file hashes,
   Cargo metadata and a clean source build independent of that directory.
+
+- **Source policy** Removed 1,099 comment nodes including two generated
+  header lines. Compared non-comment syntax tokens for every touched language
+  and parsed values for both baseline TOMLs. The 24 existing tests, Clippy,
+  Vite, TypeScript, shell parsing and exact help, startup, watch, world and
+  sidecar comparisons passed. Exercised the lint against inline, block,
+  documentation, JSX, nested Rust and embedded HTML comments.
 
 ### Pending confirmation
 

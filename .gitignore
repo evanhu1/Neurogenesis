@@ -13,6 +13,5 @@ sim-server/worlds/
 /artifacts/research/*
 !/artifacts/research/README.md
 .autoresearch_archive/
-# Stray scratch worlds at the repo root (put real worlds under artifacts/)
 /in.bin
 /in.metrics

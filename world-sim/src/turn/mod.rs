@@ -63,10 +63,6 @@ struct MoveResolution {
     to: Vec3,
 }
 
-/// Reusable per-tick scratch buffers owned by `Simulation` so the commit /
-/// reproduction / move phases avoid O(population) heap allocations every tick.
-/// Each user takes a buffer with `std::mem::take`, clears + resizes it, and
-/// returns it when done, so contents never leak across ticks.
 #[derive(Debug, Default)]
 pub(crate) struct TurnScratch {
     removed_food: Vec<bool>,
@@ -128,8 +124,6 @@ impl Simulation {
         let (starvations, age_deaths, lifecycle_removed_positions, lifecycle_food_spawned) =
             profile_turn_phase!(TurnPhase::Lifecycle, { self.lifecycle_phase() });
 
-        // Sense one common world in parallel, then sample in ID order. Each
-        // split claims its position before the next parent chooses an action.
         let decisions = profile_turn_phase!(TurnPhase::Intents, { self.evaluate_controllers() });
         let (intents, reproduction_events) =
             profile_turn_phase!(TurnPhase::Reproduction, { self.choose_actions(&decisions) });
@@ -140,13 +134,8 @@ impl Simulation {
         let mut commit = profile_turn_phase!(TurnPhase::Commit, {
             self.commit_phase(&intents, &resolutions)
         });
-        // Old-age corpses spawned during the lifecycle phase ride the same
-        // food-spawned channel as commit-phase corpses so the client sees
-        // them. Zero-cost on ticks without age deaths.
         commit.food_spawned.extend(lifecycle_food_spawned);
 
-        // Commit was the last reader of the intents and move resolutions;
-        // return the buffers to TurnScratch for reuse next tick.
         self.turn_scratch.intents = intents;
         self.turn_scratch.move_resolutions = resolutions;
 
@@ -155,7 +144,6 @@ impl Simulation {
             self.increment_age_for_survivors(births);
         });
         self.apply_post_commit_runtime_weight_updates();
-        // Surviving parents remain in ID order, followed by this tick's babies.
         let spawned = profile_turn_phase!(TurnPhase::Spawn, {
             self.organisms[self.organisms.len() - births..].to_vec()
         });
@@ -199,9 +187,6 @@ impl Simulation {
 
     fn apply_post_commit_runtime_weight_updates(&mut self) {
         if !self.config.runtime_plasticity_enabled || self.config.force_random_actions {
-            // Nothing on this path consumes the plasticity pass, so skipping it
-            // keeps organisms byte-identical. Sensing momentum uses the
-            // separate `energy_at_last_sensing` stash, untouched here.
             return;
         }
 
@@ -213,7 +198,6 @@ impl Simulation {
         #[cfg(feature = "profiling")]
         let plasticity_started = Instant::now();
 
-        // Newborns have no current coactivation and learn from their first decision.
         let thread_pool = self.parallel_pool();
         let organisms = &mut self.organisms;
         let update = |organism: &mut OrganismState| {
@@ -262,10 +246,6 @@ fn deterministic_action_sample(sim_seed: u64, tick: u64, organism_id: OrganismId
     sample as f32 / ((1_u32 << 24) - 1) as f32
 }
 
-/// Predation roll in [0, 1] as a deterministic hash of
-/// `(seed, turn, predator id, prey id)` — same scheme as
-/// `deterministic_action_sample`, so attack outcomes are independent of
-/// commit iteration order and shared RNG state.
 fn deterministic_predation_sample(
     sim_seed: u64,
     tick: u64,

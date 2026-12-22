@@ -1,9 +1,3 @@
-//! `BrainRenderer` — standalone neural-network visualization engine for the
-//! inspector. Construct it with a `<canvas>`; call `setBrain` when the focused
-//! organism or its brain changes. Owns the pan/zoom transform, DPR sizing, and
-//! wheel/drag input, refitting only when the organism or its layer counts
-//! change (not on every per-tick brain update).
-
 import {
   computeBrainLayout,
   renderBrain,
@@ -73,9 +67,6 @@ export class BrainRenderer {
     this.syncSize();
   }
 
-  /// Set the brain to render. `focusOrganismId` participates in the fit key so
-  /// switching organisms refits, while per-tick updates to the same organism do
-  /// not reset the user's pan/zoom.
   setBrain(
     brain: BrainState | null,
     activeActionNeuronId: number | null,

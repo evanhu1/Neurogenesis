@@ -90,8 +90,6 @@ function speciesCountAt(point: SpeciesPopulationPoint, speciesId: number): numbe
   return point.speciesCounts[String(speciesId)] ?? 0;
 }
 
-// Rank the latest sample once. Re-sorting the entire history on every frame
-// becomes prohibitive with thousands of distinct founders.
 function visibleLineages(
   latest: SpeciesPopulationPoint,
   pinned: number[],

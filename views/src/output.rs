@@ -1,11 +1,5 @@
-//! Shared output primitives: the text/JSON format switch, compact distribution
-//! stats, and token-cheap sparklines. Every read renders through these so output
-//! is uniform and agent-parseable, identical across the CLI and the server.
-
 use serde_json::{json, Value};
 
-/// Default output format for commands that support both. Selected per-command
-/// with `--json` / `--text`, or set as a default by the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
     #[default]
@@ -19,7 +13,6 @@ impl Format {
     }
 }
 
-/// Five-number summary of a scalar field across the population.
 #[derive(Debug, Clone, Copy)]
 pub struct Stats {
     pub n: usize,
@@ -31,7 +24,6 @@ pub struct Stats {
 }
 
 impl Stats {
-    /// Compute over `vals` (does not need to be pre-sorted). `None` if empty.
     pub fn of(vals: &[f64]) -> Option<Stats> {
         if vals.is_empty() {
             return None;
@@ -69,7 +61,6 @@ impl Stats {
     }
 }
 
-/// Nearest-rank percentile over an already-sorted slice (`q` in [0,1]).
 fn percentile(sorted: &[f64], q: f64) -> f64 {
     if sorted.is_empty() {
         return f64::NAN;
@@ -80,8 +71,6 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
 
 const SPARK_LEVELS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
-/// Render a numeric series as a unicode block sparkline (one char per sample).
-/// Scales to the series' own [min,max]; a flat series renders as the low block.
 pub fn sparkline(vals: &[f64]) -> String {
     if vals.is_empty() {
         return String::new();
@@ -101,14 +90,12 @@ pub fn sparkline(vals: &[f64]) -> String {
         .collect()
 }
 
-/// Format an optional metric, printing `NA` when the signal is absent.
 pub fn opt(value: Option<f64>, decimals: usize) -> String {
     value
         .map(|v| format!("{v:.decimals$}"))
         .unwrap_or_else(|| "NA".to_string())
 }
 
-/// JSON-encode an optional metric (null when absent).
 pub fn opt_json(value: Option<f64>) -> Value {
     match value {
         Some(v) => json!(v),

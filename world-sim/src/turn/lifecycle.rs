@@ -6,17 +6,11 @@ impl Simulation {
         &mut self,
     ) -> (u64, u64, Vec<RemovedEntityPosition>, Vec<FoodState>) {
         let organism_count = self.organisms.len();
-        // Recycled scratch buffer (see `TurnScratch`); the commit phase only
-        // takes it later, and re-clears it there, so contents cannot leak.
-        // Resized lazily on the first death; no-death ticks dominate.
         let mut dead = std::mem::take(&mut self.turn_scratch.dead_organisms);
         dead.clear();
         let mut starvation_count = 0_u64;
         let mut age_death_count = 0_u64;
         let mut removed_positions = Vec::new();
-        // (position, remaining energy) of old-age deaths; spawned as corpses
-        // after the loop (the loop holds a mutable borrow of self.organisms).
-        // Allocates only on ticks with age deaths.
         let mut age_corpse_spawns: Vec<(Vec3, f32)> = Vec::new();
 
         for (idx, organism) in self.organisms.iter_mut().enumerate() {
@@ -32,11 +26,6 @@ impl Simulation {
                     starvation_count += 1;
                 } else {
                     age_death_count += 1;
-                    // Old-age deaths recycle the organism's remaining energy
-                    // as a corpse at its final position, mirroring the
-                    // commit-phase death path (mark_organism_dead ->
-                    // spawn_corpse). Starvation deaths (energy <= 0)
-                    // leave nothing worth recycling.
                     age_corpse_spawns.push((position, organism.energy.max(0.0)));
                 }
                 if dead.is_empty() {
@@ -56,11 +45,6 @@ impl Simulation {
             return (0, 0, removed_positions, Vec::new());
         }
 
-        // Spawn old-age corpses at the vacated positions, in organism
-        // iteration order so food-ID allocation stays deterministic (no RNG
-        // is drawn for corpse visuals). These corpses enter the index
-        // before the intent phase, so they are sensible/edible this tick,
-        // exactly like commit-phase corpses.
         let mut food_spawned = Vec::new();
         for &(position, energy) in &age_corpse_spawns {
             if let Some(corpse) = self.spawn_corpse(position, energy) {

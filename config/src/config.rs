@@ -71,7 +71,6 @@ pub struct FoodEcologyPolicy {
     pub fertility_jitter_strength: f64,
 }
 
-// Bounds shared by seed validation, founder validation and offspring mutation.
 pub const MIN_BODY_MASS: u32 = 100;
 pub const MAX_BODY_MASS: u32 = 1100;
 pub const FOVEA_HALF_ANGLE_DEG: f32 = 30.0;
@@ -107,9 +106,6 @@ pub fn world_config_defaults() -> WorldConfigDefaults {
 
 pub fn seed_genome_config_defaults() -> SeedGenomeConfigDefaults {
     SeedGenomeConfigDefaults {
-        // Finite lifespan cap matching the mutation clamp in world-sim
-        // (`MAX_MUTATED_MAX_ORGANISM_AGE` = 100_000); seeds are no longer
-        // immortal.
         max_organism_age: 100_000,
         juvenile_eta_scale: 2.0,
         max_weight_delta_per_tick: 0.05,
@@ -221,13 +217,10 @@ pub struct WorldConfig {
 }
 
 impl WorldConfig {
-    /// Canonical performance fixture used by benchmarks, examples, and profiling.
-    /// Callers may override `intent_parallel_threads` after construction.
     pub fn perf_fixture() -> Self {
         default_world_config()
     }
 
-    /// Canonical test fixture used by unit tests — small world, all mutation rates zeroed.
     pub fn test_fixture() -> Self {
         Self {
             world_width: 10,
@@ -460,8 +453,6 @@ pub fn validate_world_config(config: &WorldConfig) -> Result<(), String> {
     if config.world_width < 2 {
         return Err("world_width must be at least two body strides".to_owned());
     }
-    // World counts and sampling budgets use u32. Check the volume before
-    // converting the width to floating-point coordinates.
     if config.world_width.checked_pow(3).is_none() {
         return Err("world_width cubed must fit into u32".into());
     }

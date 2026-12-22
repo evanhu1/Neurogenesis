@@ -12,7 +12,6 @@ from paired_coverage_confirmation import episodes, query_prefixes
 from cognitive_routing_controls import provenance
 from mushroom_body_feasibility import ROOT, HIDDEN, ACTION, SEEDS, Runner, innovation, save, weight
 
-
 def nonlinear(seed):
     g = genome(6)
     g['plasticity'].update(initial_learning_rate=.01, max_weight_delta_per_tick=.01)
@@ -36,7 +35,6 @@ def nonlinear(seed):
     b['feedback_channels'] = [rng.choice((-.25, .25)) for _ in range(16 * 28)]
     b['edges'].sort(key=lambda e: int(e['innovation']))
     return g
-
 
 def validate(dest, runner, cli):
     started = time.monotonic()
@@ -83,14 +81,12 @@ def validate(dest, runner, cli):
     assert not seen_words.intersection(tuple(q[-2:]) for q in query)
     assert [[r['teaching_target'] for r in e] for e in episodes(traces['prefix'], 'learning')] == [
         [r['teaching_target'] for r in e] for e in full[:2]]
-    # Evaluator-only opposite scoring must preserve emitted context and fixed actions.
     for a, b in zip(traces['misleading'], traces['opposite']):
         assert all(a[k] == b[k] for k in ('phase', 'observation', 'action', 'teaching_target'))
     elapsed = time.monotonic() - started
     assert elapsed < 3
     save(dest / 'protocol' / 'summary.json', dict(seconds=elapsed, stable_meanings=meanings,
          both_query_names=True, paired_words_and_names=True, demo_query_disjoint=True))
-
 
 def run(dest):
     dest.mkdir(parents=True, exist_ok=False)
@@ -103,7 +99,6 @@ def run(dest):
     arms = {'direct': direct, **{f'nonlinear-{seed}': nonlinear(seed) for seed in SEEDS}}
     for name, g in arms.items():
         save(dest / 'genomes' / f'{name}.json', g)
-    # Recheck the unchanged single-operation contract after adding the new option.
     old = ROOT / 'artifacts/research/runs/completed/2026-09-09-coverage-causal-acquisition/correct'
     args = json.loads((old / 'command.json').read_text())['argv']
     replay_path = dest / 'genomes' / 'prior-four.json'
@@ -131,7 +126,6 @@ def run(dest):
         print(name, data['sealed']['primary']['exact_string_rate'], flush=True)
     save(dest / 'summary.json', dict(results=results, previous_revision_replay_exact=True,
         seconds=runner.seconds, charged_synapse_operations=runner.work))
-
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)

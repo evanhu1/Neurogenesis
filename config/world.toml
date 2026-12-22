@@ -1,36 +1,35 @@
 [world]
-world_width = 40 # Side length of the periodic cube, in world units.
-vision_fov_deg = 170.0 # Full aperture of the forward spherical cap.
-interaction_fov_deg = 90.0 # Full aperture shared by Eat and Attack.
+world_width = 40
+vision_fov_deg = 170.0
+interaction_fov_deg = 90.0
 
 [population]
-num_organisms = 2000 # Target number of organisms to place when seeding the initial population.
+num_organisms = 2000
 
 [lifecycle]
-passive_metabolism_cost_per_unit = 0.004 # Passive energy drain per neuron/vision unit each tick.
-body_mass_metabolic_cost_coeff = 1.0 # Kleiber-style body-mass metabolic cost; body_units = coeff * max_health^0.75 added to base metabolic cost.
-move_action_energy_cost = 0.4 # Flat energy cost charged for any non-idle action.
-action_temperature = 0.35 # Softmax temperature for action sampling; lower values make choices more deterministic.
-intent_parallel_threads = 8 # Worker threads used during the intent-evaluation phase.
+passive_metabolism_cost_per_unit = 0.004
+body_mass_metabolic_cost_coeff = 1.0
+move_action_energy_cost = 0.4
+action_temperature = 0.35
+intent_parallel_threads = 8
 
 [food]
-food_energy = 80 # Energy a plant yields when eaten (transferred in full; no digestion multiplier).
-food_regrowth_interval = 200 # Base turns before an eaten plant site becomes eligible to regrow.
-food_regrowth_jitter = 50 # Random plus/minus variation added to the base food regrowth delay.
-food_fertility_threshold = 0.5 # Binary fertility cutoff after deterministic jitter.
-food_fertility_jitter_strength = 3.0 # Scales the per-site fertility jitter; higher values punch more holes inside broad fertile zones.
+food_energy = 80
+food_regrowth_interval = 200
+food_regrowth_jitter = 50
+food_fertility_threshold = 0.5
+food_fertility_jitter_strength = 3.0
 
 [terrain]
-terrain_noise_scale = 0.08 # Frequency of the 3D terrain noise.
-terrain_threshold = 0.70 # Noise cutoff for turning a rock candidate into solid terrain.
-spike_density = 0.05 # Target fraction of space covered by clustered spike hazards.
+terrain_noise_scale = 0.08
+terrain_threshold = 0.70
+spike_density = 0.05
 
 [evolution]
-global_mutation_rate_modifier = 1.0 # Global multiplier applied to genome mutation-rate genes during offspring mutation.
+global_mutation_rate_modifier = 1.0
 
-# Flags for running experiments.
 [flags]
-meta_mutation_enabled = true # Whether mutation-rate genes themselves are allowed to mutate.
-runtime_plasticity_enabled = true # Whether runtime Hebbian plasticity updates are applied after each tick.
-force_random_actions = false # Debug toggle that ignores policy logits and forces random actions.
-consume_on_kill = true # A kill transfers retained energy directly. When false it leaves an edible corpse.
+meta_mutation_enabled = true
+runtime_plasticity_enabled = true
+force_random_actions = false
+consume_on_kill = true

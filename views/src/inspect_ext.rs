@@ -1,7 +1,3 @@
-//! Per-organism inspection reads: predicate filtering (`find`), neural
-//! inspection (`brain`), and single-tick decision explanation (`decide`). Free
-//! functions over a [`crate::ReadCtx`], rendering to a writer (text or JSON).
-
 use crate::output::{Format, Stats};
 use crate::{take_format, ReadCtx};
 use anyhow::{anyhow, bail, Result};
@@ -15,7 +11,6 @@ use types::{
 pub fn find(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> {
     let (fmt, rest) = take_format(ctx.format, args);
 
-    // Split args into the predicate expression and the trailing options.
     let mut expr_tokens: Vec<&str> = Vec::new();
     let mut fields_spec: Option<&str> = None;
     let mut limit: usize = 20;
@@ -282,10 +277,6 @@ pub fn decide(ctx: &ReadCtx, args: &[&str], out: &mut impl Write) -> Result<()> 
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// `find` predicate grammar + field mapping
-// ---------------------------------------------------------------------------
-
 const DEFAULT_FIND_FIELDS: &[&str] = &[
     "id",
     "energy",
@@ -295,13 +286,9 @@ const DEFAULT_FIND_FIELDS: &[&str] = &[
     "reproductions",
 ];
 
-/// All field names accepted by `find` predicates and `--fields` columns. Shown
-/// in error messages so the command is self-documenting.
 pub(super) const FIND_FIELDS: &str = "id x y z energy health max_health age generation species \
     consumptions plant prey reproductions neurons synapses vision body_mass reproduction_ready recurrent_inputs hebb_eta hue";
 
-/// Whether `name` is a known numeric field. The same table validates both
-/// predicate fields and `--fields` columns; `org_field` maps each to a value.
 pub(super) fn is_field(name: &str) -> bool {
     matches!(
         name,
@@ -329,8 +316,6 @@ pub(super) fn is_field(name: &str) -> bool {
     )
 }
 
-/// Numeric value of `name` for organism `o` (panics-free; callers validate the
-/// name first). Used by both the predicate evaluator and field printing.
 pub(super) fn org_field(ctx: &ReadCtx, o: &OrganismState, name: &str) -> f64 {
     match name {
         "id" => o.id.0 as f64,
@@ -411,9 +396,6 @@ impl CmpOp {
             CmpOp::Le => lhs <= rhs,
             CmpOp::Gt => lhs > rhs,
             CmpOp::Ge => lhs >= rhs,
-            // Relative+absolute tolerance: fields are f32-derived, so an exact
-            // `==` against a parsed f64 literal would almost never hold. Scale the
-            // tolerance with magnitude so `energy == 100` behaves sensibly.
             CmpOp::Eq => (lhs - rhs).abs() <= 1e-6 * lhs.abs().max(rhs.abs()).max(1.0),
             CmpOp::Ne => (lhs - rhs).abs() > 1e-6 * lhs.abs().max(rhs.abs()).max(1.0),
         }
@@ -432,8 +414,6 @@ enum Join {
     Or,
 }
 
-/// A flat left-to-right conjunction/disjunction of comparisons (no precedence,
-/// no parens): `c0 J0 c1 J1 c2 ...`, evaluated left to right.
 struct Predicate {
     first: Comparison,
     rest: Vec<(Join, Comparison)>,
@@ -441,9 +421,6 @@ struct Predicate {
 
 impl Predicate {
     fn parse(tokens: &[&str]) -> Result<Predicate> {
-        // Comparison tokens may be glued ("energy>100") or split across up to
-        // three tokens ("energy > 100"); normalize to a flat token stream then
-        // consume `field op value` triples separated by and/or.
         let mut flat: Vec<String> = Vec::new();
         for &t in tokens {
             split_comparison_token(t, &mut flat);
@@ -479,7 +456,6 @@ impl Predicate {
 impl Comparison {
     fn eval(&self, ctx: &ReadCtx, o: &OrganismState) -> bool {
         let actual = org_field(ctx, o, &self.field);
-        // A relative tolerance on an ID over a million would select neighbors.
         if matches!(self.field.as_str(), "id" | "species") {
             match self.op {
                 CmpOp::Eq => return actual == self.value,
@@ -491,8 +467,6 @@ impl Comparison {
     }
 }
 
-/// Break a glued comparison token like `energy>=100` into `["energy", ">=",
-/// "100"]`, while leaving bare words (`energy`, `and`) untouched.
 fn split_comparison_token(tok: &str, out: &mut Vec<String>) {
     let bytes = tok.as_bytes();
     if let Some(pos) = bytes
@@ -543,10 +517,6 @@ where
     Ok(Comparison { field, op, value })
 }
 
-// ---------------------------------------------------------------------------
-// `brain` views
-// ---------------------------------------------------------------------------
-
 enum BrainView {
     Summary,
     Synapses,
@@ -568,8 +538,6 @@ impl BrainView {
 
 const TOP_SYNAPSES: usize = 12;
 
-/// Human-readable label for any neuron id: sensory receptors by name, action
-/// neurons by action type, inter neurons by `i<index>`.
 fn neuron_label(id: NeuronId) -> String {
     if id.0 >= ACTION_NEURON_ID_BASE {
         if let Some(a) = ActionType::from_neuron_id(id) {
@@ -610,9 +578,6 @@ fn channel_label(c: VisionChannel) -> &'static str {
     }
 }
 
-/// Effective per-tick learning rate, reproducing `learning_rate_scale_at_age` in
-/// brain/src/plasticity.rs: 1.0 once `age >= age_of_maturity`, else the
-/// genome's juvenile eta scale (>= 0).
 fn effective_eta(o: &OrganismState) -> f32 {
     let g = &o.genome;
     let scale = if o.age_turns >= u64::from(g.lifecycle.age_of_maturity) {
@@ -623,8 +588,6 @@ fn effective_eta(o: &OrganismState) -> f32 {
     g.plasticity.hebb_eta_gain.max(0.0) * scale
 }
 
-/// Collect every expressed outgoing edge (sensory + inter) into one slice for the
-/// synapse-centric views.
 fn all_edges(o: &OrganismState) -> Vec<&SynapseEdge> {
     o.brain
         .sensory
@@ -887,7 +850,6 @@ fn brain_dot(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Result<()>
     write!(out, "{dot}").map_err(Into::into)
 }
 
-/// Round to 3 decimals for compact, stable output.
 fn round3(v: f32) -> f64 {
     ((v as f64) * 1000.0).round() / 1000.0
 }

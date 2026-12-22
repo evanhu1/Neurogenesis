@@ -1,0 +1,49 @@
+# ADR 006 · Express policy in code and decision records
+
+**Status** Accepted
+
+## Context
+
+A source comment can explain a design choice without guaranteeing that the
+next edit follows it. A comment-looking token can also be a URL, a CSS color,
+integer division, shell expansion or part of a literal. Some Rust doc comments
+were used to generate command-line help.
+
+## Decision
+
+Keep source and configuration free of comments. Express constraints with
+types, names, validation and checks. Record cross-module rationale in ADRs.
+Keep help in option metadata and executable interpreter directives intact.
+
+Run `make lint-comments` alone or `make lint` with Clippy. The check uses
+`uv` to run a pinned Tree-sitter parser and grammar package against tracked
+and non-ignored new files. It inspects Rust, TypeScript, JavaScript, JSX,
+Python, shell, Make, TOML, JSON, YAML, CSS and HTML including embedded styles
+and scripts. It also checks Git ignore lines and Markdown HTML comments.
+
+## Consequences
+
+The initial lint needs a Python runtime and parser wheels, which uv caches.
+Cargo restores its boilerplate when allowed to update the lockfile. Locked
+builds leave the file untouched. The lint recognizes only Cargo's exact
+generated two-line prefix. Authored comments in the lockfile still fail.
+Program strings used by help, output formatting and archival replay remain data.
+
+The following invariants explain changes that would otherwise look local.
+
+- Keep inherited synapses sorted and unique by source then destination.
+  Mutation, partitioned expression and runtime updates rely on that order.
+  Repairing malformed founders uses an independent random stream. A zero
+  mutation rate stays disabled through meta-mutation.
+- Keep action ordering stable, with idle represented separately during
+  sampling. Mask unavailable reproduction before normalizing logits. The
+  network uses a bounded rational approximation for hidden activations.
+  Retain floating-point operation order when comparing replay trajectories.
+- Preserve the serialized learning traces and means across checkpoint loads.
+  Worker scratch, spatial acceleration and thread pools can be rebuilt.
+  Join observations by organism ID because deaths compact the population.
+  Serialize unordered ledger entries by ID to make forks reproducible.
+- The last observed decision, the current ability to reproduce and eligibility
+  after prior reservations answer different questions. Preserve all three.
+  Present direct kills and scavenging separately in the scorecard while
+  lifetime prey counts include both.

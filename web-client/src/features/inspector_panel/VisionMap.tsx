@@ -16,9 +16,6 @@ function sectorPath(index: number, inner: number) {
           L${point(inner, 1)} A${inner} ${inner} 0 0 1 ${point(inner, -1)} Z`;
 }
 
-// An equidistant polar projection looking along the animal's nose, with
-// the top of its head up. Read real activations including opacity and range
-// attenuation, which may predate the rotation on this tick.
 export function VisionMap({ brain, halfAngle, fovea, range, sensed, interactionHalfAngle, reach }: {
   brain: BrainState;
   halfAngle: number;

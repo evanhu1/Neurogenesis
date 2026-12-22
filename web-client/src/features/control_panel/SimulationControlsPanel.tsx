@@ -51,7 +51,6 @@ export function SimulationControlsPanel({ world }: SimulationControlsPanelProps)
     return () => { current = false; };
   }, [world.worldName, refresh]);
 
-  // Stepping mutates the file synchronously and is disabled while running.
   const stepDisabled = isRunning || isStepPending || !snapshot;
 
   useEffect(() => {

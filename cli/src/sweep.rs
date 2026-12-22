@@ -1,7 +1,3 @@
-//! Run each combination of configuration overrides and seeds, aggregate
-//! ecological outcomes across seeds and write a result file. `--jobs` caps
-//! concurrent worlds. `--threads` sets intent threads per world.
-
 use crate::run_output_path;
 use anyhow::{anyhow, bail, Result};
 use metrics::{
@@ -14,7 +10,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use world_sim::Simulation;
 
-/// The raw windowed metrics a sweep ranks on (no [0,1] interpretation).
 const METRIC_KEYS: [&str; 5] = [
     "plant_consumption_rate",
     "prey_consumption_rate",
@@ -62,7 +57,6 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     while i < args.len() {
         match args[i] {
             "--grid" => {
-                // Consume KEY=v1,v2[,..] tokens until the next `--flag`.
                 i += 1;
                 while i < args.len() && !args[i].starts_with("--") {
                     let (k, vlist) = args[i]
@@ -140,7 +134,7 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
                 );
                 i += 2;
             }
-            "--json" | "--text" => i += 1, // output is a file; format flag is a no-op here
+            "--json" | "--text" => i += 1,
             other => bail!("unknown sweep arg `{other}`"),
         }
     }
@@ -153,17 +147,13 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     }
     let to = to.ok_or_else(|| anyhow!("sweep needs --to TICK"))?;
 
-    // Read the base config once; each cell patches it with its overrides.
     let world_raw = std::fs::read_to_string(&config_path)
         .map_err(|e| anyhow!("reading config `{config_path}`: {e}"))?;
     let seed_genome_path = Path::new(&config_path).with_file_name("seed_genome.toml");
     let seed_genome_raw = std::fs::read_to_string(&seed_genome_path)
         .map_err(|e| anyhow!("reading {}: {e}", seed_genome_path.display()))?;
 
-    // Cartesian product of the grid → one override-set per cell.
     let cells = cartesian(&grid);
-    // A --baseline that matches no cell is a user error (typo / wrong key set);
-    // fail loudly rather than silently computing deltas against cell 0.
     let baseline_idx = match baseline.as_ref() {
         Some(b) => cells
             .iter()
@@ -172,7 +162,6 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
         None => 0,
     };
 
-    // Flatten to (cell, seed) jobs and run them in a bounded parallel pool.
     let jobs: Vec<Job> = cells
         .iter()
         .enumerate()
@@ -243,7 +232,6 @@ pub fn run_sweep(args: &[&str], out_dir: &str, out: &mut impl Write) -> Result<(
     let outcomes = outcomes.into_inner().unwrap();
     let result = build_result(&cells, baseline_idx, &seeds, to, &config_path, &outcomes);
 
-    // Persist the run-result file and tell the caller where it landed.
     let path = run_output_path(out_dir, "sweep")?;
     let file = std::fs::File::create(&path).map_err(|e| anyhow!("writing {path:?}: {e}"))?;
     serde_json::to_writer_pretty(file, &result)?;
@@ -282,7 +270,6 @@ fn run_cell_seed(
     Ok(compute_scorecard(&intervals))
 }
 
-/// Cartesian product of `[(key, [values])]` → `[[(key, value)]]`.
 fn cartesian(grid: &[(String, Vec<String>)]) -> Vec<Vec<(String, String)>> {
     let mut out: Vec<Vec<(String, String)>> = vec![Vec::new()];
     for (key, values) in grid {
@@ -315,8 +302,6 @@ fn same_overrides(a: &[(String, String)], b: &[(String, String)]) -> bool {
             .all(|(k, v)| a.iter().any(|(ak, av)| ak == k && av == v))
 }
 
-/// Aggregate per cell across seeds: mean/min/max for each metric, plus delta of
-/// the mean vs the baseline cell.
 fn build_result(
     cells: &[Vec<(String, String)>],
     baseline_idx: usize,
@@ -325,7 +310,6 @@ fn build_result(
     config_path: &str,
     outcomes: &[JobOutcome],
 ) -> Value {
-    // Keep the raw per-seed outcomes so a pooled average cannot hide extinction.
     let mut by_cell: Vec<Vec<&Scorecard>> = vec![Vec::new(); cells.len()];
     let mut errors: Vec<Value> = Vec::new();
     for o in outcomes {
@@ -422,7 +406,6 @@ fn overrides_obj(overrides: &[(String, String)]) -> Value {
     Value::Object(m)
 }
 
-/// Compact stdout summary so the agent sees the ranking without opening the file.
 fn print_table(out: &mut impl Write, result: &Value) -> Result<()> {
     let cells = result["cells"].as_array().cloned().unwrap_or_default();
     writeln!(

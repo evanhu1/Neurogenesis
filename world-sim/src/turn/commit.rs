@@ -81,8 +81,6 @@ impl<'a> CommitPhaseContext<'a> {
     fn apply_spike_hazards(&mut self) {
         for idx in 0..self.intents.len() {
             let o = &mut self.sim.organisms[idx];
-            // Sweep backwards from the committed position. A short chord
-            // through a hazard still hurts even if both endpoints are clear.
             let travel = self.sim.turn_scratch.accepted_motion[idx];
             if !self.sim.space.crosses_spikes(o.position, -travel) {
                 #[cfg(feature = "instrumentation")]
@@ -101,8 +99,6 @@ impl<'a> CommitPhaseContext<'a> {
     }
 
     fn resolve_interactions(&mut self) {
-        // Organisms are always in ascending ID order. Removal from the
-        // index is immediate, so a meal can only be claimed once.
         for (idx, intent) in self.intents.iter().enumerate() {
             if !matches!(intent.action, ActionType::Eat | ActionType::Attack)
                 || self.dead_organisms[idx]
@@ -123,7 +119,6 @@ impl<'a> CommitPhaseContext<'a> {
     fn consume_food(&mut self, predator_idx: usize, food_id: types::FoodId) {
         let i = food_index_by_id(&self.sim.foods, food_id).expect("indexed food");
         if i >= self.removed_food.len() {
-            // A newly dropped corpse can be eaten in the same tick.
             self.removed_food.resize(self.sim.foods.len(), false);
         }
         debug_assert!(!self.removed_food[i]);
@@ -165,7 +160,6 @@ impl<'a> CommitPhaseContext<'a> {
 
     fn resolve_attack_damage(&mut self, predator_idx: usize, prey_id: OrganismId) {
         let prey_idx = organism_index_by_id(&self.sim.organisms, prey_id).expect("indexed prey");
-        // Babies occupy space immediately and enter combat on their first active tick.
         if prey_idx >= self.intents.len() {
             return;
         }
@@ -216,8 +210,6 @@ impl<'a> CommitPhaseContext<'a> {
     fn finalize(&mut self) {
         self.sim.compact_organism_state(&self.dead_organisms);
 
-        // Mirror compact_organism_state's early-out: skip the per-food scan
-        // entirely on ticks with no consumptions.
         if self.removed_food.iter().any(|&removed| removed) {
             let food_count = self.removed_food.len();
             let mut write = 0_usize;
@@ -245,7 +237,6 @@ impl<'a> CommitPhaseContext<'a> {
             })
             .collect();
 
-        // Return the scratch buffers to the simulation for reuse next tick.
         self.sim.turn_scratch.removed_food = std::mem::take(&mut self.removed_food);
         self.sim.turn_scratch.dead_organisms = std::mem::take(&mut self.dead_organisms);
     }

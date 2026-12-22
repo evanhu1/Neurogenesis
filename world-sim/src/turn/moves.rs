@@ -1,9 +1,6 @@
 use super::*;
 
 impl Simulation {
-    /// Moves are simultaneous. A body cannot pass through a solid present
-    /// at decision time, even if that body intends to leave. Resolve any
-    /// remaining path conflicts by decreasing motor confidence, then ID.
     pub(super) fn resolve_moves(&mut self, intents: &[OrganismIntent]) -> Vec<MoveResolution> {
         let space = &self.space;
         let candidates = &mut self.turn_scratch.move_candidates;
@@ -31,8 +28,6 @@ impl Simulation {
             let from = o.position;
             let desired = intents[idx].travel;
             let to = wrap(from + desired, space.width);
-            // Use the displacement to the representable endpoint so roundoff
-            // cannot move a resting body past the swept collision check.
             let direct = to - from;
             let period = Vec3::splat(space.width);
             let travel = direct + ((desired - direct) / period).round() * period;

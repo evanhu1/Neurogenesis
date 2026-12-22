@@ -151,6 +151,10 @@ $CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$
 
 ## Workspace
 
+Use Rust, Node.js with npm and `uv` for [source linting](docs/adr/006-source-policy.md).
+The Make targets use the checked-in dependency versions.
+
+
 | Component | Responsibility |
 | --- | --- |
 | [config](config/) and [types](types/) | Configuration, shared geometry, genomes and world data |
@@ -162,8 +166,8 @@ $CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$
 | [web-client](web-client/) | React controls, Three.js habitat and brain inspector |
 
 ```sh
-cargo check --workspace
-cargo test --workspace
+make check
+make test
 make lint
 cd web-client && npm run typecheck && npm run build
 ```

@@ -1,5 +1,3 @@
-//! Observed ecological events in (previous boundary, tick]. Counters include
-//! every active organism, including founders and organisms still alive.
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
@@ -63,7 +61,6 @@ pub struct Outcomes {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct IntervalMetrics {
     pub tick: u64,
-    /// Living descendants at the end of the interval.
     pub pop: u32,
     #[serde(flatten)]
     pub outcomes: Outcomes,
@@ -87,8 +84,6 @@ pub struct IntervalSeries {
     report_every: NonZeroU64,
     closed: Vec<Interval>,
     open: Interval,
-    // One entry per birth turn, including empty turns. A cohort is reported
-    // once, at the end of its 100th turn of life, even across saves.
     cohorts: VecDeque<Cohort>,
 }
 

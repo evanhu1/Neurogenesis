@@ -1,7 +1,3 @@
-//! Shared ecology statistics for the CLI, server and parameter sweeps.
-//! The ledger tracks living individuals. Reporting windows pool events
-//! observed during the window and cohorts that reached their follow-up date.
-
 pub mod ingest;
 pub mod intervals;
 pub mod ledger;

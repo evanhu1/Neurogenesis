@@ -13,8 +13,6 @@ export function ControlPanel({ world }: ControlPanelProps) {
   const { snapshot, focusOrganism } = world;
   const speciesCycleRef = useRef<{ speciesId: number; index: number } | null>(null);
 
-  // Clicking a species cycles focus through its living members in snapshot order.
-  // Focusing an organism auto-pans the renderer to it.
   const onSpeciesClick = useCallback(
     (speciesId: number) => {
       if (!snapshot) return;

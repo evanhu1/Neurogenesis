@@ -1,6 +1,3 @@
-//! Stateless world-as-file interface for the artificial-life simulation.
-//! See docs/cli.md for the file and metric sidecar lifecycle.
-
 mod dashboards;
 mod sweep;
 mod tui;
@@ -17,14 +14,9 @@ use views::{
 use world_sim::Simulation;
 
 pub(crate) const DEFAULT_CONFIG: &str = config::CANONICAL_WORLD_CONFIG_PATH;
-/// Matches the server's default. Override with `new --report-every`.
 pub(crate) const REPORT_EVERY: u64 = 10_000;
-/// Default directory for generated research runs. Override with `--out-dir`.
 const DEFAULT_OUT_DIR: &str = "artifacts/research/runs";
 
-/// Build a timestamped result-file path under `out_dir`, creating the directory.
-/// Run modes (sweep, …) write their result artifact here so output is durable
-/// and discoverable rather than scrolled past in stdout.
 pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| anyhow!("cannot create out-dir `{out_dir}`: {e}"))?;
@@ -32,18 +24,13 @@ pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    // PID suffix so two sweeps started in the same millisecond don't collide.
     Ok(PathBuf::from(out_dir).join(format!("{prefix}-{stamp}-{}.json", std::process::id())))
 }
 
-/// Commands that advance / create a world and therefore persist it (`--out`,
-/// defaulting to `--in`). Everything else is a pure read.
 fn is_mutating(cmd: &str) -> bool {
     matches!(cmd, "new" | "step" | "run-to" | "watch")
 }
 
-/// Pure-read commands: read the loaded world, write only stdout, never `--out`.
-/// These are the commands allowed inside `query` batch mode.
 fn is_read_only(cmd: &str) -> bool {
     matches!(
         cmd,
@@ -99,15 +86,11 @@ fn print_world_help(out: &mut impl Write) -> Result<()> {
 
 fn main() {
     if let Err(e) = run() {
-        // Structured, single-line error for the agent driving us over the shell.
         eprintln!("{}", json!({ "error": format!("{e:#}") }));
         std::process::exit(1);
     }
 }
 
-/// One-shot entry point. Parses `argv` into `<command> [global flags] [command
-/// args]`, loads the world (and auto-following metric sidecar), runs the single
-/// command, then persists the world + sidecar for mutating commands.
 fn run() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match argv.first().map(String::as_str) {
@@ -128,7 +111,6 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
         return print_world_help(&mut out);
     }
 
-    // Pull global flags (orthogonal to every command) out of the arg stream.
     let mut in_path: Option<String> = None;
     let mut out_path: Option<String> = None;
     let mut metrics_flag: Option<String> = None;
@@ -175,14 +157,10 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
         bail!("--no-metrics and --metrics cannot be combined");
     }
 
-    // Run modes that own their world(s) and emit a result file, not --in/--out.
     if cmd == "sweep" {
         let mut out = io::stdout().lock();
         return sweep::run_sweep(&cmd_args, &out_dir, &mut out);
     }
-    // Human-facing interactive mode: a resident world driven from a split-pane
-    // TUI, as opposed to the agent-facing one-shot commands below. `--in` is a
-    // global flag (already pulled above), so hand it through explicitly.
     if cmd == "tui" {
         return tui::run_tui_cli(&cmd_args, in_path.as_deref(), metrics_flag, no_metrics);
     }
@@ -191,7 +169,7 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
         sim: None,
         recorder: None,
         report_every: REPORT_EVERY,
-        format: Format::Json, // JSON by default for the agent CLI; `--text` overrides.
+        format: Format::Json,
         scaled: false,
     };
     let mut out = io::stdout().lock();
@@ -239,10 +217,6 @@ fn run_world_mode(argv: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// CLI-side state: the loaded world, its optional metric recorder, and the
-/// presentation defaults. All heavy lifting (IO, advancement, reads) is
-/// delegated to `views`; this struct just holds the pieces a `ReadCtx`
-/// borrows and the mutating-command loop advances.
 pub(crate) struct App {
     pub(crate) sim: Option<Simulation>,
     pub(crate) recorder: Option<Recorder>,
@@ -258,7 +232,6 @@ impl App {
             .ok_or_else(|| anyhow!("no world loaded (use --in <world.bin>)"))
     }
 
-    /// Borrow the loaded world + recorder as a read context for `views`.
     pub(crate) fn read_ctx(&self) -> Result<ReadCtx<'_>> {
         Ok(ReadCtx {
             sim: self
@@ -272,9 +245,6 @@ impl App {
         })
     }
 
-    /// Begin recording on the current world (fresh ledger, live population
-    /// back-registered). Used when `new` mints a sidecar and when a mutating
-    /// command finds no existing sidecar to extend.
     pub(crate) fn start_recording(&mut self) -> Result<()> {
         let sim = self
             .sim
@@ -284,7 +254,6 @@ impl App {
         Ok(())
     }
 
-    /// Advance `n` ticks through the shared recording-aware path.
     pub(crate) fn advance(&mut self, n: u64) -> Result<()> {
         let sim = self
             .sim
@@ -294,8 +263,6 @@ impl App {
         Ok(())
     }
 
-    /// Run one command against the already-loaded world. `new` is handled by the
-    /// orchestrator (it constructs rather than reads), so it is not here.
     pub(crate) fn run_oneshot(
         &mut self,
         cmd: &str,
@@ -315,7 +282,6 @@ impl App {
         }
     }
 
-    /// Dispatch a pure-read command to `views` against a borrowed context.
     pub(crate) fn run_read(
         &mut self,
         cmd: &str,
@@ -342,11 +308,6 @@ impl App {
         }
     }
 
-    /// Batch-read mode: load the world once, then run many pure-read commands
-    /// from stdin (one per line), so a burst of probes pays a single
-    /// deserialize. Each line emits its own result; a failing line emits an
-    /// `{"error": …}` line and the batch continues. Mutating commands are
-    /// rejected (use a real `step`/`run-to` invocation for those).
     fn query(&mut self, out: &mut impl Write) -> Result<()> {
         let stdin = io::stdin();
         let mut failures = 0usize;
@@ -382,8 +343,6 @@ impl App {
         Ok(())
     }
 
-    /// Time `n` ticks through the current advance path (respects the recorder
-    /// state) and report throughput. Advances the simulation by `n`.
     fn bench(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
         let (fmt, rest) = take_format(self.format, args);
         let n: u64 = rest
@@ -468,8 +427,6 @@ impl App {
     }
 }
 
-/// `new`: parse the constructor args, build the world via `views`, print the
-/// summary line, and install the world into `app`. Persistence is the caller's.
 pub(crate) fn build_world_cli(app: &mut App, args: &[&str], out: &mut impl Write) -> Result<()> {
     let mut config_path = DEFAULT_CONFIG.to_string();
     let mut seed: u64 = 0;

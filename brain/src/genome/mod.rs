@@ -3,8 +3,6 @@ use crate::topology::{
     is_sensory_id, ACTION_COUNT, ACTION_COUNT_U32, ACTION_ID_BASE, INTER_ID_BASE, SENSORY_COUNT,
 };
 
-/// Inter-neuron IDs occupy `INTER_ID_BASE..ACTION_ID_BASE`; growing past this
-/// bound would collide inter IDs with the action ID space.
 const MAX_INTER_NEURONS: u32 = ACTION_ID_BASE - INTER_ID_BASE;
 use rand::Rng;
 use rand_distr::{Distribution, StandardNormal};
@@ -42,17 +40,8 @@ const MIN_MUTATED_AGE_OF_MATURITY: u32 = 0;
 const MAX_MUTATED_AGE_OF_MATURITY: u32 = 10_000;
 const MIN_MUTATED_MAX_ORGANISM_AGE: u32 = 1;
 const MAX_MUTATED_MAX_ORGANISM_AGE: u32 = 100_000;
-/// Clamp range for the evolvable `max_weight_delta_per_tick` gene, a sane
-/// positive band around its 0.05 default (one order of magnitude either way,
-/// capped at 0.5 so a single tick cannot swing a weight by a third of
-/// `SYNAPSE_STRENGTH_MAX`).
 const MIN_MUTATED_MAX_WEIGHT_DELTA_PER_TICK: f32 = 0.005;
 const MAX_MUTATED_MAX_WEIGHT_DELTA_PER_TICK: f32 = 0.5;
-/// Log-space stddev for multiplicative mutation of strictly-positive
-/// traits spanning wide ranges (e.g. `max_organism_age`, `age_of_maturity`,
-/// `max_weight_delta_per_tick`).
-/// `σ = 0.1` corresponds to roughly ±10% per mutation, scale-invariant
-/// across orders of magnitude.
 const LARGE_UNBOUNDED_LOG_STDDEV: f32 = 0.1;
 pub(crate) const SYNAPSE_STRENGTH_MAX: f32 = 1.5;
 pub(crate) const SYNAPSE_STRENGTH_MIN: f32 = 0.001;
@@ -78,20 +67,12 @@ const SYNAPSE_WEIGHT_PERTURBATION_STDDEV: f32 = 0.15;
 const SYNAPSE_WEIGHT_PERTURB_EDGE_RATE: f32 = 0.8;
 const SYNAPSE_WEIGHT_REPLACEMENT_RATE: f32 = 0.1;
 const BODY_COLOR_PERTURBATION_STDDEV: f32 = 0.12;
-/// Baseline probability of mutating `body_color` per offspring, matching the
-/// typical per-gene rates in the seed genome. Body color is a sensed phenotype,
-/// so its drift is gated like every other gene and scales with
-/// `global_mutation_rate_modifier`. There is no heritable
-/// `MutationRateGenes` field for it (yet), so this baseline is fixed.
 const BODY_COLOR_MUTATION_RATE: f32 = 0.1;
 pub(crate) const INTER_TIME_CONSTANT_MIN: f32 = 0.1;
 pub(crate) const INTER_TIME_CONSTANT_MAX: f32 = 10.0;
 pub(crate) const INTER_LOG_TIME_CONSTANT_MIN: f32 = -LN_10;
 pub(crate) const INTER_LOG_TIME_CONSTANT_MAX: f32 = LN_10;
 pub(crate) const DEFAULT_INTER_LOG_TIME_CONSTANT: f32 = -1.203_972_8;
-/// Bias / time-constant perturbation stddev is halved when deriving a new
-/// neuron from an edge split, so the child neuron's traits stay close to the
-/// parents it is spliced between.
 const NEW_NEURON_PERTURBATION_SCALE: f32 = 0.5;
 const SYNAPSE_WEIGHT_LOG_NORMAL_MU: f32 = -0.5;
 const SYNAPSE_WEIGHT_LOG_NORMAL_SIGMA: f32 = 0.8;
@@ -104,12 +85,6 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     meta_mutation_enabled: bool,
     rng: &mut R,
 ) {
-    // Callers always pass well-formed genomes (seed generation, a previous
-    // mutate_genome pass, and founder intake all end in a full
-    // sanitize), and `align_genome_vectors` draws RNG only for malformed
-    // genomes, so demoting the entry pass to debug asserts is bit-for-bit
-    // identical. The authoritative sanitize runs once at exit via
-    // `reconcile_synapse_count`.
     debug_assert!(valid_genome(genome));
     let inherited_rates = effective_mutation_rates(genome, global_mutation_rate_modifier);
 
@@ -216,10 +191,6 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     if rng.random::<f32>() < inherited_rates.add_neuron_split_edge {
         mutate_add_neuron_split_edge(genome, rng);
     }
-    // The gate below was appended AFTER all pre-existing gates so the RNG draw
-    // prefix consumed by the older operators is unchanged; only the draws from
-    // this point on shift (a sanctioned change to evolution outcomes). Keep any
-    // future gates appended here, before `reconcile_synapse_count`.
     if rng.random::<f32>() < inherited_rates.max_weight_delta_per_tick {
         genome.plasticity.max_weight_delta_per_tick = perturb_multiplicative_f32(
             genome.plasticity.max_weight_delta_per_tick,
@@ -233,9 +204,6 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     reconcile_synapse_count(genome, rng);
 
     if meta_mutation_enabled {
-        // Mutation-rate genes are inherited strategy parameters. Update them after
-        // offspring mutation so they affect the next generation rather than
-        // immediately rewarding anti-mutator lineages in the current child.
         mutate_mutation_rate_genes(genome, seed_genome_config, rng);
     }
 }
@@ -307,17 +275,9 @@ fn perturb_multiplicative_u32<R: Rng + ?Sized>(
     if scaled != value {
         return scaled;
     }
-    // Rounding collapsed the mutation (common for small values or when
-    // `value == 0`). Fall back to a ±1 step so the operator never silently
-    // no-ops; `step_u32` steps inward at the range boundaries.
     step_u32(value, min, max, rng)
 }
 
-/// Multiplicative log-normal perturbation for strictly-positive f32 traits:
-/// scales `value` by `exp(log_stddev * N(0, 1))` and clamps into `[min, max]`.
-/// Draws exactly one standard normal, mirroring `perturb_multiplicative_u32`
-/// without the integer rounding fallback (f32 scaling never collapses to a
-/// no-op for nonzero values).
 fn perturb_multiplicative_f32<R: Rng + ?Sized>(
     value: f32,
     log_stddev: f32,
@@ -383,8 +343,6 @@ fn standard_normal<R: Rng + ?Sized>(rng: &mut R) -> f32 {
 }
 
 fn max_possible_synapses(num_neurons: u32) -> u32 {
-    // Inter-neuron self-edges are valid (see `is_valid_synapse_pair`), so the
-    // full (pre, post) cross product is reachable.
     let pre_count = u64::from(SENSORY_COUNT + num_neurons);
     let post_count = u64::from(num_neurons + ACTION_COUNT_U32);
     let all_pairs = pre_count.saturating_mul(post_count);

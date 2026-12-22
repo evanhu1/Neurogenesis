@@ -10,16 +10,11 @@ pub(super) fn add_synapse_genes<R: Rng + ?Sized>(
         return;
     }
 
-    // Both call sites (mutate_add_synapse, reconcile_synapse_count) maintain
-    // the edge list sorted by (pre, post) with unique keys, so existing-pair
-    // membership is a binary search instead of building a HashSet.
     debug_assert!(genome.brain.edges.windows(2).all(|w| {
         (w[0].pre_neuron_id, w[0].post_neuron_id) < (w[1].pre_neuron_id, w[1].post_neuron_id)
     }));
 
     if add_count == 1 {
-        // Common case (one add-synapse mutation per offspring): single-pass
-        // minimum selection, no candidate Vec and no sort.
         let mut best: Option<(f32, NeuronId, NeuronId)> = None;
         for_each_candidate(genome, rng, |candidate| {
             let replace = match best {
@@ -43,9 +38,6 @@ pub(super) fn add_synapse_genes<R: Rng + ?Sized>(
     let mut weighted_candidates = Vec::new();
     for_each_candidate(genome, rng, |candidate| weighted_candidates.push(candidate));
 
-    // Select the `add_count` smallest candidates, then sort only that slice so
-    // the selected set and insertion order match a full sort exactly (the
-    // comparator is a total order over unique (pre, post) pairs).
     let selected: &mut [(f32, NeuronId, NeuronId)] = if add_count < weighted_candidates.len() {
         let (top, _, _) = weighted_candidates.select_nth_unstable_by(add_count, candidate_cmp);
         top
@@ -69,10 +61,6 @@ fn candidate_cmp(a: &(f32, NeuronId, NeuronId), b: &(f32, NeuronId, NeuronId)) -
         .then_with(|| a.2.cmp(&b.2))
 }
 
-/// Enumerates every valid, not-yet-connected (pre, post) pair, drawing one
-/// uniform-without-replacement priority per candidate. With no spatial prior,
-/// every candidate is weighted equally, so the `add_count` smallest priorities
-/// are a uniform random sample of the unconnected pairs.
 fn for_each_candidate<R: Rng + ?Sized>(
     genome: &OrganismGenome,
     rng: &mut R,
@@ -83,19 +71,11 @@ fn for_each_candidate<R: Rng + ?Sized>(
         .map(NeuronId)
         .chain((0..num_neurons).map(inter_neuron_id));
 
-    // Candidates are enumerated in strictly ascending (pre, post) order and the
-    // edge list is sorted by the same key, so existing-pair membership is a
-    // single forward merge cursor instead of a binary search per pair.
     let edges = &genome.brain.edges;
     let mut cursor = 0usize;
 
     for pre_id in all_presynaptic {
         for post_id in post_ids(num_neurons) {
-            // By construction every enumerated pair is valid: pre IDs are
-            // exactly the sensory + enabled-inter ranges, post IDs the
-            // enabled-inter + action ranges, and inter self-edges are
-            // permitted (see `is_valid_synapse_pair`), so no release-mode
-            // filtering is needed in this O((S+N)·(N+A)) loop.
             debug_assert!(is_valid_synapse_pair(pre_id, post_id, num_neurons));
             while cursor < edges.len()
                 && (edges[cursor].pre_neuron_id, edges[cursor].post_neuron_id) < (pre_id, post_id)

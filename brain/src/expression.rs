@@ -1,10 +1,6 @@
 use super::*;
 
 pub fn express_genome(genome: &OrganismGenome) -> BrainState {
-    // `align_genome_vectors` forces every genome vector to its exact target
-    // length on all paths into expression (seed generation, mutation,
-    // external-genome intake) — fail fast instead of silently expressing
-    // zero-bias / default-alpha neurons.
     let num_inter = genome.topology.num_neurons as usize;
     debug_assert_eq!(genome.brain.inter_biases.len(), num_inter);
     debug_assert_eq!(genome.brain.inter_log_time_constants.len(), num_inter);
@@ -18,7 +14,6 @@ pub fn express_genome(genome: &OrganismGenome) -> BrainState {
         let idx = i as usize;
         let bias = genome.brain.inter_biases[idx];
         let log_time_constant = genome.brain.inter_log_time_constants[idx];
-        // A feed-forward neuron replaces its entire state on each decision.
         let alpha = if genome.topology.recurrent_inputs {
             inter_alpha_from_log_time_constant(log_time_constant)
         } else {
@@ -97,8 +92,6 @@ fn wire_birth_synapses_from_genome(
             let Some(pre) = sensory.get_mut(edge.pre_neuron_id.0 as usize) else {
                 continue;
             };
-            // Leave dormant genes in the inherited genome. Unexpressed
-            // edges cannot transmit signals, learn weights or be pruned.
             if !genome.topology.recurrent_inputs
                 && matches!(
                     pre.receptor,
@@ -114,13 +107,9 @@ fn wire_birth_synapses_from_genome(
         if !(INTER_ID_BASE..max_inter_id).contains(&edge.pre_neuron_id.0) {
             continue;
         }
-        // Every hidden-to-hidden edge reads the previous tick.
         if post_is_inter && !genome.topology.recurrent_inputs {
             continue;
         }
-        // Inter-neuron self-edges are preserved: `evaluate_brain` reads the
-        // presynaptic inter's previous-tick activation before updating state,
-        // so a self-edge acts as a gated memory retention term.
         let pre_idx = (edge.pre_neuron_id.0 - INTER_ID_BASE) as usize;
         let Some(pre) = inter.get_mut(pre_idx) else {
             continue;
@@ -128,11 +117,6 @@ fn wire_birth_synapses_from_genome(
         pre.synapses.push(runtime_edge_from_gene(edge));
     }
 
-    // Genome edges are sorted by (pre, post) with unique keys — sanitization
-    // runs on every path into expression (seed generation, mutation,
-    // external-genome intake) — and edges are pushed per pre-neuron in genome
-    // iteration order, so every per-pre list is already sorted by post ID.
-    // Partition-based routing and plasticity assume this invariant.
     if cfg!(debug_assertions) {
         for sensory_neuron in sensory.iter() {
             crate::topology::debug_assert_sorted_by_post_neuron_id(&sensory_neuron.synapses);
@@ -144,9 +128,6 @@ fn wire_birth_synapses_from_genome(
 }
 
 fn runtime_edge_from_gene(gene: &SynapseGene) -> SynapseEdge {
-    // Gene weights are already constrained: `sanitize_synapse_genes` clamps
-    // every retained edge and spatial-prior additions sample within
-    // [SYNAPSE_STRENGTH_MIN, SYNAPSE_STRENGTH_MAX].
     debug_assert_eq!(gene.weight, constrain_weight(gene.weight));
     SynapseEdge {
         pre_neuron_id: gene.pre_neuron_id,

@@ -1,4 +1,3 @@
-// Wire types match Serde JSON. Scalar newtypes serialize as numbers.
 export type ApiScalarId = number;
 export type Position = [x: number, y: number, z: number];
 export type Orientation = [x: number, y: number, z: number, w: number];
@@ -85,7 +84,6 @@ export type MutationRateGenes = {
   max_weight_delta_per_tick: number;
 };
 
-// SeedGenomeConfig wire format stays flat (Rust SeedGenomeConfig is not nested).
 export type SeedGenomeConfig = {
   recurrent_inputs: boolean;
   mutation_rate_recurrent_inputs: number;
@@ -155,7 +153,6 @@ type SynapseEdgeOf<Id> = {
 export type ApiSynapseEdge = SynapseEdgeOf<ApiScalarId>;
 export type SynapseEdge = SynapseEdgeOf<NeuronId>;
 
-// Heritable synapse gene: wiring + weight only (no runtime plasticity state).
 type SynapseGeneOf<Id> = {
   pre_neuron_id: Id;
   post_neuron_id: Id;
@@ -353,8 +350,6 @@ export type WorldSnapshot = Omit<ApiWorldSnapshot, 'metrics'> & {
   metrics: MetricsSnapshot;
 };
 
-// Result of a mutating world command (create/step/run-to): the world's name +
-// its fresh render snapshot.
 export type ApiWorldResponse = {
   name: string;
   snapshot: ApiWorldSnapshot;
@@ -379,7 +374,6 @@ type EntityIdOf<Id> =
 
 export type ApiEntityId = EntityIdOf<ApiScalarId>;
 export type EntityId = EntityIdOf<number>;
-
 
 export type ApiReproductionEvent = {
   parent_id: ApiScalarId;
@@ -430,14 +424,11 @@ export type Vitals = Pick<WorldOrganismState,
   'reproductions_count'>;
 export type TickDelta = Omit<ApiTickDelta, 'vitals'> & { vitals: Vitals[] };
 
-// Overview tiles source this from the renderer's current snapshot.
 export type LiveMetricsData = {
   turn: number;
   metrics: MetricsSnapshot;
 };
 
-// `/worlds/{name}/organism/{id}`: the full detail of one organism for the
-// inspector's brain visualization (was FocusBrainData in the session model).
 type OrganismDetailOf<Id> = {
   turn: number;
   organism: OrganismStateOf<Id>;
@@ -457,7 +448,6 @@ export type ApiErrorData = {
   message: string;
 };
 
-// Frames pushed over the `/worlds/{name}/stream` WebSocket.
 export type ApiStreamFrame =
   | { type: 'StateSnapshot'; data: ApiWorldSnapshot }
   | { type: 'TickDelta'; data: ApiTickDelta }
@@ -475,12 +465,6 @@ export type StreamControl =
   | { type: 'Pause' }
   | { type: 'Speed'; tps: number }
   | { type: 'Focus'; id: OrganismId | null };
-
-// ---------------------------------------------------------------------------
-// Research reads (CLI-parity JSON reads surfaced in the cockpit). These payloads
-// are plain data with no scalar-id newtypes, so the wire and UI types are one
-// and the same — no normalization needed.
-// ---------------------------------------------------------------------------
 
 export type StatsSummary = {
   n: number;

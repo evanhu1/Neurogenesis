@@ -23,16 +23,12 @@ HIDDEN = 1 << 63
 ACTION = 1 << 62
 SEEDS = (7, 27, 47)
 
-
 def weight(value):
-    # Match brain::topology::constrain_weight at birth, including exact zero.
     return math.copysign(max(0.001, min(abs(value), 1.5)), value or 1.0)
-
 
 def save(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
-
 
 def mix(value):
     value ^= value >> 30
@@ -41,11 +37,9 @@ def mix(value):
     value = value * 0x94D049BB133111EB & MASK
     return value ^ (value >> 31)
 
-
 def innovation(pre, post, previous):
     return mix(mix(mix(0x434F4E4E5F494E4E ^ pre) ^
                        ((post + 0x9E3779B97F4A7C15) & MASK)) ^ int(previous))
-
 
 def make_genome(seed):
     config = tomllib.loads((ROOT / "config/seed_genome.toml").read_text())
@@ -89,7 +83,6 @@ def make_genome(seed):
     for pre in readouts:
         for a in range(28):
             edge(pre, ACTION + a, rng.uniform(-0.35, 0.35))
-    # Independent of decoder weights; no transposition/transport/answer alignment.
     channels = [rng.choice((-0.25, 0.25)) for _ in range(16 * 28)]
     genome = dict(lifecycle={"plasticity_maturity_ticks": config["plasticity_maturity_ticks"]},
                   plasticity=plasticity,
@@ -128,7 +121,6 @@ def make_genome(seed):
                        int(e["post_node_id"]) in readouts for e in g["brain"]["edges"])
     return variants
 
-
 class Runner:
     def __init__(self, destination, max_seconds=60, max_work=100_000_000):
         self.destination = destination
@@ -155,13 +147,11 @@ class Runner:
         self.seconds += elapsed
         data = json.loads((path / "stdout.json").read_text())
         primary = data.get("sealed", {}).get("primary", {})
-        # --per-instance and --trace-instance repeat evaluations; charge all work.
         instances = data.get("per_instance")
         if measured and instances is None:
             raise RuntimeError("per-instance counters required for resource accounting")
         work = 2 * sum(x["brain_synapse_operations"] for x in (instances or []))
         if data.get("trace_instance") is not None:
-            # This study explicitly uses one rollout per instance.
             work += instances[data["trace_instance"]]["brain_synapse_operations"]
         self.work += work
         self.records.append(dict(label=label, seconds=elapsed, charged_synapse_operations=work,
@@ -169,7 +159,6 @@ class Runner:
         save(self.destination / "execution.json", dict(seconds=self.seconds,
              charged_synapse_operations=self.work, records=self.records))
         return data
-
 
 def run(destination):
     if (destination / "execution.json").exists():
@@ -206,7 +195,6 @@ def run(destination):
             "--snippet-length", "24", "--predictive-coding", "true", "--learning-passes", "16",
             "--training-instances", "1", "--development-instances", "1", "--sealed-instances", "4"]
     runner.call("plan", plan, measured=False)
-    # Cheap actual execution integrity before the dose study.
     trace_args = evaluate(7, "grouped", 1, 93010, ("--trace-instance", "0"))
     first = runner.call("integrity-first", trace_args, measured=False)
     second = runner.call("integrity-replay", trace_args, measured=False)
@@ -237,8 +225,6 @@ def run(destination):
                          learning=content(s, "grouped", 16) - content(s, "no_learning", 16),
                          direct_dose=content(s, "direct", 16) - content(s, "direct", 1)) for s in SEEDS}
     grouped_pass = all(g["dose"] >= 0.1 and g["learning"] >= 0.1 for g in gains.values())
-    # The comparator gate is only dose improvement; no disabled comparator arm
-    # was registered, so this cannot establish its no-learning causal effect.
     direct_pass = all(g["direct_dose"] >= 0.1 for g in gains.values())
     summary = dict(gains=gains, grouped_discovery_gate=grouped_pass,
                    direct_dose_gate=direct_pass, confirmation_complete=False,
@@ -266,7 +252,6 @@ def run(destination):
         summary["symbolic_screen_complete"] = True
     summary.update(evaluation_seconds=runner.seconds, charged_synapse_operations=runner.work)
     save(destination / "summary.json", summary)
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

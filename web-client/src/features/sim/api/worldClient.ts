@@ -1,7 +1,3 @@
-// Typed client for the file-based sim-server. Every world is addressed by name;
-// mutating calls advance the `<name>.bin` file on disk. `openStream` wraps the
-// live-animation WebSocket.
-
 import type {
   ApiOrganismGenome,
   ApiOrganismDetail,
@@ -79,7 +75,6 @@ export const worldClient = {
       'GET',
     ).then(normalizeOrganismDetail),
 
-  // --- Research reads (CLI-parity), surfaced in the cockpit panels ----------
   getScorecard: (name: string) =>
     request<ScorecardView>(`/worlds/${encodeURIComponent(name)}/scorecard`, 'GET'),
   getEco: (name: string) => request<EcoView>(`/worlds/${encodeURIComponent(name)}/eco`, 'GET'),

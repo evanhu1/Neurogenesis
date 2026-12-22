@@ -12,8 +12,6 @@ impl Simulation {
         let rock_seed = self.seed ^ policy.terrain_seed_mix;
         let mut rocks = ChaCha8Rng::seed_from_u64(rock_seed);
         let field = Noise::new(rock_seed, width, self.config.terrain_noise_scale);
-        // Sample independent floating-point centers in a periodic gradient
-        // field. Overlapping spheres form continuous, impassable outcrops.
         if self.config.terrain_threshold < 1.0 {
             for _ in 0..(volume / 7.0).ceil() as usize {
                 let position = sample_position(&mut rocks, width);
@@ -31,8 +29,6 @@ impl Simulation {
             return;
         }
 
-        // Cluster hazards at the maxima of a second noise field. Budget
-        // by volume, independent of founder count or the placement RNG.
         let seed = self.seed ^ policy.spike_seed_mix;
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let spikes = Noise::new(seed, width, 0.13);
@@ -77,8 +73,6 @@ impl Simulation {
     }
 }
 
-/// Seamless 3D Perlin noise. The gradient lattice belongs to the *noise
-/// function* only. No entity placement or collision is quantized to it.
 pub(super) struct Noise {
     seed: u64,
     period: u32,

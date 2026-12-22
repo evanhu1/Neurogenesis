@@ -292,9 +292,6 @@ fn attack_only_interacts_with_organisms_and_kills_on_success() {
         50.0,
     );
     prey.max_health = 100.0;
-    // Attacks deal 50% of max_health per hit. Drop the prey low enough that
-    // one successful strike is lethal (damage caps at current health), so the
-    // test exercises the kill/corpse path in a single tick.
     prey.health = 1.0;
     configure_sim(&mut sim, vec![predator, prey]);
 

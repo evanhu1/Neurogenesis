@@ -57,15 +57,10 @@ impl ActionType {
         ActionType::Reproduce,
     ];
 
-    /// Stable per-action index used by dataset encodings and histograms:
-    /// declaration order including `Idle` (`0..=8`).
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    /// Whether this action is contingent on world state and can therefore
-    /// fail. Single source of truth for both the sim's `ActionRecord`
-    /// initialization and the decision inspector.
     pub const fn can_fail(self) -> bool {
         matches!(
             self,
@@ -90,19 +85,14 @@ pub struct ActionRecord {
     pub organism_id: OrganismId,
     pub selected_action: ActionType,
     pub action_failed: bool,
-    /// Decision-time availability, before costs, movement and feeding.
     pub reproduction_available: bool,
-    /// Physical opportunity at sensing, before simultaneous movement.
     pub prey_in_reach: bool,
-    /// Meal actually received on this decision, including scavenging.
     pub meal: Option<FoodKind>,
     pub food_visible: [bool; VisionSector::COUNT],
     pub age_turns: u64,
     pub utilization: f32,
     pub consumptions_count: u64,
-    /// Cumulative plant meals.
     pub plant_consumptions_count: u64,
-    /// Cumulative prey/corpse (predation) consumptions.
     pub prey_consumptions_count: u64,
 }
 
@@ -178,7 +168,6 @@ pub enum EntityId {
     Food(FoodId),
 }
 
-/// Every entry represents a birth that occurred this turn.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct ReproductionEvent {
     pub parent_id: OrganismId,
@@ -326,7 +315,6 @@ pub struct LifecycleGenes {
     pub body_color: RgbColor,
     #[serde(default = "default_age_of_maturity")]
     pub age_of_maturity: u32,
-    /// Maximum health in energy units. Offspring inherit size independently of age.
     pub body_mass: u32,
     #[serde(default = "default_max_organism_age")]
     pub max_organism_age: u32,
@@ -404,9 +392,6 @@ pub struct OrganismGenome {
 }
 
 impl OrganismGenome {
-    /// Canonical test-only fixture used across unit tests, benches, and integration tests.
-    /// Callers mutate specific fields after construction as needed. Adding a new field on
-    /// `OrganismGenome` means updating only this one builder.
     pub fn test_fixture() -> Self {
         let action_count = ActionType::ALL.len();
         Self {
@@ -440,9 +425,6 @@ impl OrganismGenome {
     }
 }
 
-/// Heritable synapse gene: pure wiring + weight. Runtime plasticity state
-/// (eligibility, pending coactivation) lives only on the expressed
-/// [`SynapseEdge`].
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct SynapseGene {
     pub pre_neuron_id: NeuronId,
@@ -457,7 +439,6 @@ pub struct SynapseEdge {
     pub weight: f32,
     #[serde(default)]
     pub eligibility: f32,
-    // Consumed during the same tick, after actions resolve.
     #[serde(default)]
     pub pending_coactivation: f32,
 }
@@ -471,8 +452,6 @@ fn default_age_of_maturity() -> u32 {
 }
 
 fn default_max_organism_age() -> u32 {
-    // Finite lifespan cap matching the mutation clamp in world-sim
-    // (`MAX_MUTATED_MAX_ORGANISM_AGE`); seeds are no longer immortal.
     100_000
 }
 
@@ -498,14 +477,6 @@ pub struct SensoryNeuronState {
     #[serde(flatten)]
     pub receptor: SensoryReceptor,
     pub synapses: Vec<SynapseEdge>,
-    /// Cached index of the first action-targeting edge in `synapses` (which
-    /// stay sorted by post neuron ID). Maintained by
-    /// `refresh_action_synapse_starts_and_count` at birth and after pruning.
-    //
-    // `default` (not `skip`): persisted in the world blob so the post-load
-    // edge split is correct without a rehydrate pass (the value is a pure
-    // function of `synapses`, saved in a consistent between-tick state). Legacy
-    // payloads that omit it default to 0; such a payload must be re-expressed.
     #[serde(default)]
     pub action_synapse_start: usize,
 }
@@ -534,27 +505,12 @@ pub struct BrainState {
     pub inter: Vec<InterNeuronState>,
     pub action: Vec<ActionNeuronState>,
     pub synapse_count: u32,
-    /// Per-sensory-neuron EMA of activation used to center pending
-    /// coactivations (covariance rule). Length tracks `sensory.len()`.
-    //
-    // `default` (not `skip`): this is live plasticity state that carries across
-    // ticks, so a world blob must persist it for a byte-identical reload. The
-    // default keeps any legacy payload that omits it loadable (bootstrap will
-    // re-seed). Means appear in the server wire too — additive, ignored by the
-    // web client's brain normalizer.
     #[serde(default)]
     pub sensory_mean_activation: Vec<f32>,
-    /// Per-inter-neuron EMA of activation. Length tracks `inter.len()`.
     #[serde(default)]
     pub inter_mean_activation: Vec<f32>,
-    /// Per-action-neuron EMA of the squashed action logit, used to center the
-    /// covariance rule on inter→action edges. Length tracks `action.len()`.
     #[serde(default)]
     pub action_mean_activation: Vec<f32>,
-    /// True once the activation means have been bootstrapped to the live
-    /// activations on the brain's first plasticity pass. Neurons are never
-    /// added or removed after birth, so every mean initializes on the same
-    /// tick and one flag covers the whole brain.
     #[serde(default)]
     pub means_initialized: bool,
 }
@@ -573,9 +529,6 @@ pub struct OrganismState {
     pub health: f32,
     #[serde(default)]
     pub max_health: f32,
-    /// Energy stash captured at sensing time so the EnergyDelta sensor reads a
-    /// sensing-to-sensing delta (spanning eat/attack/action-cost changes),
-    /// rolled forward at the start of every tick's sensing pass.
     #[serde(default)]
     pub energy_at_last_sensing: f32,
     #[serde(default)]
@@ -645,7 +598,6 @@ impl OrganismState {
     }
 }
 
-/// Hue angle of a visible body color in radians. Grays map to zero.
 pub fn color_hue(c: RgbColor) -> f32 {
     let two_r_minus_g_minus_b = 2.0 * c.r - c.g - c.b;
     let sqrt3_g_minus_b = 3.0_f32.sqrt() * (c.g - c.b);

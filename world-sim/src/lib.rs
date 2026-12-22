@@ -65,24 +65,14 @@ pub struct Simulation {
     organisms: Vec<OrganismState>,
     foods: Vec<FoodState>,
     terrain: Vec<TerrainBody>,
-    // A plant site is either growing here or represented by one live plant.
-    // Store just the exact coordinates of dormant sites until they're due.
     food_regrowth_schedule: BTreeMap<u64, Vec<Vec3>>,
     #[serde(skip)]
     space: Space,
     #[cfg(feature = "instrumentation")]
     #[serde(default)]
     action_records: Vec<ActionRecord>,
-    /// Per-simulation rayon pool. Using a dedicated pool avoids the shared-pool
-    /// bottleneck when many seed simulations run concurrently in the evaluation
-    /// harness — each sim's `par_iter_mut` work actually runs in parallel on
-    /// its own workers instead of serializing through one global pool.
-    // Not serializable and not behavior-affecting (parallelism only); a loaded
-    // sim lazily rebuilds its own pool.
     #[serde(skip)]
     pub(crate) cached_thread_pool: std::sync::OnceLock<std::sync::Arc<rayon::ThreadPool>>,
-    /// Reusable per-tick scratch buffers (see `turn::TurnScratch`). Transient:
-    /// always cleared + resized before use, so contents never affect behavior.
     #[serde(skip)]
     turn_scratch: turn::TurnScratch,
     metrics: MetricsSnapshot,
@@ -106,12 +96,7 @@ impl Clone for Simulation {
             food_regrowth_schedule: self.food_regrowth_schedule.clone(),
             #[cfg(feature = "instrumentation")]
             action_records: self.action_records.clone(),
-            // Deliberately NOT cloned: each simulation gets a dedicated rayon
-            // pool (see the field's doc comment), so a clone starts empty and
-            // lazily builds its own pool instead of sharing the original's.
             cached_thread_pool: std::sync::OnceLock::new(),
-            // Scratch buffers are transient and cleared before every use, so a
-            // clone starts with fresh (empty) ones.
             turn_scratch: turn::TurnScratch::default(),
             metrics: self.metrics.clone(),
         }
@@ -192,8 +177,6 @@ impl Simulation {
     }
 
     pub fn snapshot(&self) -> WorldSnapshot {
-        // Sorted-by-ascending-id is a maintained invariant (monotonic ID
-        // allocation + push/retain); validate_state rejects unsorted vectors.
         debug_assert!(self
             .organisms
             .windows(2)
@@ -229,8 +212,6 @@ impl Simulation {
         self.seed = seed.unwrap_or(self.seed);
         self.rng = ChaCha8Rng::seed_from_u64(self.seed);
         self.turn = 0;
-        // Use a separate, deterministic RNG for repairing founder genomes.
-        // Repair must never shift the terrain or population placement stream.
         const FOUNDER_SANITIZE_RNG_MIX: u64 = 0xC4A5_3C5D_2BBF_3A91;
         let mut sanitize_rng = ChaCha8Rng::seed_from_u64(self.seed ^ FOUNDER_SANITIZE_RNG_MIX);
         for genome in &mut founder_genome_pool {
@@ -259,20 +240,10 @@ impl Simulation {
         }
     }
 
-    /// Serialize the full world to a writer as CBOR (self-describing binary).
-    /// Round-trips deterministically: `save` then [`Simulation::load`] yields a
-    /// world that advances byte-identically to the original (the RNG state and
-    /// all id counters are persisted exactly). Transient/parallelism fields
-    /// (`turn_scratch`, `cached_thread_pool`, derived spatial index)
-    /// are not written. The index is rebuilt on load.
     pub fn save<W: std::io::Write>(&self, writer: W) -> Result<(), SimError> {
         ciborium::into_writer(self, writer).map_err(|e| SimError::Serialization(e.to_string()))
     }
 
-    /// Deserialize a world previously written by [`Simulation::save`]. Runs
-    /// [`Simulation::validate_state`] as an integrity gate before returning, so
-    /// a corrupt or incompatible blob fails loudly rather than ticking into
-    /// undefined behavior.
     pub fn load<R: std::io::Read>(reader: R) -> Result<Self, SimError> {
         let mut sim: Self =
             ciborium::from_reader(reader).map_err(|e| SimError::Serialization(e.to_string()))?;
@@ -281,8 +252,6 @@ impl Simulation {
     }
 
     pub fn focused_organism(&self, id: OrganismId) -> Option<OrganismState> {
-        // Organisms are maintained sorted ascending by id (see validate_state),
-        // so a binary search replaces the previous linear scan.
         self.organisms
             .binary_search_by_key(&id, |organism| organism.id)
             .ok()
@@ -306,8 +275,6 @@ impl Simulation {
         &self.action_records
     }
 
-    /// Commit may remove an organism and compact the population. Records
-    /// remain in decision order for the ledger, so look up by identity.
     #[cfg(feature = "instrumentation")]
     pub fn action_record(&self, id: OrganismId) -> Option<&ActionRecord> {
         self.action_records
@@ -328,11 +295,6 @@ impl Simulation {
         }
     }
 
-    /// Patch the current tick's record with the post-commit cumulative
-    /// consumption counts so a consumption is visible in the same tick's
-    /// record (the record is built during the intent phase, before commit).
-    /// All three counters are patched together so `plant + prey == total`
-    /// holds on the record, not just on the organism.
     #[cfg(feature = "instrumentation")]
     pub(crate) fn record_consumption_counts(
         &mut self,
@@ -375,7 +337,6 @@ impl Simulation {
         Ok(())
     }
 
-    /// Use exactly the same geometry on load, validation, and live insertion.
     fn validated_space(&self) -> Result<Space, SimError> {
         config::validate_world_config(&self.config).map_err(SimError::InvalidConfig)?;
         if !genome::valid_seed_rates(&self.config.seed_genome_config)

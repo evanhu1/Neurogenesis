@@ -1,12 +1,9 @@
 use super::*;
 use crate::metabolism::refresh_organism_base_metabolic_cost;
 
-/// Limit rejection sampling when the initial habitat is densely occupied.
 const FOUNDER_PLACEMENT_ATTEMPTS: usize = 64;
 
 impl Simulation {
-    /// Insert the child immediately, leaving later parents to choose from
-    /// the remaining space. Rejected placements consume no IDs or randomness.
     pub(crate) fn spawn_offspring(
         &mut self,
         parent_idx: usize,
@@ -78,7 +75,6 @@ impl Simulation {
             .clamp(MIN_MUTATED_VISION_DISTANCE, MAX_MUTATED_VISION_DISTANCE);
         genome.lifecycle.body_color = genome.lifecycle.body_color.clamped();
         let id = self.alloc_organism_id();
-        // Founders (no inherited species) take their own ID as species ID.
         let species_id = params.species_id.unwrap_or(SpeciesId(id.0));
         let max_health = genome.lifecycle.body_mass as f32;
         let starting_energy = params.starting_energy_override.unwrap_or(max_health);
@@ -113,7 +109,6 @@ impl Simulation {
     }
 
     fn random_facing(&mut self) -> Orientation {
-        // Uniform rotation on SO(3), including roll, without polar bias.
         let u = self.rng.random::<f32>();
         let (a, b) = (self.rng.random::<f32>() * std::f32::consts::TAU).sin_cos();
         let (c, d) = (self.rng.random::<f32>() * std::f32::consts::TAU).sin_cos();

@@ -1,11 +1,3 @@
-//! Human-facing interactive mode: a split-pane TUI over one resident world.
-//!
-//! Unlike the agent-facing one-shot commands (each a fresh load → run → exit),
-//! `tui` keeps a single [`App`] (world + metric recorder) in memory and drives it
-//! from an interactive prompt. Every read and mutation reuses the exact same
-//! command dispatch as the one-shot path ([`App::run_oneshot`]), rendered into a
-//! scrollback pane. Mutations stay in memory until an explicit `save`.
-
 use crate::{build_world_cli, App, REPORT_EVERY};
 use anyhow::{anyhow, bail, Result};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -26,8 +18,6 @@ const COL_PROMPT: Color = Color::Cyan;
 const COL_ERROR: Color = Color::Red;
 const COL_INFO: Color = Color::Green;
 
-/// Entry point dispatched from `main::run` for the `tui` subcommand. `in_path` is
-/// the global `--in` flag (parsed and stripped by `main::run` before dispatch).
 pub(crate) fn run_tui_cli(
     args: &[&str],
     in_path: Option<&str>,
@@ -41,37 +31,24 @@ pub(crate) fn run_tui_cli(
     session.run_interactive()
 }
 
-/// What submitting one command line asks the driver to do next. Parsing, meta
-/// commands, and read commands are all resolved inside [`Session::submit`] (which
-/// pushes their output to the scrollback); only the multi-tick advance is handed
-/// back so the interactive driver can chunk it with a live status bar + cancel.
 enum Submit {
-    /// Output already pushed to the scrollback; nothing else to do.
     Handled,
-    /// Advance the world this many ticks (chunked + cancellable in the UI).
     Advance(u64),
-    /// Exit the session.
     Quit,
 }
 
 struct Session {
     app: App,
-    /// Path a bare `save` writes to (the opened `--in`; `None` after `--new`).
     save_path: Option<String>,
     metrics_path: Option<String>,
     scrollback: Vec<Line<'static>>,
     input: String,
     history: Vec<String>,
-    /// Index into `history` while recalling; `None` = editing a fresh line.
     history_pos: Option<usize>,
-    /// Wrapped output rows scrolled up from the bottom (0 = pinned to bottom).
     scroll: u16,
-    /// Max scrollable offset from the last render (wrapped rows − viewport
-    /// height), so key handlers can clamp `scroll` without knowing the area.
     max_scroll: Cell<u16>,
     dirty: bool,
     status: StatusLine,
-    /// Set after a `quit` with unsaved changes; a second confirms.
     quit_armed: bool,
 }
 
@@ -109,8 +86,6 @@ impl Session {
                     i += 1;
                 }
                 "--exec" => {
-                    // Headless scripting seam: run `;`-separated commands, print
-                    // the resulting scrollback, and exit (no terminal needed).
                     exec = Some(
                         args.get(i + 1)
                             .ok_or_else(|| anyhow!("--exec needs a script string"))?
@@ -152,8 +127,6 @@ impl Session {
             }
             save_path = Some(path);
         } else {
-            // `--new`: reuse the exact one-shot constructor, then mint a sidecar
-            // (the one-shot `new` does the same two steps in `main::run`).
             let mut sink: Vec<u8> = Vec::new();
             build_world_cli(&mut app, &passthrough, &mut sink)?;
             app.format = Format::Text;
@@ -185,15 +158,13 @@ impl Session {
         Ok((session, exec))
     }
 
-    // ---- scrollback helpers -------------------------------------------------
-
     fn push_line(&mut self, line: Line<'static>) {
         self.scrollback.push(line);
         if self.scrollback.len() > SCROLLBACK_CAP {
             let overflow = self.scrollback.len() - SCROLLBACK_CAP;
             self.scrollback.drain(0..overflow);
         }
-        self.scroll = 0; // any new output pins the view to the bottom
+        self.scroll = 0;
     }
 
     fn push_styled(&mut self, text: &str, style: Style) {
@@ -214,8 +185,6 @@ impl Session {
         self.push_styled(text, Style::default().fg(COL_ERROR));
     }
 
-    // ---- status -------------------------------------------------------------
-
     fn refresh_status(&mut self) {
         let Some(sim) = self.app.sim.as_ref() else {
             return;
@@ -227,14 +196,8 @@ impl Session {
         };
     }
 
-    // ---- command submission (pure; no terminal) -----------------------------
-
-    /// Handle one submitted line: echo it, then run a meta/read/mutation command.
-    /// Advancing commands (`step`/`run-to`) return [`Submit::Advance`] so the
-    /// caller can drive the tick loop; everything else pushes its own output.
     fn submit(&mut self, raw: &str) -> Submit {
         let line = raw.trim();
-        // Echo the prompt line (unless it is the auto-run of an empty line).
         self.push_line(Line::from(vec![
             Span::styled(
                 "> ",
@@ -253,7 +216,6 @@ impl Session {
         let cmd = parts.next().unwrap_or("");
         let args: Vec<&str> = parts.collect();
 
-        // Any command other than a bare `quit` disarms the quit confirmation.
         if !matches!(cmd, "quit" | "exit" | "q") {
             self.quit_armed = false;
         }
@@ -308,8 +270,6 @@ impl Session {
         }
     }
 
-    /// Dispatch a read / non-advancing mutation through the shared one-shot path
-    /// into an in-memory buffer, then fold its output into the scrollback.
     fn run_reused(&mut self, cmd: &str, args: &[&str]) {
         let mut buf: Vec<u8> = Vec::new();
         match self.app.run_oneshot(cmd, args, &mut buf) {
@@ -321,7 +281,6 @@ impl Session {
                 } else {
                     self.push_plain(text);
                 }
-                // `watch`/`bench` advance or discard; `watch` mutates the world.
                 if matches!(cmd, "watch") {
                     self.dirty = true;
                     self.refresh_status();
@@ -331,7 +290,6 @@ impl Session {
         }
     }
 
-    /// Parse `step [N]` / `run-to T` into a tick count relative to now.
     fn advance_target(&self, cmd: &str, args: &[&str]) -> Result<u64> {
         let turn = self.app.sim.as_ref().map(|s| s.turn()).unwrap_or(0);
         match cmd {
@@ -411,8 +369,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         self.push_info(help);
     }
 
-    // ---- headless driver (for `--exec` and verification) --------------------
-
     fn run_headless(&mut self, script: &str) -> Result<()> {
         for stmt in script.split(';') {
             let stmt = stmt.trim();
@@ -430,7 +386,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
                 Submit::Handled => {}
             }
         }
-        // Print the scrollback to stdout so a non-TTY caller can read results.
         let mut stdout = std::io::stdout().lock();
         use std::io::Write;
         for line in &self.scrollback {
@@ -439,11 +394,7 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         Ok(())
     }
 
-    // ---- interactive driver -------------------------------------------------
-
     fn run_interactive(&mut self) -> Result<()> {
-        // `ratatui::init` enters the alternate screen + raw mode and installs a
-        // panic hook that restores the terminal, so a crash never wedges it.
         let mut terminal = ratatui::init();
         let result = self.event_loop(&mut terminal);
         ratatui::restore();
@@ -462,8 +413,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             if key.kind != KeyEventKind::Press {
                 continue;
             }
-            // Ctrl combos: quit, and readline-style command history (Up/Down are
-            // reserved for scrolling the output).
             if key.modifiers.contains(KeyModifiers::CONTROL) {
                 match key.code {
                     KeyCode::Char('c') => return Ok(()),
@@ -487,8 +436,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
                 KeyCode::Backspace => {
                     self.input.pop();
                 }
-                // Arrows / PageUp/PageDown scroll the output pane (rows up from
-                // the bottom), clamped to the last render's scrollable range.
                 KeyCode::Up => self.scroll_by(1),
                 KeyCode::Down => self.scroll = self.scroll.saturating_sub(1),
                 KeyCode::PageUp => self.scroll_by(10),
@@ -501,8 +448,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         }
     }
 
-    /// Advance in chunks, repainting the status bar and honoring Esc-to-cancel,
-    /// so a long `run-to` stays responsive.
     fn run_advance(&mut self, terminal: &mut DefaultTerminal, total: u64) -> Result<()> {
         let started = Instant::now();
         let mut done = 0u64;
@@ -538,8 +483,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         Ok(())
     }
 
-    /// Scroll the output up by `rows`, clamped to the last render's max offset
-    /// so scrolling past the top doesn't accumulate dead presses.
     fn scroll_by(&mut self, rows: u16) {
         self.scroll = self.scroll.saturating_add(rows).min(self.max_scroll.get());
     }
@@ -561,8 +504,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         self.history_pos = next;
         self.input = next.map(|p| self.history[p].clone()).unwrap_or_default();
     }
-
-    // ---- rendering ----------------------------------------------------------
 
     fn render(&self, frame: &mut Frame, progress: Option<(u64, u64)>) {
         let areas = Layout::vertical([
@@ -601,10 +542,6 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         let block = Block::bordered().title(" output ");
         let inner_w = area.width.saturating_sub(2) as usize;
         let inner_h = area.height.saturating_sub(2) as usize;
-        // Pre-wrap every logical line to the pane width so long output never
-        // overflows the right edge. Wrapping ourselves (rather than letting
-        // Paragraph wrap) keeps the row math exact, so the newest line is always
-        // visible and scroll counts real screen rows.
         let rows: Vec<Line> = self
             .scrollback
             .iter()
@@ -624,20 +561,15 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
         let block = Block::bordered().title(" command ");
         let para = Paragraph::new(self.input.as_str()).block(block);
         frame.render_widget(para, area);
-        // Place the cursor after the typed text (inside the border).
         let cx = area.x + 1 + self.input.chars().count() as u16;
         frame.set_cursor_position((cx.min(area.x + area.width.saturating_sub(2)), area.y + 1));
     }
 }
 
-/// Flatten a styled line back to its plain text (headless output).
 fn line_to_plain(line: &Line) -> String {
     line.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
-/// Hard-wrap one styled line into `width`-column rows, preserving span styles.
-/// Character-based (not word-aware), which is fine for the structured sim output
-/// and keeps row counts exact. An empty line yields one empty row.
 fn wrap_line(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
     let width = width.max(1);
     let mut rows: Vec<Line<'static>> = Vec::new();
