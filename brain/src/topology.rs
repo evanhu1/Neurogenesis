@@ -11,10 +11,10 @@ pub(crate) fn constrain_weight(weight: f32) -> f32 {
     if weight == 0.0 {
         return SYNAPSE_STRENGTH_MIN;
     }
-    weight.signum()
-        * weight
-            .abs()
-            .clamp(SYNAPSE_STRENGTH_MIN, SYNAPSE_STRENGTH_MAX)
+    weight
+        .abs()
+        .clamp(SYNAPSE_STRENGTH_MIN, SYNAPSE_STRENGTH_MAX)
+        .copysign(weight)
 }
 
 pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {

@@ -193,9 +193,11 @@ impl Simulation {
     }
 
     pub fn advance_n(&mut self, count: u32) {
-        for _ in 0..count {
-            let _ = self.tick();
-        }
+        self.parallel_pool().install(|| {
+            for _ in 0..count {
+                let _ = self.run_tick();
+            }
+        });
     }
 
     pub fn save<W: std::io::Write>(&self, writer: W) -> Result<(), SimError> {

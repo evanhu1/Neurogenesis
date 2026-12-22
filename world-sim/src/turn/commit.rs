@@ -6,6 +6,8 @@ struct CommitPhaseContext<'a> {
     resolutions: &'a [MoveResolution],
     removed_food: Vec<bool>,
     dead_organisms: Vec<bool>,
+    targets: Vec<Option<Kind>>,
+    corpses_added: bool,
     result: CommitResult,
 }
 
@@ -33,12 +35,15 @@ impl<'a> CommitPhaseContext<'a> {
         let mut dead_organisms = std::mem::take(&mut sim.turn_scratch.dead_organisms);
         dead_organisms.clear();
         dead_organisms.resize(org_count, false);
+        let targets = std::mem::take(&mut sim.turn_scratch.targets);
         Self {
             sim,
             decisions,
             resolutions,
             removed_food,
             dead_organisms,
+            targets,
+            corpses_added: false,
             result: CommitResult::default(),
         }
     }
@@ -46,6 +51,7 @@ impl<'a> CommitPhaseContext<'a> {
     fn run(mut self) -> CommitResult {
         self.apply_facing();
         self.apply_moves();
+        self.find_targets();
         self.resolve_interactions();
         self.finalize();
         self.result
@@ -66,15 +72,50 @@ impl<'a> CommitPhaseContext<'a> {
     }
 
     fn apply_moves(&mut self) {
-        for m in self.resolutions {
-            let mut body = self.sim.space.remove(m.from, Kind::Organism(m.actor_id));
-            body.position = m.to;
-            self.sim.space.insert(body);
-            self.sim.organisms[m.actor_idx].position = m.to;
+        let accepted = &self.sim.turn_scratch.accepted;
+        for (idx, _) in accepted.iter().enumerate().filter(|(_, &moves)| moves) {
+            let organism = &mut self.sim.organisms[idx];
+            let to = self.decisions[idx].to;
+            self.sim
+                .space
+                .relocate(organism.position, to, Kind::Organism(organism.id));
+            organism.position = to;
             #[cfg(feature = "instrumentation")]
             {
-                self.sim.action_records[m.actor_idx].moved = true;
+                self.sim.action_records[idx].moved = true;
             }
+        }
+    }
+
+    fn find_targets(&mut self) {
+        let space = &self.sim.space;
+        let organisms = &self.sim.organisms[..self.decisions.len()];
+        let targets = &mut self.targets;
+        organisms
+            .par_iter()
+            .with_min_len(INTENT_PARALLEL_MIN_LEN)
+            .map(|o| o.last_motors.mouth.and_then(|_| space.target_ahead(o)))
+            .collect_into_vec(targets);
+    }
+
+    fn target_ahead(&self, idx: usize) -> Option<Kind> {
+        let target = self.targets[idx];
+        let stale = self.corpses_added
+            || match target {
+                None => false,
+                Some(Kind::Food(id)) => {
+                    let i = food_index_by_id(&self.sim.foods, id).expect("indexed food");
+                    self.removed_food[i]
+                }
+                Some(Kind::Organism(id)) => {
+                    let i = organism_index_by_id(&self.sim.organisms, id).expect("indexed prey");
+                    self.dead_organisms[i]
+                }
+            };
+        if stale {
+            self.sim.space.target_ahead(&self.sim.organisms[idx])
+        } else {
+            target
         }
     }
 
@@ -87,7 +128,7 @@ impl<'a> CommitPhaseContext<'a> {
             let Some(mouth) = organism.last_motors.mouth else {
                 continue;
             };
-            match (mouth, self.sim.space.target_ahead(organism)) {
+            match (mouth, self.target_ahead(idx)) {
                 (MouthAction::Eat, Some(Kind::Food(id))) => self.consume_food(idx, id),
                 (MouthAction::Attack, Some(Kind::Organism(id))) => {
                     self.resolve_attack_damage(idx, id)
@@ -187,6 +228,7 @@ impl<'a> CommitPhaseContext<'a> {
                 self.sim
                     .spawn_corpse(position, o.energy, o.genome.lifecycle.body_color)
             {
+                self.corpses_added = true;
                 self.result.food_spawned.push(corpse);
             }
         }
@@ -224,5 +266,6 @@ impl<'a> CommitPhaseContext<'a> {
 
         self.sim.turn_scratch.removed_food = std::mem::take(&mut self.removed_food);
         self.sim.turn_scratch.dead_organisms = std::mem::take(&mut self.dead_organisms);
+        self.sim.turn_scratch.targets = std::mem::take(&mut self.targets);
     }
 }

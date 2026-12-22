@@ -32,23 +32,29 @@ const RNG_ORGANISM_MIX: u64 = 0xBF58_476D_1CE4_E5B9;
 const RNG_PREY_MIX: u64 = 0x2545_F491_4F6C_DD1D;
 const ATTACK_DAMAGE_FRACTION: f32 = 0.5;
 const HEALTH_REGEN_FRACTION: f32 = 0.10;
-const INTENT_PARALLEL_MIN_LEN: usize = 64;
+const INTENT_PARALLEL_MIN_LEN: usize = 16;
 
 #[derive(Debug)]
 struct Decision {
     birth_site: Option<Vec3>,
+    splits: bool,
     facing: Orientation,
-    travel: Vec3,
+    thrust: f32,
+    to: Vec3,
+    travel: Option<Vec3>,
     synapse_ops: u64,
     #[cfg(feature = "instrumentation")]
-    food_in_range: bool,
-    #[cfg(feature = "instrumentation")]
-    prey_in_reach: bool,
+    record: ActionRecord,
+}
+
+#[derive(Debug, Default)]
+struct Course {
+    clear: bool,
+    rivals: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct MoveResolution {
-    actor_idx: usize,
     actor_id: OrganismId,
     from: Vec3,
     to: Vec3,
@@ -58,9 +64,12 @@ struct MoveResolution {
 pub(crate) struct TurnScratch {
     removed_food: Vec<bool>,
     dead_organisms: Vec<bool>,
-    move_candidates: Vec<usize>,
-    accepted_motion: Vec<Vec3>,
+    ids: Vec<OrganismId>,
+    courses: Vec<Course>,
+    move_candidates: Vec<(f32, usize)>,
+    accepted: Vec<bool>,
     move_resolutions: Vec<MoveResolution>,
+    targets: Vec<Option<Kind>>,
     decisions: Vec<Decision>,
 }
 
@@ -106,6 +115,10 @@ impl Simulation {
     }
 
     pub fn tick(&mut self) -> TickDelta {
+        self.parallel_pool().install(|| self.run_tick())
+    }
+
+    pub(crate) fn run_tick(&mut self) -> TickDelta {
         self.clear_turn_transient_state();
 
         #[cfg(feature = "profiling")]
@@ -133,7 +146,6 @@ impl Simulation {
         profile_turn_phase!(TurnPhase::Age, {
             self.increment_age_for_survivors(births);
         });
-        self.apply_post_commit_runtime_weight_updates();
         let spawned = profile_turn_phase!(TurnPhase::Spawn, {
             self.organisms[self.organisms.len() - births..].to_vec()
         });
@@ -173,41 +185,6 @@ impl Simulation {
             food_spawned: commit.food_spawned,
             metrics: self.metrics.clone(),
         }
-    }
-
-    fn apply_post_commit_runtime_weight_updates(&mut self) {
-        if !self.config.runtime_plasticity_enabled || self.config.force_random_actions {
-            return;
-        }
-
-        let any_learners = self
-            .organisms
-            .iter()
-            .any(|o| o.genome.plasticity.hebb_eta_gain > 0.0);
-
-        #[cfg(feature = "profiling")]
-        let plasticity_started = Instant::now();
-
-        let thread_pool = self.parallel_pool();
-        let organisms = &mut self.organisms;
-        let update = |organism: &mut OrganismState| {
-            if organism.age_turns > 0 {
-                apply_runtime_weight_updates(organism, &self.config.learning);
-            }
-        };
-        if any_learners {
-            thread_pool.install(|| {
-                organisms
-                    .par_iter_mut()
-                    .with_min_len(INTENT_PARALLEL_MIN_LEN)
-                    .for_each(update);
-            });
-        } else {
-            organisms.iter_mut().for_each(update);
-        }
-
-        #[cfg(feature = "profiling")]
-        profiling::record_brain_plasticity_total(plasticity_started.elapsed());
     }
 }
 
