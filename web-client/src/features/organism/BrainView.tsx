@@ -33,7 +33,7 @@ function BrainCanvas({ organism, interactive, allInputs }: Props & {
 function Key() {
   return (
     <div className="flex gap-4 text-xs text-mist">
-      <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-sea" />Excites</span>
+      <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-foam" />Excites</span>
       <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-ember" />Inhibits</span>
       <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-lamp" />Active motor</span>
     </div>

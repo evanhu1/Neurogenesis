@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Section } from '../../ui/controls';
 import { int, percent } from '../../ui/format';
-import { lineageColor } from '../../ui/lineageColors';
+import { lineageColor } from '../../ui/colors';
 import type { LineageTrajectory } from '../../types';
 import type { LineageSlots } from '../sim/lineages';
 

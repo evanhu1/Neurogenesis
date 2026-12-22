@@ -58,7 +58,7 @@ function Generations({ counts }: { counts: number[] }) {
       <div className="flex h-20 items-end border-b border-rim" role="img" aria-label={`Organisms by generation, from 0 to ${counts.length - 1}. Most are in generation ${mode}.`}>
         {counts.map((n, i) => (
           <div key={i} className={`flex h-full min-w-0 flex-1 items-end ${counts.length <= 50 ? 'px-px' : ''}`} onPointerEnter={() => setHover(i)}>
-            <div className={`w-full rounded-t-sm ${i === at ? 'bg-lamp' : 'bg-sea'}`} style={{ height: `${(n / peak) * 100}%` }} />
+            <div className={`w-full rounded-t-sm ${i === at ? 'bg-lamp' : 'bg-mist'}`} style={{ height: `${(n / peak) * 100}%` }} />
           </div>
         ))}
       </div>

@@ -6,7 +6,7 @@ export type BrainTransform = { x: number; y: number; scale: number };
 const NODE_RADIUS = 10;
 const FONT = '"Hanken Grotesk Variable", sans-serif';
 const HULL = '#1c1b1e', FOAM = '#f1efec', MIST = '#aea9ae', LAMP = '#f5e0a6';
-const EXCITE = '#4f9fdb', INHIBIT = '#d9743f';
+const EXCITE = '#d5d1ce', INHIBIT = '#d9743f';
 const CHANNELS = { Red: '#e8685f', Green: '#4fae6c', Blue: '#5b8cf0', Shape: FOAM };
 
 const receptorLabels: Partial<Record<SensoryNeuronState['receptor_type'], string>> = {
@@ -146,7 +146,7 @@ export function renderBrain(
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = weight >= 0 ? '#8cc6f2' : '#ffab8a';
+    ctx.fillStyle = weight >= 0 ? FOAM : '#ffab8a';
     ctx.fillText(wLabel, x, y);
     ctx.fillStyle = MIST;
     ctx.fillText(eLabel, x, y + 12);

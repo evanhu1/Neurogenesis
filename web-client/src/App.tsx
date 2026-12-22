@@ -24,7 +24,7 @@ export default function App() {
 
   return (
     <div className="grid h-dvh min-w-[1200px] grid-cols-[minmax(0,1fr)_392px] grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[minmax(0,1fr)_440px]">
-      <main className="relative min-h-0 bg-water">
+      <main className="relative min-h-0 bg-space">
         <WorldView world={world} />
         <div className="absolute left-4 top-4"><WorldMenu world={world} /></div>
       </main>

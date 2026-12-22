@@ -51,8 +51,11 @@ The layer toggles share one immutable default with the renderer. The brain
 renderer computes its node positions and outgoing connections once for
 each new set of inputs. Pan, zoom and resize reuse that layout.
 
-The interface is neutral graphite so that water hues belong to the world alone.
-Cream marks the primary action and the selection.
+The interface and the space around the organisms are neutral. Color carries
+information only: lineage, sensed channels, the followed or primary item, and
+one contrast hue for deaths, attacks and inhibition. Distant bodies fade into
+the background. The renderer softens body colors for display. The simulation
+and the vision readings keep the true values.
 
 Mean body colors were tried for lineages and rejected. Evolution produces
 near-identical hues that no contrast rule can separate. The session gives the

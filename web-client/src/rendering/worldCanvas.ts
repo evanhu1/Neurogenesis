@@ -47,17 +47,17 @@ export function organismBody() {
     pos.setXYZ(i, 0.12 + x * 0.81, pos.getY(i) * width, pos.getZ(i) * width);
   }
   body.computeVertexNormals();
-  const parts: Geometry[] = [tint(body, 0xffffff, 0xc4dcee)];
+  const parts: Geometry[] = [tint(body, 0xffffff, 0xd9d7d6)];
   for (const side of [-1, 1]) {
     parts.push(
       tint(new THREE.OctahedronGeometry(1).scale(0.34, 0.06, 0.15)
-        .rotateY(side * 0.58).translate(-0.66, 0.01, 0.14 * side), 0x88aac1, 0xf7ffff),
+        .rotateY(side * 0.58).translate(-0.66, 0.01, 0.14 * side), 0xa3a1a0, 0xffffff),
       tint(new THREE.OctahedronGeometry(1).scale(0.41, 0.065, 0.19)
-        .rotateY(side * 0.83).translate(-0.12, -0.14, side * 0.55), 0x86b1be, 0xffffff),
+        .rotateY(side * 0.83).translate(-0.12, -0.14, side * 0.55), 0xa3a1a0, 0xffffff),
     );
   }
   parts.push(tint(new THREE.OctahedronGeometry().scale(0.26, 0.27, 0.10)
-    .rotateZ(0.54).translate(-0.14, 0.43, 0), 0x82a2ba, 0xffffff));
+    .rotateZ(0.54).translate(-0.14, 0.43, 0), 0xa3a1a0, 0xffffff));
   return join(parts);
 }
 
@@ -65,8 +65,8 @@ export function organismEyes() {
   const parts: Geometry[] = [];
   for (const side of [-1, 1]) {
     parts.push(
-      ovoid([0.17, 0.18, 0.17], [0.55, 0.18, 0.43 * side], 0xfff9da),
-      ovoid([0.132, 0.142, 0.12], [0.62, 0.20, 0.5 * side], 0x061728),
+      ovoid([0.17, 0.18, 0.17], [0.55, 0.18, 0.43 * side], 0xf8f6f2),
+      ovoid([0.132, 0.142, 0.12], [0.62, 0.20, 0.5 * side], 0x141316),
       ovoid([0.047, 0.047, 0.047], [0.69, 0.263, 0.57 * side], 0xffffff, 5),
     );
   }
@@ -74,13 +74,13 @@ export function organismEyes() {
 }
 
 export function sprout() {
-  const parts = [tint(new THREE.IcosahedronGeometry(0.35), 0xb6ef91, 0xffffcf)];
+  const parts = [tint(new THREE.IcosahedronGeometry(0.35), 0xd6dcc4, 0xf4f2e4)];
   for (let i = 0; i < 5; i++) {
     const angle = i * (2 * Math.PI / 5);
     const leaf = new THREE.OctahedronGeometry()
       .scale(0.33, 0.55, 0.18)
       .translate(0, 0.40, 0);
-    parts.push(tint(leaf, 0x388275, 0xe6ffc2)
+    parts.push(tint(leaf, 0x6f7f68, 0xe2e8d2)
       .rotateX(i % 2 === 0 ? 1.17 : 1.94)
       .rotateY(angle));
   }
@@ -89,8 +89,8 @@ export function sprout() {
 
 export function remains() {
   return join([
-    tint(new THREE.IcosahedronGeometry(0.78), 0x995836, 0xffdf9a),
-    tint(new THREE.OctahedronGeometry().scale(0.80, 0.95, 0.79), 0xc26a28, 0xfff2ca),
+    tint(new THREE.IcosahedronGeometry(0.78), 0x8a6a52, 0xe0cfae),
+    tint(new THREE.OctahedronGeometry().scale(0.80, 0.95, 0.79), 0xa07650, 0xeee0c4),
   ]);
 }
 
@@ -154,7 +154,7 @@ export function visionCap(halfAngle: number, fovea: number) {
   const line = (points: THREE.Vector3[], opacity: number) => {
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
     const material = new THREE.LineBasicMaterial({
-      color: 0x87fff4, transparent: true, opacity, depthWrite: false,
+      color: 0xf1efec, transparent: true, opacity, depthWrite: false,
     });
     cap.add(new THREE.Line(geometry, material));
   };
@@ -173,7 +173,7 @@ export function visionCap(halfAngle: number, fovea: number) {
   const shell = new THREE.SphereGeometry(1, 64, 32, 0, Math.PI * 2, 0, outer);
   shell.rotateZ(-Math.PI / 2);
   cap.add(new THREE.Mesh(shell, new THREE.MeshBasicMaterial({
-    color: 0x58f6da, transparent: true, opacity: 0.063, side: THREE.DoubleSide, depthWrite: false,
+    color: 0xf1efec, transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false,
   })));
   return cap;
 }

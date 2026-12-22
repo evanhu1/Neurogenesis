@@ -1,6 +1,7 @@
 import type { OutcomeRates } from '../../types';
 import { Facts, Section } from '../../ui/controls';
 import { int, num, percent } from '../../ui/format';
+import { SERIES } from '../../ui/colors';
 import { TimeChart } from '../../ui/TimeChart';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
@@ -16,9 +17,9 @@ export function BehaviorTab({ worldName, revision, active }: ReadProps) {
   if (!intervals.length) return <p className="text-mist">Run or advance the world to record its first outcomes.</p>;
   const turns = intervals.map(row => row.tick);
   const shadeFrom = intervals.findIndex(row => row.tick > card.window_start_tick);
-  const chart = (title: string, key: keyof OutcomeRates, note: string, color: string, format: (v: number | null) => string) => (
+  const chart = (title: string, key: keyof OutcomeRates, note: string, format: (v: number | null) => string) => (
     <TimeChart title={title} note={note} turns={turns} shadeFrom={shadeFrom} format={format} current={format(card[key])}
-      series={[{ name: title, color, values: intervals.map(row => row[key]) }]} />
+      series={[{ name: title, color: SERIES, values: intervals.map(row => row[key]) }]} />
   );
   return (
     <div className="space-y-8">
@@ -29,15 +30,15 @@ export function BehaviorTab({ worldName, revision, active }: ReadProps) {
       </p>
       <Section title="Meals" aside="per 1,000 organism turns">
         <div className="space-y-5">
-          {chart('Plants', 'plant_consumption_rate', int(counts.plant_meals) + ' eaten', '#4fae6c', perThousand)}
-          {chart('Live prey', 'prey_consumption_rate', int(counts.prey_meals) + ' eaten', '#d9743f', perThousand)}
-          {chart('Remains', 'carrion_consumption_rate', int(counts.carrion_meals) + ' eaten', '#4f9fdb', perThousand)}
+          {chart('Plants', 'plant_consumption_rate', int(counts.plant_meals) + ' eaten', perThousand)}
+          {chart('Live prey', 'prey_consumption_rate', int(counts.prey_meals) + ' eaten', perThousand)}
+          {chart('Remains', 'carrion_consumption_rate', int(counts.carrion_meals) + ' eaten', perThousand)}
         </div>
       </Section>
       <Section title="Choices and survival">
         <div className="space-y-5">
-          {chart('Attacks when prey is in reach', 'attack_opportunity_rate', '', '#d9743f', percent)}
-          {chart(`Young that reach age ${card.survival_age}`, 'offspring_survival_rate', '', '#4f9fdb', percent)}
+          {chart('Attacks when prey is in reach', 'attack_opportunity_rate', '', percent)}
+          {chart(`Young that reach age ${card.survival_age}`, 'offspring_survival_rate', '', percent)}
         </div>
       </Section>
       <Section title="Totals">
