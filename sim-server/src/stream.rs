@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use tracing::{error, warn};
 
 const AHEAD: u32 = 8;
-const GOODBYE: Duration = Duration::from_secs(5);
+const GOODBYE: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
 pub(super) struct StreamQuery {

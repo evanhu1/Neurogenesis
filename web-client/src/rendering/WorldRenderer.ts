@@ -37,6 +37,9 @@ const FULL_PLANT = 300;
 const PLACE = 10;
 const CALL_REACH = 3;
 const STILL = 1e-6;
+const TRAIL = 22;
+const FLASH = 6;
+const STAIN = 10;
 
 const intentColors = Object.fromEntries(Object.entries(INTENTS)
   .map(([intent, { color }]) => [intent, new THREE.Color(color)])) as Record<Intent, THREE.Color>;
@@ -192,7 +195,8 @@ export class WorldRenderer {
       if (this.temp.lengthSq() < STILL) continue;
       const dash = THREE.MathUtils.smoothstep(o.thrust, 0.85, 1);
       this.color.copy(intentColors[intentOf(o)]).lerp(PALE, 0.6 * dash);
-      this.trails.add(this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + dash), world.turn);
+      this.trails.add(this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + 0.5 * dash),
+        world.turn, THREE.MathUtils.lerp(TRAIL, FLASH, dash));
     }
     const seen = this.newestFood;
     for (let i = world.foods.length - 1; i >= 0 && world.foods[i].id > seen; i--) {
@@ -207,7 +211,7 @@ export class WorldRenderer {
     this.position.fromArray(at);
     for (let i = 0; i < 7; i++) {
       this.temp.set(Math.sin(i * 2.4 + turn), Math.cos(i * 1.7 + turn), Math.sin(i * 4.1 + 2 * turn)).setLength(reach);
-      this.trails.add(this.position, this.temp, BLOOD, 0.04, turn);
+      this.trails.add(this.position, this.temp, BLOOD, 0.04, turn, STAIN);
     }
   }
 
