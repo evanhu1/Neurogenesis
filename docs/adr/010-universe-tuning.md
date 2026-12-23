@@ -37,11 +37,11 @@ reproduction, its own group of constants.
 
 | Part | Decides | Today | Constants |
 | --- | --- | --- | --- |
-| Environment | World size, first food, regrowth, what a body leaves behind | `Meadow` | `environment` |
-| Genome | Founders, valid genomes, body and eyes, the traits reports show | `OrganismGenome` | `genome` |
-| Organism | Living costs, sensing, choosing, healing, eating, being hit | `kernel::Organism` | `organism` |
-| Brain | Senses in, five motor drives out; learning; upkeep | `BrainState` | `brain` |
-| Reproduction | When and where to split, the energy given, the child's genome | `Splitting` | none |
+| Environment | World size, sunlight, vents, plankton, what a body leaves behind | `Sea` | `environment` |
+| Genome | Founders, valid genomes, body, diet and scent, the traits reports show | `OrganismGenome` | `genome` |
+| Organism | Living costs, sensing, steering, digesting, healing, biting | `kernel::Organism` | `organism` |
+| Brain | Senses in, five motor drives and four wants out; learning; upkeep | `BrainState` | `brain` |
+| Reproduction | When and where to split, the energy given, whose genes the child mixes | `Splitting` | none |
 | Mutation | How a genome changes at birth | `MutationRates` | `mutation` |
 
 [`lib.rs`](../../universe/src/lib.rs) names the type that fills each part, and
@@ -54,8 +54,9 @@ pub type Brain = Reflex;
 
 `parts/mod.rs` also holds the plain data every part and tool shares: `Life`,
 `Senses`, `Drives`, `MotorCommand` and `Food`. An organism always has health,
-eyes, a mouth and five motors. It need not have neurons: `Brain::network`
-returns a neural network only if there is one.
+a gut, a mouth, five motors and a want for each of the four signals it can
+follow: food, its own kind, threats and light. It need not have neurons:
+`Brain::network` returns a neural network only if there is one.
 
 The commands, reports, server and browser read a universe only through these
 traits and shared data. Trait names come from `Genome::TRAITS`. The Brain
@@ -124,3 +125,4 @@ gain that comes with a boom as unproven. A score can be negative.
 | Starting universe | 1–4 | 1,500 | 3.0 | 109,501 | Per seed 4, 4, 1, 3 |
 | Six standard parts | 1–4 | 1,500 | 3.0 | 114,614 | Same behavior, reorganized |
 | Changeable settings | 1–8 | 1,500 | 2.5 | 114,698 | Same behavior; `run --set` needs one more method |
+| Early ocean | 1–8 | 1,500 | 0.0 | 137,928 | Smell, wake and light replace eyes, and neighbors of like scent mix genes. Escape reactions evolve by turn 24,000, but a generation takes 240 turns, too long for a new kind to prove itself in 1,500 |

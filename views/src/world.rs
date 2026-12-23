@@ -3,8 +3,7 @@ use crate::{checkpoint, output::Format, ReadCtx};
 use anyhow::{anyhow, ensure, Result};
 use kernel::{override_settings, resolve_settings};
 use metrics::{
-    ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger,
-    LineageHistory, Lives,
+    ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger, Lives,
 };
 use std::cell::OnceCell;
 use std::io::BufReader;
@@ -117,7 +116,6 @@ impl World {
             sim.universe().action_records(),
             sim.items().len(),
         ));
-        rec.lineages.observe(delta.turn, sim.organisms());
         if let Some(lives) = &mut rec.lives {
             lives.observe(&delta);
             for event in &delta.reproduction_events {
@@ -135,7 +133,6 @@ pub(super) struct Recorder {
     pub(super) intervals: IntervalSeries,
     pub(super) gene_means_at_start: std::collections::BTreeMap<String, f64>,
     pub(super) samples: Vec<EcoSample>,
-    pub(super) lineages: LineageHistory,
     pub(super) lives: Option<Lives>,
     pub(super) changes: Vec<(u64, String)>,
     pub(super) started_turn: u64,
@@ -155,7 +152,6 @@ impl Recorder {
             intervals: IntervalSeries::new(report_every),
             gene_means_at_start: means(sim.organisms()),
             samples: Vec::new(),
-            lineages: LineageHistory::new(started_turn, sim.organisms()),
             lives: None,
             changes: Vec::new(),
             started_turn,

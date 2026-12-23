@@ -1,8 +1,8 @@
 use crate::space::{Body, Space};
 use crate::{
-    wrap, Changes, EntityId, Item, ItemId, Organism, OrganismFacing, OrganismId, OrganismMove,
-    OrganismOf, Orientation, RemovedEntityPosition, ReproductionEvent, RgbColor, SimError,
-    SpeciesId, TickDelta, Universe, Vec3, ITEM_RADIUS, ORGANISM_RADIUS,
+    wrap, Changes, EntityId, Item, ItemDrift, ItemId, Organism, OrganismFacing, OrganismId,
+    OrganismMove, OrganismOf, Orientation, RemovedEntityPosition, ReproductionEvent, RgbColor,
+    SimError, TickDelta, Universe, Vec3, ITEM_RADIUS, ORGANISM_RADIUS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +15,12 @@ pub struct Newborn<G, L> {
     pub genome: G,
     pub life: L,
 }
+
+type Scene<'a, U> = (
+    &'a mut [OrganismOf<U>],
+    &'a [Item<<U as Universe>::Kind>],
+    &'a Space,
+);
 
 const STRANGERS: usize = 64;
 
@@ -125,8 +131,8 @@ impl<U: Universe> World<U> {
         &mut self.organisms
     }
 
-    pub fn organisms_in_space(&mut self) -> (&mut [OrganismOf<U>], &Space) {
-        (&mut self.organisms, &self.space)
+    pub fn organisms_in_space(&mut self) -> Scene<'_, U> {
+        (&mut self.organisms, &self.items, &self.space)
     }
 
     pub fn items(&self) -> &[Item<U::Kind>] {
@@ -166,21 +172,20 @@ impl<U: Universe> World<U> {
     }
 
     pub fn found(&mut self, founder: Newborn<U::Genome, U::Life>) -> OrganismId {
-        let id = OrganismId(self.next_organism_id);
-        self.settle(founder, SpeciesId(id.0), 0)
+        self.settle(founder, 0)
     }
 
     pub fn birth(&mut self, parent: usize, child: Newborn<U::Genome, U::Life>) -> OrganismId {
         let child = self.inherit(child);
         let energy = child.energy;
         let novel = child.genome != self.organisms[parent].genome;
-        let (species, generation) = {
+        let generation = {
             let parent = &mut self.organisms[parent];
             parent.energy -= energy;
             parent.reproductions_count += 1;
-            (parent.species_id, parent.generation.saturating_add(1))
+            parent.generation.saturating_add(1)
         };
-        let child_id = self.settle(child, species, generation);
+        let child_id = self.settle(child, generation);
         if novel {
             self.current.changes.novel_births.push(child_id);
         }
@@ -190,7 +195,6 @@ impl<U: Universe> World<U> {
             .reproduction_events
             .push(ReproductionEvent {
                 parent_id: parent.id,
-                parent_species_id: parent.species_id,
                 parent_age_turns: parent.age_turns,
                 parent_generation: parent.generation,
                 investment_energy: energy,
@@ -220,18 +224,12 @@ impl<U: Universe> World<U> {
         child
     }
 
-    fn settle(
-        &mut self,
-        newborn: Newborn<U::Genome, U::Life>,
-        species: SpeciesId,
-        generation: u64,
-    ) -> OrganismId {
+    fn settle(&mut self, newborn: Newborn<U::Genome, U::Life>, generation: u64) -> OrganismId {
         debug_assert!(!self.space.blocked(newborn.position, ORGANISM_RADIUS));
         let id = OrganismId(self.next_organism_id);
         self.next_organism_id += 1;
         let organism = Organism {
             id,
-            species_id: species,
             position: newborn.position,
             generation,
             age_turns: 0,
@@ -300,6 +298,19 @@ impl<U: Universe> World<U> {
         item
     }
 
+    pub fn drift(&mut self, index: usize, to: Vec3) {
+        let item = &mut self.items[index];
+        let (id, from) = (item.id, item.position);
+        item.position = to;
+        self.space.relocate(from, to, EntityId::Item(id));
+        self.current.changes.drifts.push(ItemDrift { id, to });
+    }
+
+    pub fn nibble(&mut self, id: ItemId, energy: f32) {
+        let index = self.item_index(id).expect("indexed item");
+        self.items[index].energy -= energy;
+    }
+
     fn remember_removal(&mut self, entity_id: EntityId, position: Vec3) {
         let removed = &mut self.current.changes.removed_positions;
         removed.push(RemovedEntityPosition {
@@ -333,6 +344,7 @@ impl<U: Universe> World<U> {
             removed_positions,
             reproduction_events,
             novel_births,
+            drifts,
         } = std::mem::take(&mut self.current.changes);
         TickDelta {
             turn: self.turn,
@@ -342,6 +354,7 @@ impl<U: Universe> World<U> {
             removed_positions,
             reproduction_events,
             novel_births,
+            drifts,
             items_added: self.items[self.items.partition_point(|i| i.id.0 < first)..].to_vec(),
             metrics: self.metrics.clone(),
         }

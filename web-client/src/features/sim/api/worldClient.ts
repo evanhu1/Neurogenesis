@@ -4,25 +4,20 @@ import type {
   ApiRunToRequest,
   ApiStepRequest,
   ApiStreamFrame,
-  ApiWorldResponse,
-  ApiWorldSnapshot,
   EcoView,
   FindField,
   FindResult,
   GenomeView,
-  LineageView,
+  GenerationsView,
   ScorecardView,
   SeriesColumn,
   StreamControl,
   StreamFrame,
   TimeseriesData,
+  WorldResponse,
+  WorldSnapshot,
 } from '../../../types';
-import {
-  normalizeOrganismDetail,
-  normalizeStreamFrame,
-  normalizeWorldResponse,
-  normalizeWorldSnapshot,
-} from '../../../protocol';
+import { normalizeOrganismDetail, normalizeStreamFrame } from '../../../protocol';
 
 const apiBase = import.meta.env.VITE_API_BASE ?? 'http://127.0.0.1:8080';
 const wsBase = apiBase.replace(/^http/, 'ws');
@@ -69,21 +64,17 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 
 export const worldClient = {
   listWorlds: () => request<string[]>('/worlds'),
-  createWorld: (params: ApiNewWorldRequest) =>
-    request<ApiWorldResponse>('/worlds', params).then(normalizeWorldResponse),
-  getSnapshot: (name: string) =>
-    request<ApiWorldSnapshot>(worldPath(name, 'snapshot')).then(normalizeWorldSnapshot),
+  createWorld: (params: ApiNewWorldRequest) => request<WorldResponse>('/worlds', params),
+  getSnapshot: (name: string) => request<WorldSnapshot>(worldPath(name, 'snapshot')),
   step: (name: string, count: number) =>
-    request<ApiWorldResponse>(worldPath(name, 'step'), { count } satisfies ApiStepRequest)
-      .then(normalizeWorldResponse),
+    request<WorldResponse>(worldPath(name, 'step'), { count } satisfies ApiStepRequest),
   runTo: (name: string, turn: number) =>
-    request<ApiWorldResponse>(worldPath(name, 'run-to'), { turn } satisfies ApiRunToRequest)
-      .then(normalizeWorldResponse),
+    request<WorldResponse>(worldPath(name, 'run-to'), { turn } satisfies ApiRunToRequest),
   getOrganism: (name: string, id: number) =>
     request<ApiOrganismDetail>(worldPath(name, `organism/${id}`)).then(normalizeOrganismDetail),
   getScorecard: (name: string) => request<ScorecardView>(worldPath(name, 'scorecard')),
   getEco: (name: string) => request<EcoView>(worldPath(name, 'eco')),
-  getLineage: (name: string) => request<LineageView>(worldPath(name, 'lineage')),
+  getGenerations: (name: string) => request<GenerationsView>(worldPath(name, 'generations')),
   getGenome: (name: string) => request<GenomeView>(worldPath(name, 'genome')),
   getTimeseries: (name: string, cols?: readonly SeriesColumn[], last?: number) =>
     request<TimeseriesData>(worldPath(name, 'timeseries', {

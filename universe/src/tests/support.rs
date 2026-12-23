@@ -1,6 +1,5 @@
 use super::*;
 use crate::organism::refresh_base_metabolic_cost;
-use kernel::SpeciesId;
 
 pub(crate) trait IntoEnergy {
     fn into_energy(self) -> f32;
@@ -44,6 +43,10 @@ pub(crate) fn stable_test_config() -> Settings {
             food_regrowth_jitter: 2,
             food_fertility_threshold: 0.6,
             food_fertility_jitter_strength: 1.0,
+            corpse_rot_rate: 0.0,
+            water_clarity: 1e6,
+            day_length: 1_000_000,
+            vents: 0,
         },
         genome: GenomeSettings {
             num_neurons: 1,
@@ -60,12 +63,10 @@ pub(crate) fn stable_test_config() -> Settings {
         },
         organism: OrganismSettings {
             interaction_fov_deg: 90.0,
-            vision_distance: 2,
             passive_metabolism_cost_per_unit: 0.005,
             body_mass_metabolic_cost_coeff: 1.0,
             motor_energy_cost: 1.0,
             force_random_actions: false,
-            consume_on_kill: false,
         },
         brain: LearningSettings {
             runtime_plasticity_enabled: true,
@@ -88,13 +89,7 @@ fn forced_brain_with_action(
     preferred_action: Option<(ActionType, f32)>,
     confidence: f32,
 ) -> BrainState {
-    let sensory = vec![make_sensory_neuron(
-        0,
-        SensoryReceptor::Vision {
-            receptor: 0,
-            channel: VisionChannel::Green,
-        },
-    )];
+    let sensory = vec![make_sensory_neuron(0, SensoryReceptor::Food)];
     let inter_id = NeuronId(1000);
     let inter_bias = confidence;
     let inter_synapses: Vec<SynapseEdge> = ActionType::ALL
@@ -109,7 +104,6 @@ fn forced_brain_with_action(
                 _ => 0.0,
             },
             eligibility: 0.0,
-            pending_coactivation: 0.0,
         })
         .collect();
     let synapse_count = inter_synapses.len() as u32;
@@ -164,14 +158,13 @@ pub(crate) fn make_single_action_organism(
     life.max_health = initial_energy;
     OrganismState {
         id: OrganismId(id),
-        species_id: SpeciesId(id),
         position,
         generation: 0,
         age_turns: 0,
         facing,
         energy: initial_energy,
         reproductions_count: 0,
-        color: genome.lifecycle.body_color,
+        color: genome.lifecycle.scent,
         genome,
         life,
     }

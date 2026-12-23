@@ -85,24 +85,16 @@ impl parts::Brain for BrainState {
         if !settings.runtime_plasticity_enabled {
             return;
         }
-        let genes = &genome.plasticity;
-        let eta = settings.effective_eta(genes.hebb_eta_gain, age);
-        plasticity::compute_pending_coactivations(self, eta, scratch);
-        plasticity::apply_runtime_weight_updates(self, genes, age, settings);
+        plasticity::learn(self, &genome.plasticity, age, settings, scratch);
     }
 
     fn upkeep(&self) -> f32 {
-        self.inter.len() as f32 + self.sensory.len() as f32
+        let sensing = self.sensory.iter().filter(|s| !s.synapses.is_empty());
+        (self.inter.len() + sensing.count()) as f32
     }
 
     fn valid(&self, genome: &OrganismGenome, settings: &LearningSettings) -> bool {
-        let receptors = genome.topology.visual_receptors.len() as u32;
-        let sighted = self.sensory.iter().all(|n| match n.receptor {
-            SensoryReceptor::Vision { receptor, .. } => receptor < receptors,
-            _ => true,
-        });
-        sighted
-            && topology::valid_layout(self)
+        topology::valid_layout(self)
             && (genome.plasticity.hebb_eta_gain * settings.juvenile_eta_scale).is_finite()
     }
 
@@ -136,7 +128,7 @@ pub(crate) fn fast_tanh(x: f32) -> f32 {
 pub struct BrainScratch {
     pub(crate) inter_inputs: Vec<f32>,
     pub(crate) prev_inter: Vec<f32>,
-    pub(crate) inter_activations: Vec<f32>,
+    pub(crate) inter_deviations: Vec<f32>,
 }
 
 impl BrainScratch {
@@ -144,7 +136,7 @@ impl BrainScratch {
         Self {
             inter_inputs: Vec::with_capacity(32),
             prev_inter: Vec::with_capacity(32),
-            inter_activations: Vec::with_capacity(32),
+            inter_deviations: Vec::with_capacity(32),
         }
     }
 

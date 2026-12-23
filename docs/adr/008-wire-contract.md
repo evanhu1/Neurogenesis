@@ -5,8 +5,8 @@
 ## Context
 
 The server sends a full population snapshot, ordered updates and focused
-organism details. The browser derives extra information such as species counts
-and expands the compact vitals tuple. Numeric IDs already have the same JSON
+organism details. The browser expands the compact vitals tuple and moves the
+reproduction flag onto the organism. Numeric IDs already have the same JSON
 representation in each layer. Parallel sets of generic ID declarations made it
 hard to see which values actually change at the boundary.
 
@@ -33,7 +33,7 @@ Derive TypeScript request keys and the Find hint from those checked lists.
 Keep free-form predicates as input to the Rust expression parser. The
 search table selects positions in addition to the CLI defaults.
 
-Keep saved scorecard, ecology, genome and lineage reports typed through
+Keep saved scorecard, ecology, genome and generation reports typed through
 the view layer. The text and JSON paths share their statistics. JSON output
 retains its sorted keys and final newline for file and command consumers.
 A missing trajectory is null. Its explanatory note is absent when the

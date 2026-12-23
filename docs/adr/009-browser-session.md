@@ -51,27 +51,17 @@ The layer toggles share one immutable default with the renderer. The brain
 renderer computes its node positions and outgoing connections once for
 each new set of inputs. Pan, zoom and resize reuse that layout.
 
-The interface and the space around the organisms are neutral. Color carries
-information only: lineage, sensed channels, the followed or primary item, and
-one contrast hue for deaths, attacks and inhibition. Distant bodies fade into
-the background. The renderer softens body colors for display. The simulation
-and the vision readings keep the true values.
+The interface is neutral. Color carries information only: diet and scent,
+what an organism is doing, sensed signals, the followed or primary item,
+and one contrast hue for deaths, attacks and inhibition. The world is water:
+sunlight fades with depth and distant bodies fade into the blue. Body shape
+and hue show diet, and scent varies the hue. The simulation keeps the true
+values.
 
-Mean body colors were tried for lineages and rejected. Evolution produces
-near-identical hues that no contrast rule can separate. The session gives the
-leading lineages one of eight fixed palette slots instead. A lineage needs two
-percent of the population to earn a slot and keeps it when it shrinks or dies.
-A leader without a slot takes the smallest holder's once it is a quarter
-larger, which prevents flicker. All other lineages share one neutral. Bands
-stack in slot order because the palette separates neighboring slots under
-color vision deficiency. The chart shows shares, since population size has its
-own chart.
-
-The world file records lineage counts. It starts with a sample every ten
-turns and doubles the spacing whenever it would exceed 256 samples, which
-bounds its size and spans the whole recording. The lineage report returns
-lineages that ever held two percent. The browser replays that history when it
-opens a world so that colors include past leaders, then follows live counts.
+The browser once tracked founder lineages: who descends from which founder.
+Founder lines always merge into one, so the chart ended as a single band while
+the living went on diverging. It was removed. `cli kinds` reports descent by
+the kinds that inheritance made successful.
 
 A pending file operation names its command so the controls can say what is
 happening. If the server cannot be reached on startup, keep the remembered

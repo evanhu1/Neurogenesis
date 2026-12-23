@@ -90,9 +90,9 @@ fn organism_json(ctx: &ReadCtx, o: &OrganismState) -> Value {
             "motors": rec.motors,
             "moved": rec.moved,
             "mouth_succeeded": rec.mouth_succeeded,
-            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost,
+            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost * o.life.length.powi(2),
             "reproduction_available": rec.reproduction_available,
-            "food_in_range": rec.food_in_range,
+            "food_in_reach": rec.food_in_reach,
             "prey_in_reach": rec.prey_in_reach,
             "meal": rec.meal,
         })
@@ -100,7 +100,7 @@ fn organism_json(ctx: &ReadCtx, o: &OrganismState) -> Value {
     json!({
         "position": o.position, "forward": o.facing.forward(), "energy": o.energy,
         "health": o.life.health, "max_health": o.life.max_health, "age": o.age_turns,
-        "generation": o.generation, "species": o.species_id,
+        "generation": o.generation,
         "plants": o.life.plant_consumptions_count, "prey": o.life.prey_consumptions_count,
         "reproductions": o.reproductions_count,
         "reproduction_ready": universe.reproduction_ready(ctx.sim.world(), o),
@@ -115,12 +115,11 @@ fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Res
     let universe = ctx.sim.universe();
     writeln!(
         out,
-        "now: energy {}, health {}/{}, generation {}, founder line {}, at {:.2} facing {:.2}, {} to split",
+        "now: energy {}, health {}/{}, generation {}, at {:.2} facing {:.2}, {} to split",
         num(o.energy.into()),
         num(o.life.health.into()),
         num(o.life.max_health.into()),
         o.generation,
-        o.species_id.0,
         o.position,
         o.facing.forward(),
         if universe.reproduction_ready(ctx.sim.world(), o) {
@@ -139,7 +138,7 @@ fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Res
         let inputs: Vec<_> = active
             .map(|s| {
                 let value = num(s.neuron.activation.into());
-                format!("{} {value}", receptor_label(&s.receptor))
+                format!("{:?} {value}", s.receptor)
             })
             .collect();
         writeln!(out, "inputs, zeros left out: {}", inputs.join(", "))?;
@@ -159,7 +158,7 @@ fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Res
             rec.moved,
             rec.meal
                 .map_or("nothing".into(), |meal| format!("{meal:?}")),
-            rec.food_in_range,
+            rec.food_in_reach,
             rec.prey_in_reach
         )?;
     }
@@ -219,7 +218,7 @@ fn sensory_rows(brain: &BrainState) -> Vec<Value> {
         .iter()
         .map(|sensor| {
             json!({
-                "receptor": receptor_label(&sensor.receptor),
+                "receptor": format!("{:?}", sensor.receptor),
                 "activation": round3(sensor.neuron.activation),
             })
         })
@@ -230,7 +229,7 @@ fn write_sensor(out: &mut impl Write, sensor: &SensoryNeuronState) -> std::io::R
     writeln!(
         out,
         "    {:<22} {:>7.3}",
-        receptor_label(&sensor.receptor),
+        format!("{:?}", sensor.receptor),
         sensor.neuron.activation
     )
 }
@@ -248,27 +247,9 @@ fn neuron_label(id: NeuronId) -> String {
         return format!("i{index}");
     }
     if let Some(r) = SensoryReceptor::from_neuron_id(id) {
-        return format!("s:{}", receptor_label(&r));
+        return format!("s:{r:?}");
     }
     format!("s#{}", id.0)
-}
-
-fn receptor_label(r: &SensoryReceptor) -> String {
-    match r {
-        SensoryReceptor::Vision { receptor, channel } => {
-            format!("vis{receptor}:{}", channel_label(*channel))
-        }
-        SensoryReceptor::Energy => "Energy".into(),
-        SensoryReceptor::Health => "Health".into(),
-    }
-}
-
-fn channel_label(c: VisionChannel) -> &'static str {
-    match c {
-        VisionChannel::Red => "R",
-        VisionChannel::Green => "G",
-        VisionChannel::Blue => "B",
-    }
 }
 
 fn all_edges(network: &BrainState) -> Vec<&SynapseEdge> {
@@ -388,7 +369,6 @@ fn brain_synapses(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) ->
                     "post": neuron_label(e.post_neuron_id),
                     "weight": round3(e.weight),
                     "eligibility": round3(e.eligibility),
-                    "pending": round3(e.pending_coactivation),
                 })
             })
             .collect();
@@ -400,12 +380,11 @@ fn brain_synapses(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) ->
     for e in &edges {
         writeln!(
             out,
-            "  {:<20} -> {:<14} weight={:>7.3} elig={:>7.3} pending={:>7.3}",
+            "  {:<20} -> {:<14} weight={:>7.3} elig={:>7.3}",
             neuron_label(e.pre_neuron_id),
             neuron_label(e.post_neuron_id),
             e.weight,
-            e.eligibility,
-            e.pending_coactivation
+            e.eligibility
         )?;
     }
     Ok(())

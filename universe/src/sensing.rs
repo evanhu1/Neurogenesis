@@ -1,29 +1,336 @@
-use crate::parts::Genome as _;
+use crate::organism::{blend, GAPE};
+use crate::parts::{
+    lure, ActionType, Food, FoodKind, Genome as _, Limits, Presence, Senses, SensoryReceptor,
+    Signal, Smell, Smells, Surroundings, Thing,
+};
+use crate::vicinity::{Near, Sensor, Trace, Tracer, Vicinity};
 use crate::OrganismState;
-use kernel::{vectorized, EntityId, Nearby, Space, Vec3};
+use kernel::{vectorized, Vec3, Vec4};
+use rayon::prelude::*;
+use std::iter::chain;
 
-#[derive(Default)]
-pub(crate) struct VisionScratch {
-    pub(crate) sight: Vec<Vec3>,
-    nearby: Nearby,
-    gains: Vec<f32>,
-}
+const RANGE: f32 = 9.0;
+const STRONG_SCENT: f32 = 30.0;
+const STRONG_WAKE: f32 = 0.05;
+const STRANGENESS: f32 = 4.0;
+const ELBOW_ROOM: f32 = 3.0;
+const COHESION: f32 = 0.5;
+const BODIES_PER_TASK: usize = 16;
+const TRAITS: usize = 13;
 
-pub(crate) fn look(
-    o: &OrganismState,
-    space: &Space,
-    range: f32,
-    scratch: &mut VisionScratch,
-) -> bool {
+pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -> (Senses, Smells) {
     #[cfg(feature = "profiling")]
     let started = std::time::Instant::now();
-    let food_in_range = scan(o, space, range, scratch);
-    #[cfg(feature = "profiling")]
-    crate::profiling::record_brain_stage(
-        crate::profiling::BrainStage::ScanAhead,
-        started.elapsed(),
+    let mut smells = Smells::default();
+    let inward = o.facing.0.inverse();
+    let Traces {
+        forage,
+        prey,
+        kin,
+        company,
+        threat,
+        ..
+    } = traces;
+    let mut smell = |signal: Signal, total: f32, strength: f32, way: Vec3| {
+        let pull = inward * way * saturate(strength);
+        smells[signal as usize] = Smell {
+            level: saturate(total),
+            ahead: pull.x,
+            right: pull.z,
+            up: pull.y,
+        };
+    };
+    let food = if prey.strongest > forage.strongest {
+        prey
+    } else {
+        forage
+    };
+    smell(
+        Signal::Food,
+        forage.total + prey.total,
+        food.strongest,
+        food.source.normalize_or_zero(),
     );
-    food_in_range
+    smell(Signal::Kin, kin.total, kin.strongest, *company);
+    smell(
+        Signal::Threat,
+        threat.total,
+        threat.strongest,
+        threat.source.normalize_or_zero(),
+    );
+    let light = around.sunlight.at(o.position);
+    let shy = o.life.drives[ActionType::WantLight.index()] < 0.0;
+    let glare = if shy { light } else { 1.0 - light };
+    let sky = inward * Vec3::Y * glare;
+    smells[Signal::Light as usize] = Smell {
+        level: light,
+        ahead: sky.x,
+        right: sky.z,
+        up: sky.y,
+    };
+    let mut senses = Senses::default();
+    for (sense, smell) in senses.iter_mut().zip(&smells) {
+        *sense = smell.level;
+    }
+    let mut feel = |receptor: SensoryReceptor, value| senses[receptor as usize] = value;
+    let (signal, want) = lure(&o.life.drives, &smells);
+    feel(
+        SensoryReceptor::Course,
+        want * smells[signal as usize].ahead,
+    );
+    feel(SensoryReceptor::Energy, energy_signal(o));
+    feel(
+        SensoryReceptor::Fullness,
+        o.life.gut / o.life.max_health.max(1.0),
+    );
+    feel(SensoryReceptor::Health, health_signal(o));
+    feel(SensoryReceptor::Pain, pain_signal(o));
+    let genes = o.genome.body();
+    match around.touched(traces) {
+        Some(Thing::Food(food)) => feel(SensoryReceptor::Taste, genes.digests(food.kind)),
+        Some(Thing::Body(other)) => {
+            let mass = genes.body_mass as f32;
+            let likeness = likeness(blend(genes.scent), other.scent);
+            let appetite = genes.digests(FoodKind::Corpse) * (1.0 - likeness);
+            feel(SensoryReceptor::Taste, -appetite);
+            feel(SensoryReceptor::Likeness, likeness);
+            feel(
+                SensoryReceptor::Size,
+                (other.mass - mass) / (other.mass + mass),
+            );
+        }
+        None => {}
+    }
+    #[cfg(feature = "profiling")]
+    crate::profiling::record_brain_stage(crate::profiling::BrainStage::Sensing, started.elapsed());
+    (senses, smells)
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Traces {
+    forage: Trace,
+    prey: Trace,
+    kin: Trace,
+    company: Vec3,
+    threat: Trace,
+    nearest: f32,
+    pub touched: Option<u32>,
+}
+
+impl Traces {
+    pub fn alone_within(&self, distance: f32) -> bool {
+        self.nearest > distance * distance
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Nerves {
+    vicinity: Vicinity<TRAITS>,
+    traces: Vec<Traces>,
+}
+
+impl Nerves {
+    pub fn traces(&self) -> &[Traces] {
+        &self.traces
+    }
+
+    pub fn trace(
+        &mut self,
+        width: f32,
+        bodies: &[Presence],
+        foods: &[Food],
+        limits: &Limits,
+    ) -> &[Traces] {
+        let bodies_here = bodies.iter().map(|body| (body.position, traits(body)));
+        let foods_here = foods.iter().map(|food| (food.position, scents(food)));
+        self.vicinity
+            .chart(width, RANGE, bodies.len() + foods.len(), || {
+                chain(bodies_here.clone(), foods_here.clone())
+            });
+        let (vicinity, aim) = (&self.vicinity, limits.cos_squared());
+        bodies
+            .par_iter()
+            .with_min_len(BODIES_PER_TASK)
+            .map(|body| trace(body, vicinity, aim))
+            .collect_into_vec(&mut self.traces);
+        &self.traces
+    }
+}
+
+fn traits(body: &Presence) -> [f32; TRAITS] {
+    let [red, green, blue] = body.scent.to_array();
+    let [x, y, z] = body.heading.to_array();
+    let lightness = 1.0 / body.mass;
+    [
+        body.mass,
+        lightness,
+        body.appetite,
+        red,
+        green,
+        blue,
+        body.wake,
+        body.blood,
+        x,
+        y,
+        z,
+        0.0,
+        0.0,
+    ]
+}
+
+fn scents(food: &Food) -> [f32; TRAITS] {
+    let mut scents = [0.0; TRAITS];
+    let kind = match food.kind {
+        FoodKind::Plant => TRAITS - 2,
+        FoodKind::Corpse => TRAITS - 1,
+    };
+    scents[kind] = food.energy;
+    scents
+}
+
+#[inline(always)]
+fn dot(a: [Vec4; 3], b: [Vec4; 3]) -> Vec4 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline(always)]
+fn fade(d2: Vec4) -> Vec4 {
+    const SHRINK: f32 = 1.0 / (RANGE * RANGE);
+    let near = (Vec4::ONE - d2 * SHRINK).max(Vec4::ZERO);
+    near * near
+}
+
+struct Feelers<'a> {
+    me: &'a Presence,
+    aim: f32,
+    lightness: f32,
+    forage: Tracer,
+    prey: Tracer,
+    threat: Tracer,
+    kin: Tracer,
+    center: [Vec4; 3],
+    course: [Vec4; 3],
+    nearest: Vec4,
+    touched: Option<(f32, u32)>,
+}
+
+impl Sensor<TRAITS> for Feelers<'_> {
+    #[inline(always)]
+    fn feel(&mut self, near: Near<TRAITS>) {
+        const LOUDNESS: f32 = 1.0 / STRONG_WAKE;
+        const RICHNESS: f32 = 1.0 / STRONG_SCENT;
+        let Near { offset, d2, .. } = near;
+        let [mass, lightness, appetite, red, green, blue, wake, blood, x, y, z, plants, corpses] =
+            near.traits;
+        let (me, heading) = (self.me, [x, y, z]);
+        let scent = me.scent;
+        let differences = (red - scent.x).abs() + (green - scent.y).abs() + (blue - scent.z).abs();
+        let kin = (Vec4::ONE - STRANGENESS * differences).max(Vec4::ZERO);
+        let strange = Vec4::ONE - kin;
+        let edible = strain(mass * self.lightness);
+        let deadly = strain(lightness * me.mass);
+        let [edible, deadly, thin, close] = inverses([edible, deadly, Vec4::ONE + d2, d2]);
+        let faded = fade(d2) * thin;
+        let wake = wake * faded * LOUDNESS;
+        let forage = me.grazing * plants + me.appetite * corpses;
+        self.forage.add(forage * faded * RICHNESS, offset);
+        let flesh = edible * wake + blood * faded * RICHNESS;
+        self.prey.add(strange * flesh * me.appetite, offset);
+        let toward = (-dot(offset, heading)).max(Vec4::ZERO);
+        let aim = toward * toward * close;
+        self.threat
+            .add(strange * appetite * deadly * aim * aim * wake, offset);
+        let company = kin * wake;
+        self.kin.add(company, offset);
+        if me.sociable {
+            for axis in 0..3 {
+                self.center[axis] += company * offset[axis];
+                self.course[axis] += company * heading[axis];
+            }
+        }
+        self.nearest = self.nearest.min(d2);
+        let ahead = offset[0] * me.heading.x + offset[1] * me.heading.y + offset[2] * me.heading.z;
+        let facing = ahead.cmpgt(Vec4::ZERO) & (ahead * ahead).cmpge(self.aim * d2);
+        let mut reached = (facing & d2.cmple(Vec4::splat(me.reach * me.reach))).bitmask();
+        while reached != 0 {
+            let lane = reached.trailing_zeros() as usize;
+            reached &= reached - 1;
+            if self.touched.is_none_or(|(best, _)| d2[lane] < best) {
+                self.touched = Some((d2[lane], near.index[lane]));
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn strain(relative_mass: Vec4) -> Vec4 {
+    let squared = relative_mass * relative_mass * (1.0 / (GAPE * GAPE));
+    Vec4::ONE + squared * squared
+}
+
+#[inline(always)]
+fn inverses([a, b, c, d]: [Vec4; 4]) -> [Vec4; 4] {
+    let (ab, cd) = (a * b, c * d);
+    let inverse = Vec4::ONE / (ab * cd);
+    let (ab, cd) = (inverse * cd, inverse * ab);
+    [ab * b, ab * a, cd * d, cd * c]
+}
+
+vectorized! {
+    fn trace(me: &Presence, vicinity: &Vicinity<TRAITS>, aim: f32) -> Traces {
+        let mut feelers = Feelers {
+            me,
+            aim,
+            lightness: 1.0 / me.mass,
+            forage: Tracer::default(),
+            prey: Tracer::default(),
+            threat: Tracer::default(),
+            kin: Tracer::default(),
+            center: Default::default(),
+            course: Default::default(),
+            nearest: Vec4::splat(RANGE * RANGE),
+            touched: None,
+        };
+        vicinity.feel(me.position, RANGE, &mut feelers);
+        feelers.traces()
+    }
+}
+
+impl Feelers<'_> {
+    fn traces(&self) -> Traces {
+        let kin = self.kin.trace();
+        Traces {
+            forage: self.forage.trace(),
+            prey: self.prey.trace(),
+            kin,
+            company: self.company(&kin),
+            threat: self.threat.trace(),
+            nearest: self.nearest.min_element(),
+            touched: self.touched.map(|(_, index)| index),
+        }
+    }
+
+    fn company(&self, nearest: &Trace) -> Vec3 {
+        let (toward, distance) = nearest.source.normalize_and_length();
+        if !self.me.sociable || nearest.strongest <= 0.0 {
+            return toward;
+        }
+        let sum = |axes: [Vec4; 3]| Vec3::from_array(axes.map(Vec4::element_sum));
+        let center = sum(self.center).normalize_or_zero();
+        let course = sum(self.course) / nearest.total;
+        let apart = (1.0 - distance / ELBOW_ROOM).max(0.0);
+        let together = COHESION * center + (1.0 - COHESION) * course;
+        (1.0 - apart) * together - apart * toward
+    }
+}
+
+fn saturate(strength: f32) -> f32 {
+    strength / (strength + 1.0)
+}
+
+pub(crate) fn likeness(a: Vec3, b: Vec3) -> f32 {
+    let differences = (a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs();
+    (1.0 - STRANGENESS * differences).max(0.0)
 }
 
 pub(crate) fn energy_signal(o: &OrganismState) -> f32 {
@@ -35,89 +342,20 @@ pub(crate) fn health_signal(o: &OrganismState) -> f32 {
     (o.life.health / o.life.max_health.max(1.0)).clamp(0.0, 1.0)
 }
 
-vectorized! {
-    fn scan(o: &OrganismState, space: &Space, range: f32, scratch: &mut VisionScratch) -> bool {
-        let receptors = o.genome.receptors();
-        let sight = &mut scratch.sight;
-        sight.clear();
-        if receptors.is_empty() {
-            return false;
-        }
-        let nearby = &mut scratch.nearby;
-        space.gather(o.position, range, EntityId::Organism(o.id), nearby);
-        let count = nearby.count;
-        let [xs, ys, zs] = nearby.offsets.each_mut().map(|c| &mut c[..count]);
-        let [rs, gs, bs] = nearby.colors.each_mut().map(|c| &mut c[..count]);
-        let distances = &nearby.distances[..count];
-        for i in 0..count {
-            let divisor = distances[i].max(f32::EPSILON);
-            xs[i] /= divisor;
-            ys[i] /= divisor;
-            zs[i] /= divisor;
-            let falloff = (1.0 - distances[i] / range).powi(2);
-            rs[i] *= falloff;
-            gs[i] *= falloff;
-            bs[i] *= falloff;
-        }
-        let gains = &mut scratch.gains;
-        if gains.len() < count {
-            gains.resize(count, 0.0);
-        }
-        let gains = &mut gains[..count];
-        let mut ambient = None;
-        for receptor in receptors {
-            let focus = receptor.focus;
-            let light = if focus == 0.0 {
-                *ambient.get_or_insert_with(|| {
-                    let mut light = Vec3::ZERO;
-                    for i in 0..count {
-                        light += Vec3::new(rs[i], gs[i], bs[i]);
-                    }
-                    light
-                })
-            } else {
-                let axis = o.facing.0 * receptor.axis;
-                for i in 0..count {
-                    let along = axis.x * xs[i] + axis.y * ys[i] + axis.z * zs[i];
-                    gains[i] = focus * (along - 1.0);
-                }
-                for gain in gains.iter_mut() {
-                    *gain = gain.exp();
-                }
-                let mut light = Vec3::ZERO;
-                for i in 0..count {
-                    light += Vec3::new(rs[i], gs[i], bs[i]) * gains[i];
-                }
-                light
-            };
-            sight.push(light / (light + Vec3::ONE));
-        }
-        nearby.item
-    }
+fn pain_signal(o: &OrganismState) -> f32 {
+    (o.life.damage_taken_last_turn / o.life.max_health.max(1.0)).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::environment::PLANT_COLOR;
-    use crate::parts::FoodKind;
-    use crate::tests::support::{configure_sim, make_single_action_organism, stable_test_config};
-    use crate::{Genome, Settings, Simulation, VisualReceptor};
-    use kernel::{wrap, Orientation, Quat};
-    use rand::SeedableRng;
-    use rand_chacha::ChaCha8Rng;
-
-    fn test_organism() -> OrganismState {
-        let facing = Orientation(Quat::IDENTITY);
-        let mut organism = make_single_action_organism(1, Vec3::ONE, facing, None, 0.0, 300.0);
-        let mut rng = ChaCha8Rng::seed_from_u64(7);
-        organism.genome = Genome::founder(&Settings::default().genome, &mut rng);
-        organism
-    }
+    use crate::tests::support::make_single_action_organism;
+    use kernel::{Orientation, Quat};
 
     #[test]
     fn health_and_energy_signals_are_bounded() {
-        let mut organism = test_organism();
+        let facing = Orientation(Quat::IDENTITY);
+        let mut organism = make_single_action_organism(1, Vec3::ONE, facing, None, 0.0, 300.0);
         organism.life.health = 25.0;
         organism.life.max_health = 100.0;
         organism.energy = 100.0;
@@ -129,33 +367,5 @@ mod tests {
         organism.energy = -5.0;
         assert_eq!(health_signal(&organism), 1.0);
         assert_eq!(energy_signal(&organism), 0.0);
-    }
-
-    #[test]
-    fn focus_turns_an_ambient_receptor_into_a_directional_one() {
-        let mut o = test_organism();
-        o.genome.topology.visual_receptors = [0.0, 1.0]
-            .map(|focus| VisualReceptor {
-                axis: Vec3::X,
-                focus,
-            })
-            .to_vec();
-        let read = |offset: Vec3| {
-            let mut sim =
-                Simulation::new(stable_test_config(), 0).expect("simulation should initialize");
-            configure_sim(&mut sim, vec![o.clone()]);
-            let (_, world) = sim.parts_mut();
-            let position = wrap(o.position + offset, world.width());
-            world.place(position, 1.0, FoodKind::Plant, PLANT_COLOR);
-            let mut scratch = VisionScratch::default();
-            assert!(scan(&o, world.space(), 4.0, &mut scratch));
-            [scratch.sight[0], scratch.sight[1]]
-        };
-        let [ambient_ahead, focused_ahead] = read(Vec3::X * 2.0);
-        let [ambient_behind, focused_behind] = read(Vec3::NEG_X * 2.0);
-        assert_eq!(ambient_ahead, Vec3::new(0.0, 0.2, 0.0));
-        assert_eq!(ambient_behind, ambient_ahead);
-        assert_eq!(focused_ahead, ambient_ahead);
-        assert!(focused_behind.y > 0.0 && focused_behind.y < 0.2 * focused_ahead.y);
     }
 }

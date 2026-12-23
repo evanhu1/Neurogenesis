@@ -7,6 +7,16 @@ pub(super) fn travel(from: Vec3, to: Vec3, desired: Vec3, width: f32) -> Vec3 {
     direct + ((desired - direct) / period).round() * period
 }
 
+fn sweep(travel: Vec3, width: f32) -> f32 {
+    let slack = 2.0 * f32::EPSILON * width;
+    (travel.length() + 1.001).min(2.0) + 2.0 * ORGANISM_RADIUS + slack
+}
+
+fn apart(from: Vec3, to: Vec3, width: f32) -> f32 {
+    let direct = to - from;
+    (direct - (direct / width).round() * width).length()
+}
+
 impl Neurogenesis {
     pub(super) fn resolve_moves(&mut self, world: &World, decisions: &[Decision]) {
         self.plot_courses(world, decisions);
@@ -37,20 +47,35 @@ impl Neurogenesis {
     }
 
     fn plot_courses(&mut self, world: &World, decisions: &[Decision]) {
-        let TurnScratch { ids, courses, .. } = &mut self.scratch;
+        let TurnScratch {
+            ids,
+            courses,
+            nerves,
+            ..
+        } = &mut self.scratch;
         let organisms = &world.organisms()[..decisions.len()];
         ids.clear();
         ids.extend(organisms.iter().map(|o| o.id));
-        let (ids, space) = (&*ids, world.space());
+        let (ids, space, newborns) = (&*ids, world.space(), world.newborns());
         decisions
             .par_iter()
+            .zip(nerves.traces())
             .enumerate()
             .with_min_len(INTENT_PARALLEL_MIN_LEN)
-            .map(|(idx, decision)| match decision.travel {
-                Some(travel) => {
-                    plot_course(idx, organisms[idx].position, travel, decisions, ids, space)
+            .map(|(idx, (decision, traces))| {
+                let Some(travel) = decision.travel else {
+                    return Course::default();
+                };
+                let from = organisms[idx].position;
+                let range = sweep(travel, space.width);
+                let beside = |position| apart(from, position, space.width) <= range;
+                if traces.alone_within(range) && !newborns.iter().any(|n| beside(n.position)) {
+                    return Course {
+                        clear: true,
+                        rivals: Vec::new(),
+                    };
                 }
-                None => Course::default(),
+                plot_course(idx, from, travel, decisions, ids, space)
             })
             .collect_into_vec(courses);
     }
@@ -65,8 +90,7 @@ vectorized! {
         ids: &[OrganismId],
         space: &Space,
     ) -> Course {
-        let slack = 2.0 * f32::EPSILON * space.width;
-        let range = (travel.length() + 1.001).min(2.0) + 2.0 * ORGANISM_RADIUS + slack;
+        let range = sweep(travel, space.width);
         let thrust = decisions[idx].thrust;
         let mut rivals = Vec::new();
         let blocked = space.any_near(from, range, |body, offset, _| {

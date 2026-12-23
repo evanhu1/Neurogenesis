@@ -10,23 +10,24 @@ mod reproduction;
 mod sensing;
 mod settings;
 mod turn;
+pub mod vicinity;
 
 #[cfg(test)]
 mod tests;
 
 pub use brain::LearningSettings;
-pub use environment::{EnvironmentSettings, Meadow};
+pub use environment::{EnvironmentSettings, Sea};
 pub use genome::{GenomeSettings, OrganismGenome};
 pub use mutation::MutationRates;
 pub use organism::OrganismSettings;
 pub use parts::{
     ActionRecord, ActionType, BrainState, Food, FoodKind, Life, LifecycleGenes, MetricsSnapshot,
-    MotorCommand, MouthAction, VisualReceptor,
+    MotorCommand, MouthAction, Signal, Smell,
 };
 pub use reproduction::Splitting;
 pub use settings::Settings;
 
-pub type Environment = Meadow;
+pub type Environment = Sea;
 pub type Genome = OrganismGenome;
 pub type Mutation = MutationRates;
 pub type Brain = BrainState;
@@ -38,7 +39,9 @@ pub type Simulation = kernel::Simulation<Neurogenesis>;
 pub type TickDelta = kernel::TickDelta<FoodKind, MetricsSnapshot>;
 
 use kernel::{Newborn, OrganismId, Orientation, Quat, Universe, Vec3, ORGANISM_RADIUS};
-use parts::{Constants, Environment as _, Genome as _, Limits, Organism as _, Reproduction as _};
+use parts::{
+    Constants, Environment as _, Genome as _, Limits, Organism as _, Reproduction as _, Sunlight,
+};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
@@ -123,6 +126,10 @@ impl Neurogenesis {
         &self.environment
     }
 
+    pub fn sunlight(&self, turn: u64) -> Sunlight {
+        Environment::sunlight(&self.settings.environment, turn)
+    }
+
     pub fn limits(&self) -> Limits {
         OrganismState::limits(&self.settings.organism)
     }
@@ -134,14 +141,19 @@ impl Neurogenesis {
     fn settle_founders(&self, world: &mut World, founders: &[Genome]) {
         let mut placement = ChaCha8Rng::seed_from_u64(world.seed());
         placement.set_stream(u64::from_le_bytes(*b"position"));
+        let mut light = placement.clone();
+        light.set_stream(u64::from_le_bytes(*b"sunlight"));
         let mut genetics = ChaCha8Rng::seed_from_u64(world.seed());
         genetics.set_stream(u64::from_le_bytes(*b"founders"));
         let width = world.width();
+        let fertility = |p| self.environment.fertility(&self.settings.environment, p);
         for _ in 0..Environment::founders(&self.settings.environment) {
             let Some(position) = (0..FOUNDER_PLACEMENT_ATTEMPTS)
                 .map(|_| {
                     Vec3::from_array(std::array::from_fn(|_| placement.random_range(0.0..width)))
                 })
+                .map(|p| Environment::confine(p, width))
+                .filter(|&p| light.random::<f32>() < fertility(p))
                 .find(|&p| !world.space().blocked(p, ORGANISM_RADIUS))
             else {
                 continue;
@@ -169,7 +181,8 @@ impl Neurogenesis {
             return None;
         }
         let parent = &world.organisms()[parent_idx];
-        let genome = Reproduction::genome(parent, world.seed(), &self.settings.mutation);
+        let mate = Reproduction::mate(parent, world);
+        let genome = Reproduction::genome(parent, mate, world.seed(), &self.settings.mutation);
         let facing = parent.facing.opposite();
         let child = self.newborn(genome, position, facing, energy);
         Some(world.birth(parent_idx, child))
@@ -186,7 +199,7 @@ impl Neurogenesis {
             position,
             facing,
             energy,
-            color: genome.body().body_color,
+            color: genome.body().scent,
             life: OrganismState::develop(&genome, &self.settings.organism),
             genome,
         }

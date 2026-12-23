@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_VISIBILITY, WorldRenderer, type RenderVisibility } from '../../rendering/WorldRenderer';
 import { Button, Chevron, CloseIcon, Popover } from '../../ui/controls';
+import { int } from '../../ui/format';
+import { byIntent, INTENTS, intentOf, isHunter, type Intent } from '../../ui/intent';
+import { findOrganism } from '../../world';
+import type { WorldOrganismState } from '../../types';
 import { loadPersistedWorldName } from '../sim/storage';
 import type { WorldController } from '../sim/hooks/useWorld';
+import { useTour } from './useTour';
 
 const layers = [
   ['organisms', 'Organisms'],
-  ['plants', 'Food'],
-  ['vision', 'Sight range of the selected organism'],
+  ['food', 'Food'],
+  ['trails', 'Trails, colored by what each organism is doing'],
+  ['pulls', 'Pulls on the selected organism'],
 ] as const;
 
 const controls = [
@@ -20,25 +26,54 @@ const controls = [
   ['Advance one turn', 'Right arrow'],
 ] as const;
 
+function Activities({ organisms, onFollow }: {
+  organisms: WorldOrganismState[];
+  onFollow: (id: number) => void;
+}) {
+  const groups = byIntent(organisms);
+  return (
+    <ul className="absolute bottom-4 left-4 rounded-lg bg-hull/75 p-1.5 backdrop-blur-sm" aria-label="What the organisms are doing">
+      {(Object.keys(INTENTS) as Intent[]).map((intent) => {
+        const group = groups.get(intent);
+        return (
+          <li key={intent}>
+            <button type="button" disabled={!group} onClick={() => group && onFollow(group.best.id)}
+              title="Follow the one doing this most strongly"
+              className="flex w-full items-center gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-ledge disabled:opacity-40">
+              <span className="h-2 w-2 rounded-full" style={{ background: INTENTS[intent].color }} />
+              {INTENTS[intent].label}
+              <span className="ml-auto pl-4 tabular-nums text-mist">{int(group?.count ?? 0)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 const chip = 'h-9 rounded-md bg-hull/80 px-3 backdrop-blur-sm transition-colors hover:bg-ledge';
 
 export function WorldView({ world }: { world: WorldController }) {
-  const { registerRenderer, focusOrganism, defocusOrganism, focusedOrganismId, snapshot, pending, lineageSlots } = world;
+  const { registerRenderer, focusOrganism, defocusOrganism, focusedOrganismId, snapshot, pending } = world;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<WorldRenderer | null>(null);
   const hoverLabel = useRef<HTMLDivElement | null>(null);
   const [overview, setOverview] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [unsupported, setUnsupported] = useState(false);
-  const [byLineage, setByLineage] = useState(false);
   const [visible, setVisible] = useState<RenderVisibility>(DEFAULT_VISIBILITY);
+  const [touring, setTouring] = useTour(world);
 
   useEffect(() => {
     if (!canvasRef.current) return;
     let renderer: WorldRenderer;
     try {
       renderer = new WorldRenderer(canvasRef.current, {
-        onPick: (id) => id != null ? focusOrganism(id) : defocusOrganism(),
+        onPick: (id) => {
+          setTouring(false);
+          if (id != null) focusOrganism(id);
+          else defocusOrganism();
+        },
         onHover: setHover,
         onOverviewChange: setOverview,
       });
@@ -54,27 +89,28 @@ export function WorldView({ world }: { world: WorldController }) {
       renderer.dispose();
       rendererRef.current = null;
     };
-  }, [registerRenderer, focusOrganism, defocusOrganism]);
+  }, [registerRenderer, focusOrganism, defocusOrganism, setTouring]);
 
   useEffect(() => {
     rendererRef.current?.setVisibility(visible);
   }, [visible]);
 
   useEffect(() => {
-    rendererRef.current?.setLineageSlots(byLineage ? lineageSlots : null);
-  }, [byLineage, lineageSlots]);
-
-  useEffect(() => {
     if (focusedOrganismId == null) return;
     setVisible((old) => old.organisms ? old : { ...old, organisms: true });
     const release = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) defocusOrganism();
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      setTouring(false);
+      defocusOrganism();
     };
     window.addEventListener('keydown', release);
     return () => window.removeEventListener('keydown', release);
-  }, [focusedOrganismId, defocusOrganism]);
+  }, [focusedOrganismId, defocusOrganism, setTouring]);
+
+  const hovered = findOrganism(snapshot, hover);
 
   function toggleOverview() {
+    setTouring(false);
     defocusOrganism();
     rendererRef.current?.resetCamera(!overview);
   }
@@ -92,7 +128,7 @@ export function WorldView({ world }: { world: WorldController }) {
         className="block h-full w-full touch-none select-none" />
       <div ref={hoverLabel} hidden={hover == null}
         className="pointer-events-none absolute left-0 top-0 rounded bg-hull/90 px-2 py-0.5 text-xs tabular-nums">
-        Organism {hover}
+        {hovered && `${isHunter(hovered) ? 'Hunter' : 'Grazer'} ${hovered.id}, ${INTENTS[intentOf(hovered)].label.toLowerCase()}`}
       </div>
 
       {unsupported ? (
@@ -108,8 +144,15 @@ export function WorldView({ world }: { world: WorldController }) {
         </div>
       )}
 
+      {snapshot && <Activities organisms={snapshot.organisms} onFollow={(id) => {
+        setTouring(false);
+        focusOrganism(id);
+      }} />}
       {snapshot && (
         <div className="absolute right-4 top-4 flex gap-2">
+          <button type="button" onClick={() => setTouring(!touring)} aria-pressed={touring}
+            title="Follow one interesting organism after another"
+            className={`${chip} aria-pressed:text-lamp`}>Tour</button>
           <button type="button" onClick={toggleOverview} aria-pressed={overview}
             className={`${chip} aria-pressed:text-lamp`}>Whole world</button>
           <Popover align="right" className="w-72 p-4" trigger={<>View <Chevron /></>}>
@@ -124,16 +167,6 @@ export function WorldView({ world }: { world: WorldController }) {
                   {label}
                 </label>
               ))}
-              <h3 className="mb-2 mt-4 font-semibold">Color organisms by</h3>
-              <div className="flex gap-4">
-                {([['Body color', false], ['Lineage', true]] as const).map(([label, value]) => (
-                  <label key={label} className="flex items-center gap-2">
-                    <input type="radio" name="organism-color" className="accent-lamp" checked={byLineage === value}
-                      onChange={() => setByLineage(value)} />
-                    {label}
-                  </label>
-                ))}
-              </div>
               <h3 className="mb-2 mt-4 font-semibold">Controls</h3>
               <dl className="space-y-1">
                 {controls.map(([what, how]) => (
@@ -146,7 +179,7 @@ export function WorldView({ world }: { world: WorldController }) {
       )}
 
       {world.errorText && (
-        <div role="alert" className="absolute bottom-4 left-4 flex max-w-[min(560px,calc(100%-2rem))] items-start gap-3 rounded-lg bg-hull py-3 pl-4 pr-2 shadow-[0_16px_48px_rgba(8,7,10,0.55)]">
+        <div role="alert" className="absolute bottom-4 right-4 flex max-w-[min(560px,calc(100%-18rem))] items-start gap-3 rounded-lg bg-hull py-3 pl-4 pr-2 shadow-[0_16px_48px_rgba(8,7,10,0.55)]">
           <p className="max-h-32 min-w-0 overflow-auto text-alarm [overflow-wrap:anywhere]">{world.errorText}</p>
           <Button kind="bare" className="!h-6 !px-1.5" aria-label="Dismiss" onClick={world.dismissError}><CloseIcon /></Button>
         </div>

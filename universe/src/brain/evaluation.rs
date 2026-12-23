@@ -8,13 +8,7 @@ pub(super) fn evaluate(
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
     for sensory in &mut brain.sensory {
-        sensory.neuron.activation = match sensory.receptor {
-            SensoryReceptor::Vision { receptor, channel } => {
-                senses.sight[receptor as usize][channel as usize]
-            }
-            SensoryReceptor::Energy => senses.energy,
-            SensoryReceptor::Health => senses.health,
-        };
+        sensory.neuron.activation = senses[sensory.receptor as usize];
     }
     #[cfg(feature = "profiling")]
     profiling::record_brain_stage(BrainStage::SensoryEncoding, stage_started.elapsed());

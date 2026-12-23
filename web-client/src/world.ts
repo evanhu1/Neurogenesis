@@ -1,4 +1,3 @@
-import { normalizeMetrics } from './protocol';
 import type { OrganismId, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
 
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
@@ -25,17 +24,16 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
   }
   for (const child of delta.spawned) organisms.push(child);
 
-  let foods = snapshot.foods;
-  if (removedFoods.size || delta.food_spawned.length) {
-    foods = foods.filter((food) => !removedFoods.has(food.id));
-    for (const food of delta.food_spawned) {
-      if (!removedFoods.has(food.id)) foods.push(food);
-    }
-  }
-  return {
-    ...snapshot, turn: delta.turn, organisms, foods,
-    metrics: normalizeMetrics(delta.metrics, organisms),
-  };
+  const drifts = new Map(delta.food_drifts.map(({ id, to }) => [id, to]));
+  const foods = [...snapshot.foods, ...delta.food_spawned].filter((food) => !removedFoods.has(food.id));
+  if (foods.length !== delta.food_energies.length) throw new Error('Mismatched food');
+  foods.forEach((food, index) => {
+    const energy = delta.food_energies[index];
+    const position = drifts.get(food.id) ?? food.position;
+    if (energy !== food.energy || position !== food.position) foods[index] = { ...food, energy, position };
+  });
+  const { turn, sunlight, metrics } = delta;
+  return { ...snapshot, turn, organisms, foods, sunlight, metrics };
 }
 
 export function findOrganism(snapshot: WorldSnapshot | null, organismId: OrganismId | null) {

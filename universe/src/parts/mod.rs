@@ -1,5 +1,6 @@
+pub use crate::sensing::Traces;
 use crate::{Brain as Mind, OrganismState, Settings, World};
-use kernel::{Data, Item, OrganismId, RgbColor, Space, Vec3};
+use kernel::{Data, EntityId, Item, OrganismId, RgbColor, Space, Vec3};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
@@ -22,6 +23,10 @@ pub trait Environment: Data {
     fn eaten(&mut self, settings: &Self::Settings, turn: u64, food: &Food);
     fn remains(energy: f32) -> f32;
     fn regrowing(&self) -> usize;
+    fn vents(&self) -> &[Vec3];
+    fn fertility(&self, settings: &Self::Settings, position: Vec3) -> f32;
+    fn sunlight(settings: &Self::Settings, turn: u64) -> Sunlight;
+    fn confine(position: Vec3, width: f32) -> Vec3;
 }
 
 pub trait Genome: Data + 'static {
@@ -31,7 +36,6 @@ pub trait Genome: Data + 'static {
     fn founder(settings: &Self::Settings, rng: &mut impl Rng) -> Self;
     fn valid(&self) -> bool;
     fn body(&self) -> &LifecycleGenes;
-    fn receptors(&self) -> &[VisualReceptor];
 }
 
 pub trait Mutation: Constants {
@@ -70,14 +74,24 @@ pub trait Organism: Sized {
     fn upkeep(&self, settings: &Self::Settings) -> f32;
     fn decide(
         &mut self,
-        space: &Space,
+        around: &Surroundings,
+        traces: &Traces,
         settings: &Settings,
         scratch: &mut Self::Scratch,
         key: u64,
     ) -> Choice;
+    fn presence(&self) -> Presence;
+    fn swim(&self, thrust: f32) -> f32;
     fn rest(&mut self);
+    fn digest(&mut self);
     fn eat(&mut self, kind: FoodKind, energy: f32);
-    fn hit(&mut self, strength: f32, luck: f32) -> Hit;
+    fn mouthful(&self) -> f32;
+    fn room(&self) -> f32;
+    fn lunge(&self) -> f32;
+    fn dodge(&self) -> f32;
+    fn bite(&self) -> f32;
+    fn hit(&mut self, bite: f32) -> f32;
+    fn flesh(&self) -> f32;
     fn valid(&self, settings: &Settings) -> bool;
     fn limits(settings: &Self::Settings) -> Limits;
 }
@@ -85,7 +99,13 @@ pub trait Organism: Sized {
 pub trait Reproduction {
     fn site(parent: &OrganismState, space: &Space, fee: f32) -> Option<Vec3>;
     fn investment(energy: f32) -> f32;
-    fn genome(parent: &OrganismState, seed: u64, mutation: &impl Mutation) -> crate::Genome;
+    fn mate<'a>(parent: &OrganismState, world: &'a World) -> Option<&'a OrganismState>;
+    fn genome(
+        parent: &OrganismState,
+        mate: Option<&OrganismState>,
+        seed: u64,
+        mutation: &impl Mutation,
+    ) -> crate::Genome;
 }
 
 pub struct Trait<G> {
@@ -94,54 +114,126 @@ pub struct Trait<G> {
     pub read: fn(&G) -> f64,
 }
 
-pub struct Senses<'a> {
-    pub energy: f32,
-    pub health: f32,
-    pub sight: &'a [Vec3],
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct Sunlight {
+    pub hour: f32,
+    pub brightness: f32,
+    pub surface: f32,
+    pub clarity: f32,
 }
 
+impl Sunlight {
+    pub fn at(&self, position: Vec3) -> f32 {
+        self.brightness * ((position.y - self.surface) / self.clarity).exp()
+    }
+}
+
+pub struct Surroundings<'a> {
+    pub sunlight: Sunlight,
+    pub bodies: &'a [Presence],
+    pub foods: &'a [Food],
+}
+
+pub enum Thing<'a> {
+    Body(&'a Presence),
+    Food(&'a Food),
+}
+
+impl<'a> Surroundings<'a> {
+    pub fn touched(&self, traces: &Traces) -> Option<Thing<'a>> {
+        let index = traces.touched? as usize;
+        let body = self.bodies.get(index).map(Thing::Body);
+        body.or_else(|| self.foods.get(index - self.bodies.len()).map(Thing::Food))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Presence {
+    pub position: Vec3,
+    pub reach: f32,
+    pub mass: f32,
+    pub grazing: f32,
+    pub appetite: f32,
+    pub scent: Vec3,
+    pub wake: f32,
+    pub blood: f32,
+    pub heading: Vec3,
+    pub sociable: bool,
+}
+
+pub type Senses = [f32; SensoryReceptor::ALL.len()];
 pub type Drives = [f32; ActionType::ALL.len()];
 
-pub fn bounded([thrust, yaw, pitch, mouth, reproduce]: Drives) -> Drives {
+pub fn bounded(drives: Drives) -> Drives {
+    let [thrust, yaw, pitch, _, reproduce, ..] = drives;
+    let mut bounded = drives.map(|drive| drive.clamp(-1.0, 1.0));
+    bounded[ActionType::Thrust.index()] = thrust.clamp(0.0, 1.0);
+    bounded[ActionType::Reproduce.index()] = reproduce.clamp(0.0, 1.0);
+    let [yaw, pitch] = turn(yaw, pitch);
+    bounded[ActionType::Yaw.index()] = yaw;
+    bounded[ActionType::Pitch.index()] = pitch;
+    bounded
+}
+
+pub fn turn(yaw: f32, pitch: f32) -> [f32; 2] {
     let scale = (yaw * yaw + pitch * pitch).sqrt().max(1.0);
-    [
-        thrust.clamp(0.0, 1.0),
-        yaw / scale,
-        pitch / scale,
-        mouth.clamp(-1.0, 1.0),
-        reproduce.clamp(0.0, 1.0),
-    ]
+    [yaw / scale, pitch / scale]
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct VisualReceptor {
-    pub axis: Vec3,
-    pub focus: f32,
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+pub struct Smell {
+    pub level: f32,
+    pub ahead: f32,
+    pub right: f32,
+    pub up: f32,
 }
 
-impl Default for VisualReceptor {
-    fn default() -> Self {
-        Self {
-            axis: Vec3::X,
-            focus: 0.0,
-        }
+pub type Smells = [Smell; Signal::ALL.len()];
+
+impl Smell {
+    pub fn pull(&self) -> f32 {
+        (self.ahead * self.ahead + self.right * self.right + self.up * self.up).sqrt()
     }
+}
+
+pub fn lure(drives: &Drives, smells: &Smells) -> (Signal, f32) {
+    let want = |signal: Signal| drives[ActionType::MOTORS + signal as usize];
+    let pull = |signal: Signal| (want(signal) * smells[signal as usize].pull()).abs();
+    let signals = Signal::ALL.iter().copied();
+    let strongest = signals.max_by(|&a, &b| pull(a).total_cmp(&pull(b)));
+    strongest.map_or((Signal::Food, 0.0), |signal| (signal, want(signal)))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LifecycleGenes {
-    pub body_color: RgbColor,
-
+    pub scent: RgbColor,
+    pub diet: f32,
     pub body_mass: u32,
     pub max_organism_age: u32,
 }
+
+impl LifecycleGenes {
+    pub fn digests(&self, kind: FoodKind) -> f32 {
+        match kind {
+            FoodKind::Plant => (1.0 - self.diet).powi(2),
+            FoodKind::Corpse => self.diet.powi(2),
+        }
+    }
+
+    pub fn length(&self) -> f32 {
+        (self.body_mass as f32 / REFERENCE_MASS).cbrt()
+    }
+}
+
+pub const REFERENCE_MASS: f32 = 300.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Life {
     pub health: f32,
     pub max_health: f32,
+    pub length: f32,
+    pub gut: f32,
     pub damage_taken_last_turn: f32,
     pub plant_consumptions_count: u64,
     pub prey_consumptions_count: u64,
@@ -150,7 +242,7 @@ pub struct Life {
     #[cfg(feature = "instrumentation")]
     #[serde(default)]
     pub inter_ema: Vec<f32>,
-    pub sight: Vec<Vec3>,
+    pub smells: Smells,
     pub drives: Drives,
     pub brain: Mind,
 }
@@ -161,6 +253,8 @@ impl Life {
         Self {
             health: max_health,
             max_health,
+            length: genome.body().length(),
+            gut: 0.0,
             damage_taken_last_turn: 0.0,
             plant_consumptions_count: 0,
             prey_consumptions_count: 0,
@@ -168,7 +262,7 @@ impl Life {
             base_metabolic_cost: 0.0,
             #[cfg(feature = "instrumentation")]
             inter_ema: Vec::new(),
-            sight: Vec::new(),
+            smells: Smells::default(),
             drives: Drives::default(),
             brain,
         }
@@ -181,25 +275,22 @@ impl Life {
 
 pub struct Choice {
     pub command: MotorCommand,
-    pub food_in_range: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hit {
-    Missed,
-    Wounded,
-    Killed,
+    pub food_in_reach: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    pub sight: f32,
     pub reach: f32,
     pub half_angle_deg: f32,
     pub motor_energy_cost: f32,
 }
 
 impl Limits {
+    pub(crate) fn touched(&self, organism: &OrganismState, space: &Space) -> Option<EntityId> {
+        let reach = self.reach * organism.life.length;
+        space.nearest_ahead(organism, reach, self.cos_squared())
+    }
+
     pub(crate) fn cos_squared(&self) -> f32 {
         self.half_angle_deg.to_radians().cos().powi(2)
     }
@@ -211,6 +302,10 @@ pub type Food = Item<FoodKind>;
 pub enum FoodKind {
     Plant,
     Corpse,
+}
+
+impl FoodKind {
+    pub const COUNT: usize = 2;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -233,10 +328,15 @@ pub enum ActionType {
     Pitch,
     Mouth,
     Reproduce,
+    WantFood,
+    WantKin,
+    WantThreat,
+    WantLight,
 }
 
 impl ActionType {
     pub const ALL: &'static [Self] = Self::VARIANTS;
+    pub const MOTORS: usize = Self::ALL.len() - Signal::ALL.len();
 
     pub const fn index(self) -> usize {
         self as usize
@@ -258,11 +358,15 @@ pub struct MotorCommand {
     pub reproduce: bool,
 }
 
+const DRAG: i32 = 3;
+const TWIST: f32 = 0.05;
+const CHEW: f32 = 0.1;
+
 impl MotorCommand {
     pub fn effort(self) -> f32 {
-        self.thrust
-            + (self.yaw * self.yaw + self.pitch * self.pitch).sqrt()
-            + f32::from(self.mouth.is_some())
+        self.thrust.powi(DRAG)
+            + TWIST * (self.yaw * self.yaw + self.pitch * self.pitch)
+            + CHEW * f32::from(self.mouth.is_some())
             + f32::from(self.reproduce)
     }
 
@@ -284,7 +388,7 @@ pub struct ActionRecord {
     pub reproduction_available: bool,
     pub prey_in_reach: bool,
     pub meal: Option<FoodKind>,
-    pub food_in_range: bool,
+    pub food_in_reach: bool,
     pub age_turns: u64,
     pub utilization: f32,
     pub consumptions_count: u64,

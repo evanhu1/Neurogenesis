@@ -4,30 +4,23 @@ import { Section } from '../../ui/controls';
 import { int, num, percent, traitLabel } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
-import type { LineageSlots } from '../sim/lineages';
-import { Lineages } from './Lineages';
 import { ReadStatus, type ReadProps } from './read';
 
 async function readEvolution(name: string) {
-  const [lineage, genome] = await Promise.all([worldClient.getLineage(name), worldClient.getGenome(name)]);
-  return { lineage, genome };
+  const [generations, genome] = await Promise.all([worldClient.getGenerations(name), worldClient.getGenome(name)]);
+  return { generations, genome };
 }
 
-export function EvolutionTab({ worldName, revision, active, counts, slots, onSelectLineage }: ReadProps & {
-  counts: Readonly<Record<string, number>>;
-  slots: LineageSlots;
-  onSelectLineage: (id: number) => void;
-}) {
+export function EvolutionTab({ worldName, revision, active }: ReadProps) {
   const read = useRead(active ? worldName : null, readEvolution, { revision, retain: true });
   return (
     <div className="space-y-8">
-      <Lineages history={read.data?.lineage.history ?? null} counts={counts} slots={slots} onSelect={onSelectLineage} />
       {!read.data || read.error ? <ReadStatus error={read.error} />
         : read.data.genome.population === 0 ? <p className="text-mist">No living organisms.</p>
         : <>
-          <Section title="Generations" aside={read.data.lineage.generation_time != null &&
-            `Parents are ${int(read.data.lineage.generation_time)} turns old on average`}>
-            <Generations counts={read.data.lineage.generation.histogram} />
+          <Section title="Generations" aside={read.data.generations.generation_time != null &&
+            `Parents are ${int(read.data.generations.generation_time)} turns old on average`}>
+            <Generations counts={read.data.generations.generation.histogram} />
           </Section>
           <Traits genome={read.data.genome} />
         </>}

@@ -30,12 +30,12 @@ ROOTS = {
     "StreamControl",
     "ScorecardView",
     "EcoView",
-    "LineageView",
+    "GenerationsView",
     "GenomeView",
 }
 ALIASES = {
     "ApiError": "ApiErrorData",
-    "WorldSnapshotView": "ApiWorldSnapshot",
+    "WorldSnapshotView": "WorldSnapshot",
     "TickDeltaView": "ApiTickDelta",
     "Vec3": "Position",
     "Stats": "StatsSummary",

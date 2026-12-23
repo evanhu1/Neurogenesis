@@ -2,9 +2,10 @@ use super::*;
 use crate::genome::*;
 
 pub(super) fn grow(genome: &OrganismGenome) -> BrainState {
-    let sensory = SensoryReceptor::ordered(genome.topology.visual_receptors.len())
+    let sensory = SensoryReceptor::ALL
+        .iter()
         .enumerate()
-        .map(|(idx, receptor)| make_sensory_neuron(idx as u32, receptor))
+        .map(|(idx, &receptor)| make_sensory_neuron(idx as u32, receptor))
         .collect::<Vec<_>>();
 
     let mut inter = Vec::with_capacity(genome.brain.inter.len());
@@ -101,7 +102,6 @@ fn runtime_edge_from_gene(gene: &SynapseGene) -> SynapseEdge {
         post_neuron_id: gene.post_neuron_id,
         weight: gene.weight,
         eligibility: 0.0,
-        pending_coactivation: 0.0,
     }
 }
 

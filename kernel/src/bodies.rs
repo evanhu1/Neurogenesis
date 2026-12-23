@@ -11,7 +11,6 @@ macro_rules! id_newtype {
 }
 
 id_newtype!(OrganismId, u64);
-id_newtype!(SpeciesId, u64);
 id_newtype!(ItemId, u64);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,7 +49,6 @@ impl RgbColor {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Organism<G, L> {
     pub id: OrganismId,
-    pub species_id: SpeciesId,
     pub position: Vec3,
     pub generation: u64,
     pub age_turns: u64,
@@ -62,7 +60,7 @@ pub struct Organism<G, L> {
     pub life: L,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Item<K> {
     pub id: ItemId,
     pub position: Vec3,
@@ -74,7 +72,6 @@ pub struct Item<K> {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct ReproductionEvent {
     pub parent_id: OrganismId,
-    pub parent_species_id: SpeciesId,
     pub parent_age_turns: u64,
     pub parent_generation: u64,
     pub investment_energy: f32,
@@ -96,6 +93,12 @@ pub struct OrganismFacing {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct ItemDrift {
+    pub id: ItemId,
+    pub to: Vec3,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct RemovedEntityPosition {
     pub entity_id: EntityId,
     pub position: Vec3,
@@ -108,6 +111,7 @@ pub(crate) struct Changes {
     pub removed_positions: Vec<RemovedEntityPosition>,
     pub reproduction_events: Vec<ReproductionEvent>,
     pub novel_births: Vec<OrganismId>,
+    pub drifts: Vec<ItemDrift>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -119,6 +123,7 @@ pub struct TickDelta<K, M> {
     pub removed_positions: Vec<RemovedEntityPosition>,
     pub reproduction_events: Vec<ReproductionEvent>,
     pub novel_births: Vec<OrganismId>,
+    pub drifts: Vec<ItemDrift>,
     pub items_added: Vec<Item<K>>,
     pub metrics: M,
 }

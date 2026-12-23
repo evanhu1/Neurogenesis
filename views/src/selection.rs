@@ -21,14 +21,13 @@ enum Field {
     MaxHealth,
     Age,
     Generation,
-    Species,
     Consumptions,
     Plant,
     Prey,
     Reproductions,
     Neurons,
     Synapses,
-    Receptors,
+    Diet,
     BodyMass,
     ReproductionReady,
     Hue,
@@ -46,14 +45,13 @@ impl Field {
             Self::MaxHealth => o.life.max_health as f64,
             Self::Age => o.age_turns as f64,
             Self::Generation => o.generation as f64,
-            Self::Species => o.species_id.0 as f64,
             Self::Consumptions => o.life.consumptions_count() as f64,
             Self::Plant => o.life.plant_consumptions_count as f64,
             Self::Prey => o.life.prey_consumptions_count as f64,
             Self::Reproductions => o.reproductions_count as f64,
             Self::Neurons => o.life.brain.network().map_or(0.0, |n| n.inter.len() as f64),
             Self::Synapses => (o.life.brain.network()).map_or(0.0, |n| f64::from(n.synapse_count)),
-            Self::Receptors => o.genome.receptors().len() as f64,
+            Self::Diet => o.genome.body().diet as f64,
             Self::BodyMass => o.genome.body().body_mass as f64,
             Self::ReproductionReady => {
                 f64::from(ctx.sim.universe().reproduction_ready(ctx.sim.world(), o))
@@ -65,18 +63,16 @@ impl Field {
     fn decimals(self) -> usize {
         match self {
             Self::X | Self::Y | Self::Z | Self::Energy | Self::Health | Self::MaxHealth => 2,
-            Self::Hue => 4,
+            Self::Hue | Self::Diet => 4,
             Self::Id
             | Self::Age
             | Self::Generation
-            | Self::Species
             | Self::Consumptions
             | Self::Plant
             | Self::Prey
             | Self::Reproductions
             | Self::Neurons
             | Self::Synapses
-            | Self::Receptors
             | Self::BodyMass
             | Self::ReproductionReady => 0,
         }
@@ -396,10 +392,7 @@ impl Predicate {
 impl Comparison {
     fn eval(&self, ctx: &ReadCtx, o: &OrganismState) -> bool {
         let actual = self.field.value(ctx, o);
-        if matches!(
-            self.field,
-            Quantity::Field(Field::Id | Field::Species) | Quantity::Kind
-        ) {
+        if matches!(self.field, Quantity::Field(Field::Id) | Quantity::Kind) {
             match self.op {
                 CmpOp::Eq => return actual == self.value,
                 CmpOp::Ne => return actual != self.value,

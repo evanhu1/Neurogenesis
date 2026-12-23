@@ -202,7 +202,7 @@ mod tests {
             reproduction_available: false,
             prey_in_reach: false,
             meal: None,
-            food_in_range: false,
+            food_in_reach: false,
             age_turns: age,
             utilization: 0.0,
             consumptions_count: 0,

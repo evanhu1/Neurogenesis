@@ -11,7 +11,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/worlds/{name}/scorecard", plain(views::scorecard))
         .route("/worlds/{name}/eco", plain(views::eco))
-        .route("/worlds/{name}/lineage", plain(views::lineage))
+        .route("/worlds/{name}/generations", plain(views::generations))
         .route(
             "/worlds/{name}/genome",
             plain(|ctx, out| views::genome(ctx, None, out)),

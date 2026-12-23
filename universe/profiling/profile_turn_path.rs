@@ -140,10 +140,9 @@ fn print_report(
     println!("warmup_turns: {}", args.warmup_turns);
     println!("seed: {}", args.seed);
     println!(
-        "settings: world_width={} num_organisms={} vision_distance={} neurons={} synapses={} runtime_plasticity_enabled={} threads={}",
+        "settings: world_width={} num_organisms={} neurons={} synapses={} runtime_plasticity_enabled={} threads={}",
         settings.environment.world_width,
         settings.environment.num_organisms,
-        settings.organism.vision_distance,
         settings.genome.num_neurons,
         settings.genome.num_synapses,
         settings.brain.runtime_plasticity_enabled,
@@ -222,7 +221,7 @@ fn print_report(
             "action_activation_resolve",
             snapshot.brain_action_activation_resolve,
         ),
-        ("scan_ahead", snapshot.brain_scan_ahead),
+        ("sensing", snapshot.brain_sensing),
         ("sensory_encoding", snapshot.brain_sensory_encoding),
         ("inter_setup", snapshot.brain_inter_setup),
         ("plasticity_setup", snapshot.brain_plasticity_setup),
