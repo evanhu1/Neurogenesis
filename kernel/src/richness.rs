@@ -38,7 +38,7 @@ impl Richness {
         }
     }
 
-    pub fn observe(&mut self, delta: &TickDelta) {
+    pub fn observe<K, M>(&mut self, delta: &TickDelta<K, M>) {
         let births = &delta.reproduction_events;
         let deaths = || {
             delta.removed_positions.iter().filter_map(|removed| {
@@ -48,7 +48,7 @@ impl Richness {
                 Some(id.0 as usize)
             })
         };
-        let parents = delta.metrics.organisms as usize + deaths().count() - births.len();
+        let parents = delta.population + deaths().count() - births.len();
         if parents > 0 {
             self.births_per_head += births.len() as f64 / parents as f64;
         }

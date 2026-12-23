@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BrainState, VisionChannel, VisualReceptor } from '../../types';
+import type { Position, VisionChannel, VisualReceptor } from '../../types';
 import { Section } from '../../ui/controls';
 
 const channels: [VisionChannel, string][] = [
@@ -21,18 +21,17 @@ function halfAngle(focus: number) {
   return Math.acos(Math.max(-1, 1 - Math.LN2 / Math.max(focus, 1e-6)));
 }
 
-export function Sight({ brain, receptors, range, sensed }: {
-  brain: BrainState;
+export function Sight({ sight, receptors, range }: {
+  sight: Position[];
   receptors: VisualReceptor[];
   range: number;
-  sensed: boolean;
 }) {
   const [selected, setActive] = useState(0);
   const active = selected < receptors.length ? selected : 0;
-  const readings: Reading[] = receptors.map(() => ({ Red: 0, Green: 0, Blue: 0 }));
-  for (const input of brain.sensory) {
-    if (input.receptor_type === 'Vision') readings[input.receptor][input.channel] = input.neuron.activation;
-  }
+  const readings: Reading[] = receptors.map((_, i) => {
+    const [Red, Green, Blue] = sight[i] ?? [0, 0, 0];
+    return { Red, Green, Blue };
+  });
   const spots = receptors.map((receptor, index) => ({ index, ...place(receptor), angle: halfAngle(receptor.focus) }))
     .sort((a, b) => b.angle - a.angle);
   const current = receptors[active];
@@ -40,7 +39,7 @@ export function Sight({ brain, receptors, range, sensed }: {
   return (
     <Section title="Sight" aside={`${receptors.length} ${receptors.length === 1 ? 'receptor' : 'receptors'}, ${range} units far`}>
       {!receptors.length ? <p className="text-mist">This organism is blind.</p>
-        : !sensed ? <p className="text-mist">This organism has not sensed the world yet.</p> : (
+        : !sight.length ? <p className="text-mist">This organism has not sensed the world yet.</p> : (
         <div className="flex items-center gap-6">
           <svg viewBox="-49 -49 98 98" className="h-36 w-36 shrink-0" role="img"
             aria-label="Where each receptor points, with ahead at the center and behind at the rim">

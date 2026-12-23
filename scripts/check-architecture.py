@@ -157,7 +157,7 @@ def layout(files, errors):
         if path.parts[0] in {"target-native", "target"}:
             errors.append(f"{path}: do not track build outputs")
         if path.name in {"world.toml", "seed_genome.toml"}:
-            errors.append(f"{path}: keep the constants in universe/src/settings.rs")
+            errors.append(f"{path}: keep the constants in universe/src")
         if path.name in {"pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}:
             errors.append(f"{path}: use the npm lockfile")
 

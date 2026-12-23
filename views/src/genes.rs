@@ -4,40 +4,18 @@ use anyhow::{anyhow, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
-use universe::OrganismState;
+use universe::parts::{self, Trait};
+use universe::{Genome, OrganismState};
 
-type Extractor = fn(&OrganismState) -> f64;
-const GENES: &[(&str, &str, Extractor)] = &[
-    ("num_neurons", "topology", |o| {
-        o.genome.brain.inter.len() as f64
-    }),
-    ("num_synapses", "topology", |o| {
-        o.genome.brain.edges.len() as f64
-    }),
-    ("num_receptors", "topology", |o| {
-        o.genome.topology.visual_receptors.len() as f64
-    }),
-    ("receptor_focus", "topology", |o| {
-        let receptors = &o.genome.topology.visual_receptors;
-        let total: f64 = receptors.iter().map(|r| f64::from(r.focus)).sum();
-        total.max(0.0) / receptors.len().max(1) as f64
-    }),
-    ("recurrent_inputs", "topology", |o| {
-        f64::from(o.genome.topology.recurrent_inputs)
-    }),
-    ("body_mass", "lifecycle", |o| {
-        o.genome.lifecycle.body_mass as f64
-    }),
-    ("max_organism_age", "lifecycle", |o| {
-        o.genome.lifecycle.max_organism_age as f64
-    }),
-    ("hebb_eta_gain", "plasticity", |o| {
-        o.genome.plasticity.hebb_eta_gain as f64
-    }),
-    ("eligibility_retention", "plasticity", |o| {
-        o.genome.plasticity.eligibility_retention as f64
-    }),
-];
+const TRAITS: &[Trait<Genome>] = <Genome as parts::Genome>::TRAITS;
+
+pub(super) fn find_trait(name: &str) -> Option<&'static Trait<Genome>> {
+    TRAITS.iter().find(|t| t.name == name)
+}
+
+pub(super) fn traits(genome: &Genome) -> impl Iterator<Item = (&'static str, f64)> + '_ {
+    TRAITS.iter().map(|t| (t.name, (t.read)(genome)))
+}
 
 pub(super) struct PopulationGenes<'a> {
     organisms: &'a [OrganismState],
@@ -53,23 +31,20 @@ impl<'a> PopulationGenes<'a> {
         if orgs.is_empty() {
             return BTreeMap::new();
         }
-        GENES
+        TRAITS
             .iter()
-            .map(|&(name, _, extract)| {
-                (
-                    name.to_owned(),
-                    orgs.iter().map(extract).sum::<f64>() / orgs.len() as f64,
-                )
+            .map(|t| {
+                let total: f64 = orgs.iter().map(|o| (t.read)(&o.genome)).sum();
+                (t.name.to_owned(), total / orgs.len() as f64)
             })
             .collect()
     }
 }
 
 fn gene_stats(orgs: &[OrganismState], name: &str) -> Result<(&'static str, Option<Stats>)> {
-    if let Some(&(key, _, extract)) = GENES.iter().find(|(g, _, _)| *g == name) {
-        return Ok((key, Stats::of(orgs.iter().map(extract))));
-    }
-    Err(anyhow!("unknown gene `{name}`"))
+    let gene = find_trait(name).ok_or_else(|| anyhow!("unknown gene `{name}`"))?;
+    let values = orgs.iter().map(|o| (gene.read)(&o.genome));
+    Ok((gene.name, Stats::of(values)))
 }
 
 #[derive(Serialize)]
@@ -160,12 +135,13 @@ pub fn genome(
             .collect(),
     });
 
-    let genes = GENES.iter().map(|&(name, group, extract)| {
+    let genes = TRAITS.iter().map(|t| {
+        let stats = Stats::of(orgs.iter().map(|o| (t.read)(&o.genome)));
         (
-            name,
+            t.name,
             GenomeGeneStat {
-                group,
-                stats: Stats::of(orgs.iter().map(extract)),
+                group: t.group,
+                stats,
             },
         )
     });

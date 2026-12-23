@@ -52,6 +52,7 @@ export function FindTab({ worldName, onSelect }: { worldName: string | null; onS
         <details className="mt-3 text-mist">
           <summary className="cursor-pointer list-none underline underline-offset-2 hover:text-foam">What can I search for?</summary>
           <p className="mt-2 font-mono text-xs leading-5">{FIND_FIELDS.join(', ')}</p>
+          <p className="mt-2">You can also use any inherited trait, such as <code>max_organism_age</code>.</p>
           <p className="mt-2">Compare a field with a number. Yes or no fields use 1 or 0. Join comparisons with <code>and</code> or <code>or</code>.</p>
         </details>
       </form>

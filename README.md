@@ -81,12 +81,12 @@ population, check **Start from saved genomes** before choosing **Create**.
 Each initial organism samples uniformly from that list. Saving or removing
 a genome has no effect on existing worlds. Alternatively, start the server
 with `--seed-genome-snapshot PATH` for
-one fixed bincode-encoded `OrganismGenome` shared by all new founders. A server
+one fixed bincode-encoded genome shared by all new founders. A server
 with a fixed genome rejects a second set of founders from the browser.
 
 ## How the simulation works
 
-The constants live in [universe/src/settings.rs](universe/src/settings.rs).
+Each part of the [universe](universe/src/) keeps its own constants.
 The default habitat is a cube 40 units across with 2,000 founders. Organisms move freely
 along all three axes. The simulation has no gravity or fluid dynamics.
 
@@ -189,8 +189,9 @@ $CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$
 
 The simulation is two crates. [`kernel/`](kernel/) holds space, time, bodies
 and the score. [`universe/`](universe/) is a single program that holds
-everything else: constants, genomes, brains, food and the rules of a turn.
-Edit the program, rebuild, and score it.
+everything else, in six parts: environment, genome, organism, brain,
+reproduction and mutation. Tune a part's constants, or replace the part; the
+tools keep working. Edit the program, rebuild, and score it.
 
 ```sh
 ./target/release/cli richness --seeds 1,2,3,4 --to 1500

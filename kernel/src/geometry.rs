@@ -2,7 +2,7 @@ pub use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 pub const ORGANISM_RADIUS: f32 = 0.32;
-pub const FOOD_RADIUS: f32 = 0.23;
+pub const ITEM_RADIUS: f32 = 0.23;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(transparent)]

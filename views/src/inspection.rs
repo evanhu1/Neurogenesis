@@ -1,14 +1,13 @@
+use crate::genes::traits;
 use crate::output::{Format, Stats};
 use crate::ReadCtx;
 use anyhow::{anyhow, Result};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::fmt::Write as _;
 use std::io::Write;
 use strum::{EnumString, VariantNames};
-use universe::{
-    ActionType, BrainState, NeuronId, OrganismState, SensoryNeuronState, SensoryReceptor,
-    SynapseEdge, VisionChannel, ACTION_NEURON_ID_BASE, MAX_INTER_NEURONS,
-};
+use universe::parts::{self, Brain as _, Genome as _, *};
+use universe::{Brain, OrganismState, Settings};
 
 pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     let fmt = ctx.format;
@@ -23,9 +22,9 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
             "last_motors": o.life.last_motors, "last_decision": rec, "consumptions": o.life.consumptions_count(),
             "plant_consumptions": o.life.plant_consumptions_count, "prey_consumptions": o.life.prey_consumptions_count,
             "reproduction_ready": sim.universe().reproduction_ready(sim.world(), o),
-            "reproductions": o.reproductions_count, "genome": o.genome, "motor_outputs": o.life.brain.action,
-            "synapses": o.life.brain.synapse_count,
-            "inherited_synapses": o.genome.brain.edges.len(),
+            "reproductions": o.reproductions_count, "genome": o.genome, "motor_outputs": motor_outputs(o),
+            "traits": traits(&o.genome).map(|(name, v)| (name.to_owned(), json!(v))).collect::<Map<_, _>>(),
+            "synapses": o.life.brain.network().map(|n| n.synapse_count),
         });
         return writeln!(out, "{value}").map_err(Into::into);
     }
@@ -52,19 +51,14 @@ pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
         o.reproductions_count,
         sim.universe().reproduction_ready(sim.world(), o)
     )?;
-    let g = &o.genome;
-    writeln!(
-        out,
-        "  genome: hidden={} inherited_synapses={} expressed_synapses={} visual_receptors={} recurrent_inputs={} | hebb_eta={:.4} elig_ret={:.3} | body_mass={} max_age={}",
-        g.brain.inter.len(), g.brain.edges.len(), o.life.brain.synapse_count,
-        g.topology.visual_receptors.len(), g.topology.recurrent_inputs,
-        g.plasticity.hebb_eta_gain, g.plasticity.eligibility_retention,
-        g.lifecycle.body_mass,
-        g.lifecycle.max_organism_age,
-    )?;
+    write!(out, "  genome:")?;
+    for (name, value) in traits(&o.genome) {
+        write!(out, " {name}={}", round(value))?;
+    }
+    writeln!(out)?;
     write!(out, "  motor outputs:")?;
-    for a in &o.life.brain.action {
-        write!(out, " {:?}={:.3}", a.action_type, a.activation)?;
+    for (motor, drive) in ActionType::ALL.iter().zip(o.life.drives) {
+        write!(out, " {motor:?}={drive:.3}")?;
     }
     writeln!(out)?;
     if let Some(rec) = rec {
@@ -81,12 +75,17 @@ pub fn brain(ctx: &ReadCtx, id: u64, view: BrainView, out: &mut impl Write) -> R
     let fmt = ctx.format;
     let o = ctx.organism(id)?;
     let rec = ctx.sim.universe().action_record(o.id);
+    let network = o
+        .life
+        .brain
+        .network()
+        .ok_or_else(|| anyhow!("this universe's organisms have no neural network to show"))?;
 
     match view {
-        BrainView::Summary => brain_summary(o, ctx.sim.settings(), rec, fmt, out),
-        BrainView::Synapses => brain_synapses(o, fmt, out),
-        BrainView::Activations => brain_activations(o, fmt, out),
-        BrainView::Dot => brain_dot(o, fmt, out),
+        BrainView::Summary => brain_summary(o, network, ctx.sim.settings(), rec, fmt, out),
+        BrainView::Synapses => brain_synapses(id, network, fmt, out),
+        BrainView::Activations => brain_activations(id, network, fmt, out),
+        BrainView::Dot => brain_dot(id, network, fmt, out),
     }
 }
 
@@ -109,40 +108,38 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
         return Ok(());
     };
 
-    let note = if sim.settings().force_random_actions {
+    let note = if sim.settings().organism.force_random_actions {
         "Independent random motor inputs. The controller was bypassed."
     } else {
         "Signed mouth drive is positive for eating and negative for attacking. Mouth magnitude and reproduction drive set independent attempt probabilities."
     };
 
-    let inter_stats = Stats::of(
-        o.life
-            .brain
-            .inter
-            .iter()
-            .map(|n| f64::from(n.neuron.activation)),
-    );
+    let network = o.life.brain.network();
+    let limits = sim.universe().limits();
+    let inter_stats = network.and_then(|n| {
+        let activations = n.inter.iter().map(|n| f64::from(n.neuron.activation));
+        Stats::of(activations)
+    });
 
     if fmt.is_json() {
         let v = json!({
             "id": id,
             "decided": true,
-            "inputs": sensory_rows(&o.life.brain),
+            "inputs": network.map(sensory_rows),
             "inter": inter_stats,
-            "motor_outputs": o.life.brain.action,
+            "motor_outputs": motor_outputs(o),
             "motors": rec.motors,
             "moved": rec.moved,
             "mouth_succeeded": rec.mouth_succeeded,
-            "motor_energy_cost": rec.motors.effort() * sim.settings().motor_energy_cost,
+            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost,
             "reproduction_available": rec.reproduction_available,
-            "recurrent_inputs": o.genome.topology.recurrent_inputs,
             "prey_in_reach": rec.prey_in_reach,
             "meal": rec.meal,
             "position": o.position,
             "forward": o.facing.forward(),
-            "visual_receptors": o.genome.topology.visual_receptors,
-            "interaction_half_angle_deg": sim.settings().interaction_half_angle_deg(),
-            "interaction_reach": universe::INTERACTION_REACH,
+            "visual_receptors": o.genome.receptors(),
+            "interaction_half_angle_deg": limits.half_angle_deg,
+            "interaction_reach": limits.reach,
             "food_in_range": rec.food_in_range,
             "note": note,
         });
@@ -150,18 +147,20 @@ pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     }
 
     writeln!(out, "decision for organism {id} (turn-current):")?;
-    writeln!(out, "  sensory inputs (nonzero):")?;
-    for sensor in &o.life.brain.sensory {
-        if sensor.neuron.activation != 0.0 {
-            write_sensor(out, sensor)?;
+    if let Some(network) = network {
+        writeln!(out, "  sensory inputs (nonzero):")?;
+        for sensor in &network.sensory {
+            if sensor.neuron.activation != 0.0 {
+                write_sensor(out, sensor)?;
+            }
+        }
+        match inter_stats {
+            Some(st) => writeln!(out, "  inter ({}): {}", network.inter.len(), st.text())?,
+            None => writeln!(out, "  inter: (none)")?,
         }
     }
-    match inter_stats {
-        Some(st) => writeln!(out, "  inter ({}): {}", o.life.brain.inter.len(), st.text())?,
-        None => writeln!(out, "  inter: (none)")?,
-    }
-    for a in &o.life.brain.action {
-        writeln!(out, "    {:?} {:.3}", a.action_type, a.activation)?;
+    for (motor, drive) in ActionType::ALL.iter().zip(o.life.drives) {
+        writeln!(out, "    {motor:?} {drive:.3}")?;
     }
     writeln!(
         out,
@@ -191,6 +190,14 @@ impl BrainView {
     pub fn names() -> String {
         Self::VARIANTS.join("|")
     }
+}
+
+fn motor_outputs(o: &OrganismState) -> Vec<Value> {
+    ActionType::ALL
+        .iter()
+        .zip(o.life.drives)
+        .map(|(motor, drive)| json!({ "action_type": motor, "activation": drive }))
+        .collect()
 }
 
 fn sensory_rows(brain: &BrainState) -> Vec<Value> {
@@ -251,31 +258,27 @@ fn channel_label(c: VisionChannel) -> &'static str {
     }
 }
 
-fn all_edges(o: &OrganismState) -> Vec<&SynapseEdge> {
-    o.life
-        .brain
-        .sensory
-        .iter()
-        .flat_map(|s| s.synapses.iter())
-        .chain(o.life.brain.inter.iter().flat_map(|n| n.synapses.iter()))
-        .collect()
+fn all_edges(network: &BrainState) -> Vec<&SynapseEdge> {
+    let sensory = network.sensory.iter().flat_map(|s| &s.synapses);
+    let inter = network.inter.iter().flat_map(|n| &n.synapses);
+    sensory.chain(inter).collect()
 }
 
-fn edges_by_neuron(o: &OrganismState) -> Vec<&SynapseEdge> {
-    let mut edges = all_edges(o);
+fn edges_by_neuron(network: &BrainState) -> Vec<&SynapseEdge> {
+    let mut edges = all_edges(network);
     edges.sort_by_key(|e| (e.pre_neuron_id, e.post_neuron_id));
     edges
 }
 
 fn brain_summary(
     o: &OrganismState,
-    settings: &universe::Settings,
+    b: &BrainState,
+    settings: &Settings,
     rec: Option<&universe::ActionRecord>,
     fmt: Format,
     out: &mut impl Write,
 ) -> Result<()> {
-    let b = &o.life.brain;
-    let mut edges = all_edges(o);
+    let mut edges = all_edges(b);
     edges.sort_by(|a, c| c.weight.abs().total_cmp(&a.weight.abs()));
     let top = &edges[..TOP_SYNAPSES.min(edges.len())];
 
@@ -286,13 +289,12 @@ fn brain_summary(
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(mn, mx), v| {
             (mn.min(v), mx.max(v))
         });
-    let learning = &settings.learning;
-    let eta = if settings.runtime_plasticity_enabled && !settings.force_random_actions {
-        learning.effective_eta(o.genome.plasticity.hebb_eta_gain, o.age_turns)
-    } else {
+    let learning = &settings.brain;
+    let eta = if settings.organism.force_random_actions {
         0.0
+    } else {
+        <Brain as parts::Brain>::learning_rate(&o.genome, o.age_turns, learning)
     };
-    let g = &o.genome.plasticity;
 
     if fmt.is_json() {
         let top_json: Vec<Value> = top
@@ -308,18 +310,12 @@ fn brain_summary(
             .collect();
         let v = json!({
             "id": o.id.0,
-            "recurrent_inputs": o.genome.topology.recurrent_inputs,
             "neurons": { "sensory": b.sensory.len(), "inter": b.inter.len(), "action": b.action.len() },
             "synapse_count": b.synapse_count,
-            "inherited_synapses": o.genome.brain.edges.len(),
             "learning": learning,
             "top_synapses": top_json,
             "alpha": if b.inter.is_empty() { Value::Null } else { json!({ "min": alpha_min, "max": alpha_max }) },
-            "plasticity": {
-                "hebb_eta_gain": g.hebb_eta_gain,
-                "eligibility_retention": g.eligibility_retention,
-                "effective_eta": effective_eta_round(eta),
-            },
+            "effective_eta": effective_eta_round(eta),
             "utilization": rec.map(|r| round3(r.utilization)),
         });
         return writeln!(out, "{v}").map_err(Into::into);
@@ -357,13 +353,8 @@ fn brain_summary(
     }
     writeln!(
         out,
-        "  plasticity: hebb_eta={:.4} juv_scale={:.3} elig_ret={:.3} max_dw={:.4} prune={:.4} -> effective_eta={:.5}",
-        g.hebb_eta_gain,
-        learning.juvenile_eta_scale,
-        g.eligibility_retention,
-        learning.max_weight_delta_per_tick,
-        learning.synapse_prune_threshold,
-        eta
+        "  learning: {} -> effective_eta={eta:.5}",
+        json!(learning)
     )?;
     match rec {
         Some(r) => writeln!(out, "  utilization (this tick): {:.3}", r.utilization)?,
@@ -372,8 +363,8 @@ fn brain_summary(
     Ok(())
 }
 
-fn brain_synapses(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Result<()> {
-    let edges = edges_by_neuron(o);
+fn brain_synapses(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) -> Result<()> {
+    let edges = edges_by_neuron(b);
 
     if fmt.is_json() {
         let rows: Vec<Value> = edges
@@ -388,16 +379,11 @@ fn brain_synapses(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Resul
                 })
             })
             .collect();
-        let v = json!({ "id": o.id.0, "synapses": rows });
+        let v = json!({ "id": id, "synapses": rows });
         return writeln!(out, "{v}").map_err(Into::into);
     }
 
-    writeln!(
-        out,
-        "brain of organism {}: {} synapse(s):",
-        o.id.0,
-        edges.len()
-    )?;
+    writeln!(out, "brain of organism {}: {} synapse(s):", id, edges.len())?;
     for e in &edges {
         writeln!(
             out,
@@ -412,8 +398,7 @@ fn brain_synapses(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Resul
     Ok(())
 }
 
-fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Result<()> {
-    let b = &o.life.brain;
+fn brain_activations(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) -> Result<()> {
     let activations = b.inter.iter().map(|n| n.neuron.activation);
     let inter_stats = Stats::of(activations.clone().map(f64::from));
 
@@ -424,7 +409,7 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
             .map(|a| json!({ "action": a.action_type, "activation": round3(a.activation) }))
             .collect();
         let v = json!({
-            "id": o.id.0,
+            "id": id,
             "sensory": sensory_rows(b),
             "inter": {
                 "stats": inter_stats,
@@ -435,7 +420,7 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
         return writeln!(out, "{v}").map_err(Into::into);
     }
 
-    writeln!(out, "activations of organism {}:", o.id.0)?;
+    writeln!(out, "activations of organism {}:", id)?;
     writeln!(out, "  sensory:")?;
     for sensor in &b.sensory {
         write_sensor(out, sensor)?;
@@ -463,25 +448,25 @@ fn brain_activations(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Re
     Ok(())
 }
 
-fn brain_dot(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Result<()> {
-    let edges = edges_by_neuron(o);
+fn brain_dot(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) -> Result<()> {
+    let edges = edges_by_neuron(b);
 
     let mut dot = String::from("digraph brain {\n  rankdir=LR;\n");
-    for s in &o.life.brain.sensory {
+    for s in &b.sensory {
         writeln!(
             dot,
             "  \"{}\" [shape=box];",
             neuron_label(s.neuron.neuron_id)
         )?;
     }
-    for n in &o.life.brain.inter {
+    for n in &b.inter {
         writeln!(
             dot,
             "  \"{}\" [shape=ellipse];",
             neuron_label(n.neuron.neuron_id)
         )?;
     }
-    for a in &o.life.brain.action {
+    for a in &b.action {
         writeln!(
             dot,
             "  \"{}\" [shape=doublecircle];",
@@ -500,10 +485,14 @@ fn brain_dot(o: &OrganismState, fmt: Format, out: &mut impl Write) -> Result<()>
     dot.push_str("}\n");
 
     if fmt.is_json() {
-        let v = json!({ "id": o.id.0, "dot": dot });
+        let v = json!({ "id": id, "dot": dot });
         return writeln!(out, "{v}").map_err(Into::into);
     }
     write!(out, "{dot}").map_err(Into::into)
+}
+
+fn round(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
 }
 
 fn round3(v: f32) -> f64 {

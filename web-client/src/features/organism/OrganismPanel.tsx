@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { OrganismState } from '../../types';
+import { ACTIONS, type OrganismState } from '../../types';
 import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
-import { int, num, percent } from '../../ui/format';
+import { int, num, percent, traitLabel } from '../../ui/format';
 import { lineageColor } from '../../ui/colors';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
@@ -72,7 +72,8 @@ function Motors({ organism }: { organism: OrganismState }) {
   return (
     <Section title="Motor outputs" aside={status}>
       <div className="space-y-1.5 tabular-nums">
-        {organism.brain.action.map(({ action_type: motor, activation: drive }) => {
+        {ACTIONS.map((motor, index) => {
+          const drive = organism.drives[index];
           const signed = motor === 'Yaw' || motor === 'Pitch' || motor === 'Mouth';
           const direction = motor === 'Yaw' ? (drive > 0 ? 'right' : 'left')
             : motor === 'Pitch' ? (drive > 0 ? 'up' : 'down')
@@ -100,8 +101,8 @@ function Details({ organism, snapshot }: {
   organism: OrganismState;
   snapshot: NonNullable<WorldController['snapshot']>;
 }) {
-  const { genome, brain } = organism;
-  const mass = genome.lifecycle.body_mass, cost = snapshot.settings.motor_energy_cost;
+  const { lifecycle, network } = organism;
+  const mass = lifecycle.body_mass, cost = snapshot.motor_energy_cost;
   const lowEnergy = Math.fround(organism.energy - cost) < mass;
   return (
     <>
@@ -109,7 +110,7 @@ function Details({ organism, snapshot }: {
         <Meter label="Energy" value={organism.energy} max={mass + cost} color="bg-foam"
           note={organism.reproduction_ready ? 'Ready to reproduce' : lowEnergy ? 'Can reproduce when full' : 'Has the energy to reproduce, but no room'} />
         <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-foam" />
-        <Meter label="Age" value={organism.age_turns} max={genome.lifecycle.max_organism_age} color="bg-foam" />
+        <Meter label="Age" value={organism.age_turns} max={lifecycle.max_organism_age} color="bg-foam" />
       </div>
       <Facts rows={[
         ['Offspring', int(organism.reproductions_count)],
@@ -117,24 +118,17 @@ function Details({ organism, snapshot }: {
         ['Animals eaten', int(organism.prey_consumptions_count)],
       ]} />
       <Motors organism={organism} />
-      <BrainView organism={organism} />
-      <Sight key={organism.id} brain={brain} receptors={genome.topology.visual_receptors}
-        range={snapshot.settings.vision_distance} sensed={organism.age_turns > 0} />
+      {network && <BrainView id={organism.id} network={network} />}
+      <Sight key={organism.id} sight={organism.sight} receptors={organism.visual_receptors}
+        range={snapshot.vision_distance} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
           Genome <span className="text-mist transition-transform group-open:rotate-180"><Chevron /></span>
         </summary>
         <div className="mt-2.5">
           <Facts rows={[
-            ['Hidden neurons', int(genome.brain.inter.length)],
-            ['Inherited connections', int(genome.brain.edges.length)],
-            ['Active connections', int(brain.synapse_count)],
-            ['Recurrent connections', genome.topology.recurrent_inputs ? 'Allowed' : 'Off'],
-            ['Body mass', int(mass)],
-            ['Visual receptors', int(genome.topology.visual_receptors.length)],
-            ['Maximum age', int(genome.lifecycle.max_organism_age)],
-            ['Learning rate', num(genome.plasticity.hebb_eta_gain)],
-            ['Memory trace', num(genome.plasticity.eligibility_retention)],
+            ...organism.traits.map(({ name, value }) => [traitLabel(name), num(value)] satisfies [string, string]),
+            ...(network ? [['Active connections', int(network.synapse_count)] satisfies [string, string]] : []),
             ['Position', organism.position.map(v => v.toFixed(1)).join(', ')],
           ]} />
         </div>

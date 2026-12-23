@@ -1,4 +1,4 @@
-use crate::{EntityId, FoodId, FoodState, Organism, RgbColor, Vec3, FOOD_RADIUS, ORGANISM_RADIUS};
+use crate::{EntityId, Item, ItemId, Organism, RgbColor, Vec3, ITEM_RADIUS, ORGANISM_RADIUS};
 
 #[macro_export]
 macro_rules! vectorized {
@@ -21,7 +21,7 @@ macro_rules! vectorized {
         }
     };
 }
-pub(crate) const MAX_BODY_RADIUS: f32 = ORGANISM_RADIUS.max(FOOD_RADIUS);
+pub(crate) const MAX_BODY_RADIUS: f32 = ORGANISM_RADIUS.max(ITEM_RADIUS);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Body {
@@ -41,12 +41,12 @@ impl Body {
         }
     }
 
-    pub fn food(f: &FoodState) -> Self {
+    pub fn item<K>(item: &Item<K>) -> Self {
         Self {
-            kind: EntityId::Food(f.id),
-            position: f.position,
-            radius: FOOD_RADIUS,
-            color: f.color,
+            kind: EntityId::Item(item.id),
+            position: item.position,
+            radius: ITEM_RADIUS,
+            color: item.color,
         }
     }
 }
@@ -103,7 +103,7 @@ pub struct Traits {
 #[derive(Debug, Default, Clone, Copy)]
 struct Look {
     color: [f32; 3],
-    food: bool,
+    item: bool,
 }
 
 const LANES: usize = 8;
@@ -206,7 +206,7 @@ pub struct Nearby {
     pub offsets: [Vec<f32>; 3],
     pub distances: Vec<f32>,
     pub colors: [Vec<f32>; 3],
-    pub food: bool,
+    pub item: bool,
 }
 
 #[inline(always)]
@@ -274,7 +274,7 @@ impl Space {
     fn with_stride(&self, stride: usize) -> Self {
         let rows = (self.side as usize).pow(2);
         let empty = Traits {
-            kind: EntityId::Food(FoodId(0)),
+            kind: EntityId::Item(ItemId(0)),
             radius: 0.0,
         };
         let mut space = Self {
@@ -352,7 +352,7 @@ impl Space {
         self.looks.copy_within(slot..end, slot + 1);
         self.looks[slot] = Look {
             color: [body.color.r, body.color.g, body.color.b],
-            food: matches!(body.kind, EntityId::Food(_)),
+            item: matches!(body.kind, EntityId::Item(_)),
         };
         self.traits.copy_within(slot..end, slot + 1);
         self.traits[slot] = Traits {
@@ -541,7 +541,7 @@ impl Space {
 vectorized! {
     fn gather(space: &Space, center: Vec3, distance: f32, exclude: EntityId, nearby: &mut Nearby) {
         let radius2 = distance * distance;
-        let Nearby { lanes: scratch, slots, hits, count, offsets: out, distances, colors, food } =
+        let Nearby { lanes: scratch, slots, hits, count, offsets: out, distances, colors, item } =
             nearby;
         let capacity = space.len + LANES;
         if hits.len() < capacity {
@@ -611,12 +611,12 @@ vectorized! {
         for distance in &mut distances[..found] {
             *distance = distance.sqrt();
         }
-        *food = false;
+        *item = false;
         let [reds, greens, blues] = colors.each_mut().map(|column| &mut column[..found]);
         for (i, &hit) in hits.iter().enumerate() {
             let look = &space.looks[slots[hit as usize] as usize];
             [reds[i], greens[i], blues[i]] = look.color;
-            *food |= look.food;
+            *item |= look.item;
         }
     }
 }

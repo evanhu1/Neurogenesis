@@ -141,12 +141,12 @@ fn print_report(
     println!("seed: {}", args.seed);
     println!(
         "settings: world_width={} num_organisms={} vision_distance={} neurons={} synapses={} runtime_plasticity_enabled={} threads={}",
-        settings.world_width,
-        settings.num_organisms,
-        settings.vision_distance,
-        settings.seed.num_neurons,
-        settings.seed.num_synapses,
-        settings.runtime_plasticity_enabled,
+        settings.environment.world_width,
+        settings.environment.num_organisms,
+        settings.organism.vision_distance,
+        settings.genome.num_neurons,
+        settings.genome.num_synapses,
+        settings.brain.runtime_plasticity_enabled,
         args.threads,
     );
     println!("wall_time_ms: {:.3}", ns_to_ms(wall_ns));

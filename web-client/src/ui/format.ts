@@ -28,3 +28,19 @@ export function words(name: string): string {
   const spaced = name.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   return spaced[0].toUpperCase() + spaced.slice(1);
 }
+
+const traitLabels: Record<string, string> = {
+  num_neurons: 'Hidden neurons',
+  num_synapses: 'Connections',
+  num_receptors: 'Visual receptors',
+  receptor_focus: 'Receptor focus',
+  body_mass: 'Body mass',
+  max_organism_age: 'Maximum age',
+  hebb_eta_gain: 'Learning rate',
+  eligibility_retention: 'Memory trace',
+  recurrent_inputs: 'Recurrent connections',
+};
+
+export function traitLabel(name: string): string {
+  return traitLabels[name] ?? words(name);
+}

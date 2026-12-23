@@ -189,7 +189,7 @@ export class WorldRenderer {
       this.setOverview(false);
       const o = findOrganism(this.snapshot, id);
       if (o) {
-        const distance = (this.snapshot.settings.vision_distance + 0.4) / Math.sin(this.limitingAngle());
+        const distance = (this.snapshot.vision_distance + 0.4) / Math.sin(this.limitingAngle());
         this.desiredDistance = THREE.MathUtils.clamp(distance, 3.3, this.controls.maxDistance);
       }
     }
@@ -282,7 +282,7 @@ export class WorldRenderer {
     const width = world.width, distance = this.controls.getDistance();
     this.bounds.visible = this.overview;
     this.fog.near = Math.max(1, distance - (this.overview ? width * 0.8 : 11));
-    this.fog.far = distance + (this.overview ? width * 0.92 : Math.max(8, world.settings.vision_distance * 1.65));
+    this.fog.far = distance + (this.overview ? width * 0.92 : Math.max(8, world.vision_distance * 1.65));
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const halfWidth = this.camera.aspect * halfHeight;
     const front = this.overview ? 0 : Math.max(0, distance * 0.56 - 1);
@@ -352,7 +352,7 @@ export class WorldRenderer {
             this.sight.visible = true;
             this.sight.position.copy(this.position);
             this.sight.quaternion.copy(this.direction);
-            this.sight.scale.setScalar(world.settings.vision_distance);
+            this.sight.scale.setScalar(world.vision_distance);
           }
         }
       }

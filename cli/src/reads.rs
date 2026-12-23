@@ -3,7 +3,7 @@ use crate::App;
 use anyhow::{anyhow, bail, Result};
 use std::io::Write;
 use strum::EnumString;
-use views::{BrainView, Field};
+use views::{BrainView, Quantity};
 
 #[derive(EnumString)]
 #[strum(serialize_all = "kebab-case")]
@@ -79,13 +79,14 @@ impl ReadCommand {
                 views::brain(&ctx, id, view, out)
             }
             Self::Top => {
-                let field = Field::parse(args.next().ok_or_else(|| anyhow!("top needs a field"))?)?;
+                let field =
+                    Quantity::parse(args.next().ok_or_else(|| anyhow!("top needs a field"))?)?;
                 let n = args.next().map(str::parse).transpose()?;
                 views::top(&ctx, field, n, out)
             }
             Self::Hist => {
                 let field =
-                    Field::parse(args.next().ok_or_else(|| anyhow!("hist needs a field"))?)?;
+                    Quantity::parse(args.next().ok_or_else(|| anyhow!("hist needs a field"))?)?;
                 views::hist(&ctx, field, out)
             }
             Self::Find => {

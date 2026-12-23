@@ -1,5 +1,6 @@
 use super::*;
-use kernel::{SpeciesId, TickDelta};
+use crate::organism::refresh_base_metabolic_cost;
+use kernel::SpeciesId;
 
 pub(crate) trait IntoEnergy {
     fn into_energy(self) -> f32;
@@ -34,13 +35,52 @@ pub(crate) fn test_genome() -> OrganismGenome {
 }
 
 pub(crate) fn stable_test_config() -> Settings {
-    Settings::test_fixture()
+    Settings {
+        environment: EnvironmentSettings {
+            world_width: 10,
+            num_organisms: 10,
+            food_energy: 10.0,
+            food_regrowth_interval: 10,
+            food_regrowth_jitter: 2,
+            food_fertility_threshold: 0.6,
+            food_fertility_jitter_strength: 1.0,
+        },
+        genome: GenomeSettings {
+            num_neurons: 1,
+            num_synapses: 0,
+            recurrent_inputs: false,
+            body_mass: 300,
+            max_organism_age: 500,
+            hebb_eta_gain: 0.0,
+            eligibility_retention: 0.9,
+        },
+        mutation: MutationRates {
+            global_mutation_rate_modifier: 1.0,
+            ..MutationRates::default()
+        },
+        organism: OrganismSettings {
+            interaction_fov_deg: 90.0,
+            vision_distance: 2,
+            passive_metabolism_cost_per_unit: 0.005,
+            body_mass_metabolic_cost_coeff: 1.0,
+            motor_energy_cost: 1.0,
+            force_random_actions: false,
+            consume_on_kill: false,
+        },
+        brain: LearningSettings {
+            runtime_plasticity_enabled: true,
+            age_of_maturity: 0,
+            juvenile_eta_scale: 0.5,
+            max_weight_delta_per_tick: 0.05,
+            synapse_prune_threshold: 0.01,
+        },
+    }
 }
 
 pub(crate) fn test_config(world_width: u32, num_organisms: u32) -> Settings {
     let mut config = stable_test_config();
-    config.world_width = world_width;
-    config.num_organisms = num_organisms;
+    config.environment.world_width = world_width;
+    config.environment.num_organisms = num_organisms;
     config
 }
 
@@ -161,13 +201,13 @@ pub(crate) fn make_organism(
 }
 
 pub(crate) fn configure_sim(sim: &mut Simulation, mut organisms: Vec<OrganismState>) {
-    let coeff = sim.settings().body_mass_metabolic_cost_coeff;
+    let coeff = sim.settings().organism.body_mass_metabolic_cost_coeff;
     for organism in &mut organisms {
-        crate::metabolism::refresh_base_metabolic_cost(&mut organism.life, coeff);
+        refresh_base_metabolic_cost(&mut organism.life, coeff);
     }
     organisms.sort_by_key(|organism| organism.id);
     let (universe, world) = sim.parts_mut();
-    universe.food_regrowth_schedule.clear();
+    universe.environment.regrowth.clear();
     world
         .replace_bodies(organisms, Vec::new())
         .expect("test bodies should not overlap");
@@ -177,9 +217,9 @@ pub(super) const FORWARD: Orientation = Orientation(Quat::IDENTITY);
 pub(super) const POS_Y: Orientation = Orientation(Quat::from_xyzw(0.5, 0.5, 0.5, 0.5));
 
 pub(crate) fn plant(sim: &mut Simulation, position: Vec3) {
-    let energy = sim.settings().food_energy;
+    let energy = sim.settings().environment.food_energy;
     let (_, world) = sim.parts_mut();
-    world.grow(position, energy, FoodKind::Plant, PLANT_COLOR);
+    world.place(position, energy, FoodKind::Plant, PLANT_COLOR);
 }
 
 pub(crate) fn saved(sim: &Simulation) -> Vec<u8> {

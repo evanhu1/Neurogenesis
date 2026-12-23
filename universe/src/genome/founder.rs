@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn generate_seed_genome<R: Rng + ?Sized>(config: &SeedGenome, rng: &mut R) -> OrganismGenome {
+pub(super) fn generate<R: Rng + ?Sized>(config: &GenomeSettings, rng: &mut R) -> OrganismGenome {
     let num_neurons = config.num_neurons.min(MAX_INTER_NEURONS);
     let inter = (0..num_neurons)
         .map(|_| HiddenGene {
@@ -27,9 +27,9 @@ pub fn generate_seed_genome<R: Rng + ?Sized>(config: &SeedGenome, rng: &mut R) -
         brain: BrainTopology {
             inter,
             action_biases,
-            edges: synapse_creation::sample_seed_edges(1, num_neurons, config.num_synapses, rng),
+            edges: synapses::sample_seed_edges(1, num_neurons, config.num_synapses, rng),
         },
     };
-    debug_assert!(valid_genome(&genome));
+    debug_assert!(validation::valid(&genome));
     genome
 }

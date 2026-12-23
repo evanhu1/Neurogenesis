@@ -12,13 +12,13 @@ macro_rules! id_newtype {
 
 id_newtype!(OrganismId, u64);
 id_newtype!(SpeciesId, u64);
-id_newtype!(FoodId, u64);
+id_newtype!(ItemId, u64);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "entity_type", content = "id")]
 pub enum EntityId {
     Organism(OrganismId),
-    Food(FoodId),
+    Item(ItemId),
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
@@ -62,42 +62,13 @@ pub struct Organism<G, L> {
     pub life: L,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
-pub struct Condition {
-    pub health: f32,
-    pub max_health: f32,
-    pub damage_taken_last_turn: f32,
-    pub plant_consumptions_count: u64,
-    pub prey_consumptions_count: u64,
-}
-
-impl Condition {
-    pub fn consumptions_count(&self) -> u64 {
-        self.plant_consumptions_count + self.prey_consumptions_count
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum FoodKind {
-    Plant,
-    Corpse,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct FoodState {
-    pub id: FoodId,
+pub struct Item<K> {
+    pub id: ItemId,
     pub position: Vec3,
     pub energy: f32,
-    pub kind: FoodKind,
+    pub kind: K,
     pub color: RgbColor,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Death {
-    Starvation,
-    Age,
-    Predation,
-    Other,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -109,20 +80,6 @@ pub struct ReproductionEvent {
     pub investment_energy: f32,
     pub parent_energy_after_event: f32,
     pub child_id: OrganismId,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-pub struct MetricsSnapshot {
-    pub turns: u64,
-    pub organisms: u32,
-    pub synapse_ops_last_turn: u64,
-    pub actions_applied_last_turn: u64,
-    pub consumptions_last_turn: u64,
-    pub predations_last_turn: u64,
-    pub total_consumptions: u64,
-    pub reproductions_last_turn: u64,
-    pub starvations_last_turn: u64,
-    pub age_deaths_last_turn: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -145,13 +102,23 @@ pub struct RemovedEntityPosition {
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct TickDelta {
-    pub turn: u64,
+pub(crate) struct Changes {
     pub moves: Vec<OrganismMove>,
     pub facing_updates: Vec<OrganismFacing>,
     pub removed_positions: Vec<RemovedEntityPosition>,
     pub reproduction_events: Vec<ReproductionEvent>,
     pub novel_births: Vec<OrganismId>,
-    pub food_spawned: Vec<FoodState>,
-    pub metrics: MetricsSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TickDelta<K, M> {
+    pub turn: u64,
+    pub population: usize,
+    pub moves: Vec<OrganismMove>,
+    pub facing_updates: Vec<OrganismFacing>,
+    pub removed_positions: Vec<RemovedEntityPosition>,
+    pub reproduction_events: Vec<ReproductionEvent>,
+    pub novel_births: Vec<OrganismId>,
+    pub items_added: Vec<Item<K>>,
+    pub metrics: M,
 }

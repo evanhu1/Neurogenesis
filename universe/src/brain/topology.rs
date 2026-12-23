@@ -1,21 +1,8 @@
-use crate::brain::genome::{SYNAPSE_STRENGTH_MAX, SYNAPSE_STRENGTH_MIN};
-use crate::{ActionType, BrainState, NeuronId, SensoryReceptor, SynapseEdge};
+use super::*;
 
-const MAX_SENSORY: usize = SensoryReceptor::count(crate::MAX_VISUAL_RECEPTORS) as usize;
+const MAX_SENSORY: usize = SensoryReceptor::count(MAX_VISUAL_RECEPTORS) as usize;
 pub const ACTION_COUNT: usize = ActionType::ALL.len();
 pub const ACTION_COUNT_U32: u32 = ACTION_COUNT as u32;
-use crate::{action_neuron_id, inter_neuron_id};
-pub use crate::{ACTION_NEURON_ID_BASE as ACTION_ID_BASE, INTER_NEURON_ID_BASE as INTER_ID_BASE};
-
-pub(crate) fn constrain_weight(weight: f32) -> f32 {
-    if weight == 0.0 {
-        return SYNAPSE_STRENGTH_MIN;
-    }
-    weight
-        .abs()
-        .clamp(SYNAPSE_STRENGTH_MIN, SYNAPSE_STRENGTH_MAX)
-        .copysign(weight)
-}
 
 pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {
     let mut total = 0;
@@ -27,7 +14,7 @@ pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {
             "outgoing synapses must stay sorted by post_neuron_id"
         );
         total += edges.len();
-        edges.partition_point(|edge| edge.post_neuron_id.0 < ACTION_ID_BASE)
+        edges.partition_point(|edge| edge.post_neuron_id.0 < ACTION_NEURON_ID_BASE)
     };
     for neuron in &mut brain.sensory {
         neuron.action_synapse_start = split(&neuron.synapses);
@@ -38,9 +25,9 @@ pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {
     brain.synapse_count = total as u32;
 }
 
-pub fn valid_brain_layout(brain: &BrainState) -> bool {
+pub(super) fn valid_layout(brain: &BrainState) -> bool {
     let count = brain.inter.len();
-    if count > crate::MAX_INTER_NEURONS as usize
+    if count > MAX_INTER_NEURONS as usize
         || brain.sensory.len() > MAX_SENSORY
         || brain.action.len() != ACTION_COUNT
         || brain.sensory_mean_activation.len() != brain.sensory.len()
@@ -76,7 +63,7 @@ pub fn valid_brain_layout(brain: &BrainState) -> bool {
     for (i, sensory) in brain.sensory.iter().enumerate() {
         let n = &sensory.neuron;
         if n.neuron_id != NeuronId(i as u32)
-            || n.neuron_type != crate::NeuronType::Sensory
+            || n.neuron_type != NeuronType::Sensory
             || !n.activation.is_finite()
             || !valid_edges(n.neuron_id, &sensory.synapses, sensory.action_synapse_start)
         {
@@ -87,7 +74,7 @@ pub fn valid_brain_layout(brain: &BrainState) -> bool {
     for (i, inter) in brain.inter.iter().enumerate() {
         let n = &inter.neuron;
         if n.neuron_id != inter_neuron_id(i as u32)
-            || n.neuron_type != crate::NeuronType::Inter
+            || n.neuron_type != NeuronType::Inter
             || !n.activation.is_finite()
             || !n.bias.is_finite()
             || !inter.state.is_finite()
@@ -102,6 +89,7 @@ pub fn valid_brain_layout(brain: &BrainState) -> bool {
         && brain.action.iter().enumerate().all(|(i, a)| {
             a.neuron_id == action_neuron_id(i)
                 && a.action_type == ActionType::ALL[i]
+                && a.bias.is_finite()
                 && match a.action_type {
                     ActionType::Thrust | ActionType::Reproduce => {
                         (0.0..=1.0).contains(&a.activation)

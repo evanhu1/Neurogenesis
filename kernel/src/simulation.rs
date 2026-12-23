@@ -1,5 +1,5 @@
 use crate::world::check_width;
-use crate::{FoodState, MetricsSnapshot, Organism, OrganismId, TickDelta, Universe, World};
+use crate::{Item, OrganismId, OrganismOf, TickDelta, Universe, World};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -24,7 +24,7 @@ pub struct Simulation<U: Universe> {
     name: String,
     universe: U,
     founders: Vec<U::Genome>,
-    world: World<U::Genome, U::Life>,
+    world: World<U>,
     scaled: bool,
     threads: u32,
     #[serde(skip)]
@@ -63,7 +63,7 @@ impl<U: Universe> Simulation<U> {
         self.world.swap_inheritance();
     }
 
-    pub fn tick(&mut self) -> TickDelta {
+    pub fn tick(&mut self) -> TickDelta<U::Kind, U::Metrics> {
         self.parallel_pool().install(|| self.run_tick())
     }
 
@@ -75,7 +75,7 @@ impl<U: Universe> Simulation<U> {
         });
     }
 
-    fn run_tick(&mut self) -> TickDelta {
+    fn run_tick(&mut self) -> TickDelta<U::Kind, U::Metrics> {
         self.world.begin_turn();
         self.universe.step(&mut self.world);
         self.world.end_turn()
@@ -128,11 +128,11 @@ impl<U: Universe> Simulation<U> {
         &self.universe
     }
 
-    pub fn world(&self) -> &World<U::Genome, U::Life> {
+    pub fn world(&self) -> &World<U> {
         &self.world
     }
 
-    pub fn parts_mut(&mut self) -> (&mut U, &mut World<U::Genome, U::Life>) {
+    pub fn parts_mut(&mut self) -> (&mut U, &mut World<U>) {
         (&mut self.universe, &mut self.world)
     }
 
@@ -165,35 +165,32 @@ impl<U: Universe> Simulation<U> {
         self.world.turn()
     }
 
-    pub fn organisms(&self) -> &[Organism<U::Genome, U::Life>] {
+    pub fn organisms(&self) -> &[OrganismOf<U>] {
         self.world.organisms()
     }
 
-    pub fn organism(&self, id: OrganismId) -> Option<&Organism<U::Genome, U::Life>> {
+    pub fn organism(&self, id: OrganismId) -> Option<&OrganismOf<U>> {
         let index = self.world.organism_index(id)?;
         Some(&self.world.organisms()[index])
     }
 
-    pub fn foods(&self) -> &[FoodState] {
-        self.world.foods()
+    pub fn items(&self) -> &[Item<U::Kind>] {
+        self.world.items()
     }
 
-    pub fn metrics(&self) -> &MetricsSnapshot {
+    pub fn metrics(&self) -> &U::Metrics {
         &self.world.metrics
     }
 }
-
-type Start<U> = (U, World<<U as Universe>::Genome, <U as Universe>::Life>);
 
 fn begin<U: Universe>(
     settings: U::Settings,
     seed: u64,
     founders: &[U::Genome],
-) -> Result<Start<U>, SimError> {
+) -> Result<(U, World<U>), SimError> {
     let width = U::width(&settings);
     check_width(width).map_err(SimError::InvalidUniverse)?;
     let mut world = World::new(width, seed);
     let universe = U::start(settings, founders, &mut world).map_err(SimError::InvalidUniverse)?;
-    world.count_population();
     Ok((universe, world))
 }

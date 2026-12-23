@@ -8,13 +8,7 @@ export function loadFounders(): FounderEntry[] {
     const entries = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
     if (!Array.isArray(entries)) return [];
     return entries.filter(entry =>
-      typeof entry?.genome?.topology?.recurrent_inputs === 'boolean' &&
-      Array.isArray(entry.genome.topology.visual_receptors) &&
-      Number.isFinite(entry.genome.lifecycle?.body_mass) &&
-      Array.isArray(entry.genome.brain?.inter) &&
-      Array.isArray(entry.genome.brain.edges) &&
-      Array.isArray(entry.genome.brain.action_biases) &&
-      entry.genome.brain.action_biases.length === 5 &&
+      entry?.genome != null && typeof entry.genome === 'object' &&
       typeof entry.source_world === 'string' &&
       Number.isSafeInteger(entry.source_turn) &&
       Number.isSafeInteger(entry.organism_id) &&

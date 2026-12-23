@@ -1,17 +1,17 @@
 use crate::{checkpoint, genes::PopulationGenes, output::Format, ReadCtx};
 use anyhow::{anyhow, ensure, Result};
-use kernel::{resolve_settings, TickDelta};
+use kernel::resolve_settings;
 use metrics::{
     ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger,
     LineageHistory,
 };
 use std::io::BufReader;
 use std::path::Path;
-use universe::{OrganismGenome, Settings, Simulation};
+use universe::{Genome, Simulation, TickDelta};
 
 pub const DEFAULT_REPORT_EVERY: u64 = 10_000;
 
-pub fn load_founder_genome(path: impl AsRef<Path>) -> Result<OrganismGenome> {
+pub fn load_founder_genome(path: impl AsRef<Path>) -> Result<Genome> {
     let path = path.as_ref();
     let file = std::fs::File::open(path)
         .map_err(|e| anyhow!("cannot open seed genome snapshot `{}`: {e}", path.display()))?;
@@ -29,7 +29,7 @@ pub struct NewWorldParams<'a> {
     pub threads: Option<u32>,
     pub scale: Option<(u32, u32)>,
     pub sets: &'a [(String, String)],
-    pub founders: Vec<OrganismGenome>,
+    pub founders: Vec<Genome>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,11 +45,12 @@ pub struct World {
 
 impl World {
     pub fn create(params: NewWorldParams<'_>) -> Result<Self> {
-        let mut settings: Settings = resolve_settings(params.sets)?;
+        let mut sets = params.sets.to_vec();
         if let Some((width, population)) = params.scale {
-            settings.world_width = width;
-            settings.num_organisms = population;
+            sets.push(("environment.world_width".into(), width.to_string()));
+            sets.push(("environment.num_organisms".into(), population.to_string()));
         }
+        let settings = resolve_settings(&sets)?;
         ensure!(
             params.report_every != Some(0),
             "report_every must be positive"
@@ -115,7 +116,7 @@ impl World {
                 &mut rec.intervals,
                 &delta,
                 sim.universe().action_records(),
-                sim.foods().len(),
+                sim.items().len(),
             ));
             rec.lineages.observe(delta.turn, sim.organisms());
         }

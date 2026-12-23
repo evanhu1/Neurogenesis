@@ -46,14 +46,16 @@ $CLI scorecard --in "$DIR/run.bin"
 ```
 
 - `new --out WORLD` creates a world at turn zero. Its constants
-  come from `universe/src/settings.rs`.
+  come from each part's `Default` settings in `universe/src/`.
 - `--seed N` specifies the random seed. `--seed-genome-snapshot PATH` loads a
-  single bincode-encoded `OrganismGenome` for every initial founder. Otherwise
+  single bincode-encoded genome for every initial founder. Otherwise
   each founder receives an independently sampled seed genome. All later
   organisms are offspring of parents in the same world.
 - `--set KEY=VALUE` overrides a world field in memory. Repeat it for multiple
   fields, for example `--set food_energy=70 --set runtime_plasticity_enabled=false`.
-  Use the `seed.` prefix for founder fields. Unknown keys fail.
+  Settings belong to five groups: `environment`, `genome`, `mutation`,
+  `organism` and `brain`. A bare name works; `genome.body_mass` also names the
+  group. Unknown keys fail.
 - `--set interaction_fov_deg=60` sets the full width of the shared Eat and
   Attack cone. It must be positive and at most 180°. The default is 90°.
 - `--set vision_distance=5` sets how far every organism sees, from 1 to 10 units.
@@ -61,14 +63,14 @@ $CLI scorecard --in "$DIR/run.bin"
   axis and focus of one visual receptor. `mutation_rate_add_receptor` and
   `mutation_rate_remove_receptor` duplicate or delete one. Set all three to 0
   to keep the founder's single all-around receptor.
-- `--set seed.recurrent_inputs=true` enables hidden recurrence in generated
+- `--set genome.recurrent_inputs=true` enables hidden recurrence in generated
   founders. The default is off. The shared setting
   `--set mutation_rate_recurrent_inputs=0` locks the inherited switch in each
   lineage. Its default flip probability is 1% per birth.
 - `--set global_mutation_rate_modifier=0` copies the parent's complete genome
   at every birth. The child starts with fresh neural state. By default the
   multiplier is 1 and each scaled mutation probability is capped at 0.5.
-  All mutation settings live in the `evolution` group.
+  All mutation settings live in the `mutation` group.
 - `--set mutation_rate_weight=0` disables edits of existing weights at birth.
   One weight event changes one link when a link exists. Link addition,
   removal and neuron insertion have separate draws. A split with feedback
@@ -76,10 +78,10 @@ $CLI scorecard --in "$DIR/run.bin"
   skips the split. `mutation_rate_neuron` covers separate draws for hidden
   biases, action biases and time constants. `mutation_rate_body` covers
   separate draws for mass, lifespan and color.
-- `--set seed.hebb_eta_gain=0.02 --set seed.eligibility_retention=0.95` sets
+- `--set genome.hebb_eta_gain=0.02 --set genome.eligibility_retention=0.95` sets
   the two heritable learning traits on generated founders. `age_of_maturity`,
   `juvenile_eta_scale`, `max_weight_delta_per_tick` and `synapse_prune_threshold`
-  are shared `learning` settings. An explicit founder supplies its own genes
+  are shared `brain` settings. An explicit founder supplies its own genes
   and follows the world's mutation and learning rules.
 - `--scale WIDTH,POPULATION` overrides the cube side length and initial
   population target, and marks the run as scaled. For example, `--scale 20,250`
@@ -163,9 +165,10 @@ $CLI hist z --in "$DIR/run.bin"
 
 Supported fields are `id x y z energy health max_health age generation species
 consumptions plant prey reproductions neurons synapses receptors body_mass
-reproduction_ready recurrent_inputs hebb_eta hue`. `species` is the founder's
+reproduction_ready hue`, and any inherited trait that `genome` lists, such as
+`hebb_eta_gain`. `species` is the founder's
 ID. An individual's `reproductions` counts offspring born. Its lifetime `prey`
-count includes scavenged meals. Both binary fields accept 0 or 1.
+count includes scavenged meals. Binary fields accept 0 or 1.
 
 `genome --gene num_neurons` counts hidden neurons and `genome --gene num_synapses`
 counts inherited links, including dormant ones. The other names are
@@ -173,9 +176,10 @@ counts inherited links, including dormant ones. The other names are
 `recurrent_inputs`, `body_mass`, `max_organism_age`,
 `hebb_eta_gain` and `eligibility_retention`. `--drift` uses the actual
 initial population at the start of recording. The `synapses` field in `find`
-and `inspect` counts expressed links after masking and pruning. `inspect` and
-`brain` also report `inherited_synapses`. The brain summary separates the
-shared learning schedule from the organism's learning traits.
+and `inspect` counts expressed links after masking and pruning. `inspect` also
+lists the organism's `traits`. `brain` needs a neural network and fails in a
+universe without one. Its summary shows the shared learning settings and the
+organism's `effective_eta`.
 
 `inspect` and `find` report readiness at the saved position and energy.
 In `decide`,
@@ -188,7 +192,7 @@ outcomes independently. The newborn first acts next turn.
 Set `--set motor_energy_cost=0.4` to charge 0.4 per full stride, full turn,
 mouth attempt or split. Steering effort is the length of the yaw and pitch
 vector, capped at one. `--set force_random_actions=true` drives the motors
-with independent random inputs and bypasses learning.
+with independent random inputs and never runs the brain, so its inputs read 0.
 
 ```sh
 $CLI find 'reproduction_ready == 1' --fields id,energy,body_mass,recurrent_inputs --in "$DIR/run.bin"

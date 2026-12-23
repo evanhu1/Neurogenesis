@@ -1,393 +1,234 @@
-use kernel::{FoodKind, OrganismId, RgbColor, Vec3};
-use serde::{Deserialize, Serialize};
-use strum::VariantArray;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NeuronId(pub u32);
-
-pub const PLANT_COLOR: RgbColor = RgbColor {
-    r: 0.0,
-    g: 1.0,
-    b: 0.0,
+use crate::parts::{
+    self, bounded, ActionType, Brain as _, Choice, Constants, Drives, FoodKind, Genome as _, Hit,
+    Life, Limits, MotorCommand, MouthAction, Senses,
 };
-pub const INTER_NEURON_ID_BASE: u32 = 1000;
-pub const ACTION_NEURON_ID_BASE: u32 = 2000;
-pub const MAX_INTER_NEURONS: u32 = ACTION_NEURON_ID_BASE - INTER_NEURON_ID_BASE;
-pub const MAX_VISUAL_RECEPTORS: usize = 32;
-pub const MAX_RECEPTOR_FOCUS: f32 = 32.0;
+#[cfg(feature = "profiling")]
+use crate::profiling;
+use crate::sensing::{energy_signal, health_signal, look, VisionScratch};
+use crate::{Brain, Genome, OrganismState, Settings};
+use kernel::Space;
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "profiling")]
+use std::time::Instant;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
-pub enum ActionType {
-    Thrust,
-    Yaw,
-    Pitch,
-    Mouth,
-    Reproduce,
-}
+const MIN_VISION_DISTANCE: u32 = 1;
+const MAX_VISION_DISTANCE: u32 = 10;
+const INTERACTION_REACH: f32 = 1.45;
+const BODY_MASS_METABOLIC_EXPONENT: f32 = 0.75;
+const HOMEOSTATIC_THRESHOLD: f32 = 5.0;
+const ATTACK_DAMAGE_FRACTION: f32 = 0.5;
+const HEALTH_REGEN_FRACTION: f32 = 0.10;
 
-impl ActionType {
-    pub const ALL: &'static [Self] = Self::VARIANTS;
-
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
-    pub fn from_neuron_id(id: NeuronId) -> Option<Self> {
-        id.action_index().map(|index| Self::ALL[index])
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum MouthAction {
-    Eat,
-    Attack,
-}
-
-#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq)]
-pub struct MotorCommand {
-    pub thrust: f32,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub mouth: Option<MouthAction>,
-    pub reproduce: bool,
-}
-
-impl MotorCommand {
-    pub fn effort(self) -> f32 {
-        self.thrust
-            + (self.yaw * self.yaw + self.pitch * self.pitch).sqrt()
-            + f32::from(self.mouth.is_some())
-            + f32::from(self.reproduce)
-    }
-
-    pub fn count(self) -> u64 {
-        u64::from(self.thrust > 0.0)
-            + u64::from(self.yaw != 0.0)
-            + u64::from(self.pitch != 0.0)
-            + u64::from(self.mouth.is_some())
-            + u64::from(self.reproduce)
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ActionRecord {
-    pub organism_id: OrganismId,
-    pub motors: MotorCommand,
-    pub moved: bool,
-    pub mouth_succeeded: bool,
-    pub reproduction_available: bool,
-    pub prey_in_reach: bool,
-    pub meal: Option<FoodKind>,
-    pub food_in_range: bool,
-    pub age_turns: u64,
-    pub utilization: f32,
-    pub consumptions_count: u64,
-    pub plant_consumptions_count: u64,
-    pub prey_consumptions_count: u64,
-}
-
-#[cfg(feature = "instrumentation")]
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct OrganismInstrumentationState {
-    pub inter_ema: Vec<f32>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum NeuronType {
-    Sensory,
-    Inter,
-    Action,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
-pub enum VisionChannel {
-    Red,
-    Green,
-    Blue,
-}
-
-impl VisionChannel {
-    pub const ALL: &'static [Self] = Self::VARIANTS;
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "receptor_type")]
-pub enum SensoryReceptor {
-    Vision {
-        receptor: u32,
-        channel: VisionChannel,
-    },
-    Energy,
-    Health,
-}
-
-impl SensoryReceptor {
-    const SCALARS: &'static [Self] = &[Self::Energy, Self::Health];
-    pub const SCALAR_COUNT: u32 = Self::SCALARS.len() as u32;
-    pub const CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
-
-    pub const fn count(receptors: usize) -> u32 {
-        Self::SCALAR_COUNT + receptors as u32 * Self::CHANNEL_COUNT
-    }
-
-    pub fn ordered(receptors: usize) -> impl Iterator<Item = Self> {
-        (0..Self::count(receptors)).map(Self::from_index)
-    }
-
-    pub fn from_neuron_id(id: NeuronId) -> Option<Self> {
-        (id.0 < Self::count(MAX_VISUAL_RECEPTORS)).then(|| Self::from_index(id.0))
-    }
-
-    fn from_index(index: u32) -> Self {
-        match index.checked_sub(Self::SCALAR_COUNT) {
-            None => Self::SCALARS[index as usize],
-            Some(input) => Self::Vision {
-                receptor: input / Self::CHANNEL_COUNT,
-                channel: VisionChannel::ALL[(input % Self::CHANNEL_COUNT) as usize],
-            },
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{NeuronId, SensoryReceptor, VisionChannel};
-
-    #[test]
-    fn sensory_receptors_include_scalars_plus_rgb_per_visual_receptor() {
-        let receptors = SensoryReceptor::ordered(2).collect::<Vec<_>>();
-        let mut expected = vec![SensoryReceptor::Energy, SensoryReceptor::Health];
-        for receptor in 0..2 {
-            for channel in [
-                VisionChannel::Red,
-                VisionChannel::Green,
-                VisionChannel::Blue,
-            ] {
-                expected.push(SensoryReceptor::Vision { receptor, channel });
-            }
-        }
-        assert_eq!(receptors, expected);
-        for (id, receptor) in receptors.into_iter().enumerate() {
-            assert_eq!(
-                SensoryReceptor::from_neuron_id(NeuronId(id as u32)),
-                Some(receptor)
-            );
-        }
-    }
-}
-
-pub fn inter_neuron_id(index: u32) -> NeuronId {
-    NeuronId(INTER_NEURON_ID_BASE + index)
-}
-
-pub fn action_neuron_id(index: usize) -> NeuronId {
-    NeuronId(ACTION_NEURON_ID_BASE + index as u32)
-}
-
-impl NeuronId {
-    pub fn inter_index(self, count: usize) -> Option<usize> {
-        let index = self.0.checked_sub(INTER_NEURON_ID_BASE)? as usize;
-        (index < count).then_some(index)
-    }
-
-    pub fn action_index(self) -> Option<usize> {
-        let index = self.0.checked_sub(ACTION_NEURON_ID_BASE)? as usize;
-        (index < ActionType::ALL.len()).then_some(index)
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct VisualReceptor {
-    pub axis: Vec3,
-    pub focus: f32,
+pub struct OrganismSettings {
+    pub interaction_fov_deg: f32,
+    pub vision_distance: u32,
+    pub passive_metabolism_cost_per_unit: f32,
+    pub body_mass_metabolic_cost_coeff: f32,
+    pub motor_energy_cost: f32,
+    pub force_random_actions: bool,
+    pub consume_on_kill: bool,
 }
 
-impl Default for VisualReceptor {
+impl Default for OrganismSettings {
     fn default() -> Self {
         Self {
-            axis: Vec3::X,
-            focus: 0.0,
+            interaction_fov_deg: 90.0,
+            vision_distance: 5,
+            passive_metabolism_cost_per_unit: 0.004,
+            body_mass_metabolic_cost_coeff: 1.0,
+            motor_energy_cost: 0.4,
+            force_random_actions: false,
+            consume_on_kill: true,
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct TopologyGenes {
-    pub visual_receptors: Vec<VisualReceptor>,
-    pub recurrent_inputs: bool,
+impl Constants for OrganismSettings {
+    fn validate(&self) -> Result<(), String> {
+        if !(self.interaction_fov_deg > 0.0 && self.interaction_fov_deg <= 180.0) {
+            return Err("interaction_fov_deg must be positive and at most 180 degrees".into());
+        }
+        if !(MIN_VISION_DISTANCE..=MAX_VISION_DISTANCE).contains(&self.vision_distance) {
+            return Err(format!(
+                "vision_distance must be in [{MIN_VISION_DISTANCE}, {MAX_VISION_DISTANCE}]"
+            ));
+        }
+        for (name, value) in [
+            (
+                "passive_metabolism_cost_per_unit",
+                self.passive_metabolism_cost_per_unit,
+            ),
+            (
+                "body_mass_metabolic_cost_coeff",
+                self.body_mass_metabolic_cost_coeff,
+            ),
+            ("motor_energy_cost", self.motor_energy_cost),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!("{name} must be finite and >= 0"));
+            }
+        }
+        Ok(())
+    }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LifecycleGenes {
-    pub body_color: RgbColor,
-
-    pub body_mass: u32,
-    pub max_organism_age: u32,
+#[derive(Default)]
+pub struct Scratch {
+    brain: <Brain as parts::Brain>::Scratch,
+    vision: VisionScratch,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PlasticityGenes {
-    pub hebb_eta_gain: f32,
-    pub eligibility_retention: f32,
-}
+impl parts::Organism for OrganismState {
+    type Settings = OrganismSettings;
+    type Scratch = Scratch;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct HiddenGene {
-    pub bias: f32,
-    pub log_time_constant: f32,
-}
+    fn develop(genome: &Genome, settings: &OrganismSettings) -> Life {
+        let mut life = Life::new(genome, Brain::grow(genome));
+        refresh_base_metabolic_cost(&mut life, settings.body_mass_metabolic_cost_coeff);
+        life
+    }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct BrainTopology {
-    pub inter: Vec<HiddenGene>,
-    pub action_biases: [f32; ActionType::ALL.len()],
+    fn upkeep(&self, settings: &OrganismSettings) -> f32 {
+        let factor = if self.energy >= HOMEOSTATIC_THRESHOLD {
+            1.0
+        } else {
+            0.5 + 0.5 * (self.energy.max(0.0) / HOMEOSTATIC_THRESHOLD)
+        };
+        settings.passive_metabolism_cost_per_unit * self.life.base_metabolic_cost * factor
+    }
 
-    pub edges: Vec<SynapseGene>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct OrganismGenome {
-    pub topology: TopologyGenes,
-    pub lifecycle: LifecycleGenes,
-    pub plasticity: PlasticityGenes,
-    pub brain: BrainTopology,
-}
-
-impl OrganismGenome {
-    pub fn test_fixture() -> Self {
-        Self {
-            topology: TopologyGenes {
-                visual_receptors: vec![VisualReceptor::default()],
-                recurrent_inputs: false,
+    fn decide(
+        &mut self,
+        space: &Space,
+        settings: &Settings,
+        scratch: &mut Scratch,
+        key: u64,
+    ) -> Choice {
+        let range = settings.organism.vision_distance as f32;
+        let food_in_range = look(self, space, range, &mut scratch.vision);
+        self.life.sight.clone_from(&scratch.vision.sight);
+        let drives = if settings.organism.force_random_actions {
+            random_drives(key)
+        } else {
+            let senses = Senses {
+                energy: energy_signal(self),
+                health: health_signal(self),
+                sight: &scratch.vision.sight,
+            };
+            let brain = &mut self.life.brain;
+            let drives = brain.think(&senses, &mut scratch.brain);
+            #[cfg(feature = "profiling")]
+            let started = Instant::now();
+            let age = self.age_turns.saturating_add(1);
+            brain.learn(&self.genome, age, &settings.brain, &mut scratch.brain);
+            #[cfg(feature = "profiling")]
+            profiling::record_brain_plasticity_total(started.elapsed());
+            drives
+        };
+        self.life.drives = drives;
+        let [thrust, yaw, pitch, mouth, _] = drives;
+        Choice {
+            command: MotorCommand {
+                thrust,
+                yaw,
+                pitch,
+                mouth: (motor_sample(key, 1) < mouth.abs()).then_some(if mouth > 0.0 {
+                    MouthAction::Eat
+                } else {
+                    MouthAction::Attack
+                }),
+                reproduce: false,
             },
-            lifecycle: LifecycleGenes {
-                body_color: RgbColor::default(),
-                body_mass: 300,
-                max_organism_age: 500,
-            },
-            plasticity: PlasticityGenes {
-                hebb_eta_gain: 0.0,
-                eligibility_retention: 0.9,
-            },
-            brain: BrainTopology {
-                inter: vec![HiddenGene {
-                    bias: 0.0,
-                    log_time_constant: 0.0,
-                }],
-                action_biases: [0.0; ActionType::ALL.len()],
-                edges: Vec::new(),
-            },
+            food_in_range,
+        }
+    }
+
+    fn rest(&mut self) {
+        let life = &mut self.life;
+        if life.health < life.max_health {
+            let rest = (1.0 - life.last_motors.effort()).max(0.0);
+            let regeneration = (life.max_health.max(1.0) * HEALTH_REGEN_FRACTION).max(0.0);
+            life.health = (life.health + rest * regeneration).min(life.max_health);
+        }
+    }
+
+    fn eat(&mut self, kind: FoodKind, energy: f32) {
+        self.energy += energy;
+        match kind {
+            FoodKind::Plant => self.life.plant_consumptions_count += 1,
+            FoodKind::Corpse => self.life.prey_consumptions_count += 1,
+        }
+    }
+
+    fn hit(&mut self, strength: f32, luck: f32) -> Hit {
+        let life = &mut self.life;
+        if luck >= (strength / life.max_health.max(1.0)).min(1.0) {
+            return Hit::Missed;
+        }
+        let damage = (strength * ATTACK_DAMAGE_FRACTION).min(life.health);
+        life.health -= damage;
+        life.damage_taken_last_turn += damage;
+        if life.health > 0.0 {
+            Hit::Wounded
+        } else {
+            Hit::Killed
+        }
+    }
+
+    fn valid(&self, settings: &Settings) -> bool {
+        let life = &self.life;
+        life.max_health.is_finite()
+            && life.base_metabolic_cost.is_finite()
+            && life.health > 0.0
+            && life.health <= life.max_health
+            && life.drives.iter().all(|drive| drive.abs() <= 1.0)
+            && life.sight.iter().all(|light| light.is_finite())
+            && (life.sight.is_empty() || life.sight.len() == self.genome.receptors().len())
+            && self.genome.valid()
+            && life.brain.valid(&self.genome, &settings.brain)
+    }
+
+    fn limits(settings: &OrganismSettings) -> Limits {
+        Limits {
+            sight: settings.vision_distance as f32,
+            reach: INTERACTION_REACH,
+            half_angle_deg: settings.interaction_fov_deg * 0.5,
+            motor_energy_cost: settings.motor_energy_cost,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct SynapseGene {
-    pub pre_neuron_id: NeuronId,
-    pub post_neuron_id: NeuronId,
-    pub weight: f32,
+pub(crate) fn refresh_base_metabolic_cost(life: &mut Life, coeff: f32) {
+    let mass = if coeff <= 0.0 {
+        0.0
+    } else {
+        coeff * life.max_health.max(0.0).powf(BODY_MASS_METABOLIC_EXPONENT)
+    };
+    life.base_metabolic_cost = life.brain.upkeep() + mass;
 }
 
-impl SynapseGene {
-    pub fn key(&self) -> (NeuronId, NeuronId) {
-        (self.pre_neuron_id, self.post_neuron_id)
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SynapseEdge {
-    pub pre_neuron_id: NeuronId,
-    pub post_neuron_id: NeuronId,
-    pub weight: f32,
-    pub eligibility: f32,
-    pub pending_coactivation: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct NeuronState {
-    pub neuron_id: NeuronId,
-    pub neuron_type: NeuronType,
-    pub bias: f32,
-    pub activation: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SensoryNeuronState {
-    pub neuron: NeuronState,
-    #[serde(flatten)]
-    pub receptor: SensoryReceptor,
-    pub synapses: Vec<SynapseEdge>,
-    pub action_synapse_start: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct InterNeuronState {
-    pub neuron: NeuronState,
-    pub state: f32,
-    pub alpha: f32,
-    pub synapses: Vec<SynapseEdge>,
-    pub action_synapse_start: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ActionNeuronState {
-    pub neuron_id: NeuronId,
-    pub activation: f32,
-    pub action_type: ActionType,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct BrainState {
-    pub sensory: Vec<SensoryNeuronState>,
-    pub inter: Vec<InterNeuronState>,
-    pub action: Vec<ActionNeuronState>,
-    pub synapse_count: u32,
-    pub sensory_mean_activation: Vec<f32>,
-    pub inter_mean_activation: Vec<f32>,
-    pub action_mean_activation: Vec<f32>,
-    pub means_initialized: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Life {
-    pub health: f32,
-    pub max_health: f32,
-    pub damage_taken_last_turn: f32,
-    pub plant_consumptions_count: u64,
-    pub prey_consumptions_count: u64,
-    pub last_motors: MotorCommand,
-    pub base_metabolic_cost: f32,
-    #[cfg(feature = "instrumentation")]
-    #[serde(default)]
-    pub instrumentation: OrganismInstrumentationState,
-    pub brain: BrainState,
-}
-
-impl Life {
-    pub fn new(genome: &OrganismGenome, brain: BrainState) -> Self {
-        let max_health = genome.lifecycle.body_mass as f32;
-        Self {
-            health: max_health,
-            max_health,
-            damage_taken_last_turn: 0.0,
-            plant_consumptions_count: 0,
-            prey_consumptions_count: 0,
-            last_motors: MotorCommand::default(),
-            base_metabolic_cost: 0.0,
-            #[cfg(feature = "instrumentation")]
-            instrumentation: Default::default(),
-            brain,
+fn random_drives(key: u64) -> Drives {
+    bounded(std::array::from_fn(|i| {
+        let u = motor_sample(key, 3 + i as u64);
+        match ActionType::ALL[i] {
+            ActionType::Thrust | ActionType::Reproduce => u,
+            _ => 2.0 * u - 1.0,
         }
-    }
+    }))
+}
 
-    pub fn consumptions_count(&self) -> u64 {
-        self.plant_consumptions_count + self.prey_consumptions_count
-    }
+pub(crate) fn motor_sample(key: u64, channel: u64) -> f32 {
+    let bits = mix_u64(key ^ channel.wrapping_mul(0x9E37_79B1_85EB_CA87)) >> 40;
+    bits as f32 / (1_u32 << 24) as f32
+}
+
+pub(crate) fn mix_u64(mut value: u64) -> u64 {
+    value ^= value >> 30;
+    value = value.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    value ^= value >> 27;
+    value = value.wrapping_mul(0x94D0_49BB_1331_11EB);
+    value ^= value >> 31;
+    value
 }

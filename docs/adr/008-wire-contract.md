@@ -23,7 +23,8 @@ Use `make lint-wire` to walk request, response and stream declarations from
 `sim-server` through `kernel` and `universe`. Compare field names, translated
 types, optional inputs, tagged variants and ordered tuples with TypeScript.
 For vitals, compare the producer's field order with the tuple labels even
-when consecutive fields share a numeric type. Keep instrumentation required
+when consecutive fields share a numeric type. A genome is opaque: the client
+stores it and sends it back, and reads named traits instead. Keep instrumentation required
 because the server depends on the instrumented reporting path.
 
 The view field enum, sample columns, outcome rate table, interval

@@ -1,6 +1,6 @@
 use crate::{IntervalSeries, Ledger};
-use kernel::{EntityId, TickDelta};
-use universe::{ActionRecord, OrganismState};
+use kernel::EntityId;
+use universe::{ActionRecord, OrganismState, TickDelta};
 
 pub fn register_founders(ledger: &mut Ledger, organisms: &[OrganismState]) {
     for organism in organisms {
@@ -60,7 +60,7 @@ pub fn ingest_tick(
         delta.metrics.predations_last_turn,
     );
     EcoSample {
-        population: delta.metrics.organisms,
+        population: delta.population as u32,
         descendants,
         food: food_count as u32,
         births: births as u32,

@@ -7,7 +7,7 @@ pub(super) fn mutate_synapse_weight<R: Rng + ?Sized>(genome: &mut OrganismGenome
     };
     let old = edge.weight;
     let candidate = if rng.random::<f32>() < SYNAPSE_WEIGHT_REPLACEMENT_RATE {
-        synapse_creation::sample_synapse_weight(0.5, rng)
+        sample_synapse_weight(0.5, rng)
     } else {
         constrain_weight(old * (SYNAPSE_WEIGHT_PERTURBATION_STDDEV * standard_normal(rng)).exp())
     };
@@ -82,13 +82,4 @@ pub(super) fn mutate_inter_update_rates<R: Rng + ?Sized>(genome: &mut OrganismGe
             rng,
         );
     });
-}
-
-pub(crate) fn inter_alpha_from_log_time_constant(log_time_constant: f32) -> f32 {
-    let clamped_log_time_constant =
-        log_time_constant.clamp(INTER_LOG_TIME_CONSTANT_MIN, INTER_LOG_TIME_CONSTANT_MAX);
-    let time_constant = clamped_log_time_constant
-        .exp()
-        .clamp(INTER_TIME_CONSTANT_MIN, INTER_TIME_CONSTANT_MAX);
-    1.0 - (-1.0 / time_constant).exp()
 }
