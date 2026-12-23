@@ -3,13 +3,16 @@ use crate::{AppError, AppState};
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, Query, State, WebSocketUpgrade};
 use axum::response::Response;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::ser::{Formatter, Serializer};
 use sim_server::protocol::{ApiError, OrganismDetail, StreamControl, StreamFrame, TickDeltaView};
+use std::io::{self, Write};
 use std::time::Duration;
 use tokio::time::Instant;
 use tracing::{error, warn};
 
 const AHEAD: u32 = 8;
+const GOODBYE: Duration = Duration::from_secs(5);
 
 #[derive(Deserialize)]
 pub(super) struct StreamQuery {
@@ -56,6 +59,8 @@ async fn stream_loop(mut socket: WebSocket, world: RunningWorld, tps: u32) {
     if matches!(stop, Stop::Pause) {
         let _ = send_frame(&mut socket, &frame).await;
         let _ = socket.send(Message::Close(None)).await;
+        let goodbye = async { while let Some(Ok(_)) = socket.recv().await {} };
+        let _ = tokio::time::timeout(GOODBYE, goodbye).await;
     }
 }
 
@@ -121,8 +126,25 @@ async fn run(socket: &mut WebSocket, world: &RunningWorld, tps: u32) -> Stop {
     }
 }
 
+struct Rounded;
+
+impl Formatter for Rounded {
+    fn write_f32<W: ?Sized + Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
+        write!(writer, "{}", (value * 1000.0).round() / 1000.0)
+    }
+}
+
+fn pack(frame: &StreamFrame) -> serde_json::Result<String> {
+    if !matches!(frame, StreamFrame::TickDelta(_)) {
+        return serde_json::to_string(frame);
+    }
+    let mut text = Vec::new();
+    frame.serialize(&mut Serializer::with_formatter(&mut text, Rounded))?;
+    String::from_utf8(text).map_err(serde::ser::Error::custom)
+}
+
 async fn send_frame(socket: &mut WebSocket, frame: &StreamFrame) -> Result<(), ()> {
-    match serde_json::to_string(frame) {
+    match pack(frame) {
         Ok(text) => socket
             .send(Message::Text(text.into()))
             .await

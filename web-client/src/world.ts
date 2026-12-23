@@ -2,8 +2,6 @@ import type { OrganismId, TickDelta, WorldOrganismState, WorldSnapshot } from '.
 
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
   if (delta.turn !== snapshot.turn + 1) throw new Error('Missing simulation tick');
-  const movements = new Map(delta.moves.map(({ id, to }) => [id, to]));
-  const facings = new Map(delta.facing_updates.map(({ id, facing }) => [id, facing]));
   const removedOrganisms = new Set<OrganismId>();
   const removedFoods = new Set<number>();
   for (const { entity_id } of delta.removed_positions) {
@@ -14,13 +12,7 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
     if (removedOrganisms.has(organism.id)) continue;
     const vitals = delta.vitals[organisms.length];
     if (vitals?.id !== organism.id) throw new Error('Mismatched live organism');
-    organisms.push({
-      ...organism,
-      ...vitals,
-      position: movements.get(organism.id) ?? organism.position,
-      facing: facings.get(organism.id) ?? organism.facing,
-      age_turns: organism.age_turns + 1,
-    });
+    organisms.push({ ...organism, ...vitals, age_turns: organism.age_turns + 1 });
   }
   for (const child of delta.spawned) organisms.push(child);
 

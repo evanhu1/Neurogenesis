@@ -1,6 +1,5 @@
 use kernel::{
-    ItemDrift, ItemId, OrganismFacing, OrganismId, OrganismMove, Orientation,
-    RemovedEntityPosition, ReproductionEvent, RgbColor, Universe, Vec3,
+    ItemDrift, ItemId, OrganismId, Orientation, RemovedEntityPosition, RgbColor, Universe, Vec3,
 };
 use serde::{Deserialize, Serialize};
 use universe::parts::{
@@ -162,6 +161,8 @@ impl From<&Simulation> for WorldSnapshotView {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Vitals(
     OrganismId,
+    Vec3,
+    Orientation,
     f32,
     f32,
     f32,
@@ -181,6 +182,8 @@ impl From<&universe::OrganismState> for Vitals {
         let act = Act::from(organism);
         Self(
             organism.id,
+            organism.position,
+            organism.facing,
             organism.energy,
             life.health,
             life.damage_taken_last_turn,
@@ -199,12 +202,9 @@ impl From<&universe::OrganismState> for Vitals {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TickDeltaView {
     pub turn: u64,
-    pub moves: Vec<OrganismMove>,
     pub vitals: Vec<Vitals>,
-    pub facing_updates: Vec<OrganismFacing>,
     pub removed_positions: Vec<RemovedEntityPosition>,
     pub spawned: Vec<WorldOrganismState>,
-    pub reproduction_events: Vec<ReproductionEvent>,
     pub food_spawned: Vec<FoodState>,
     pub food_drifts: Vec<ItemDrift>,
     pub food_energies: Vec<f32>,
@@ -216,9 +216,7 @@ impl TickDeltaView {
     pub fn new(delta: TickDelta, sim: &Simulation) -> Self {
         Self {
             turn: delta.turn,
-            moves: delta.moves,
             vitals: sim.organisms().iter().map(Vitals::from).collect(),
-            facing_updates: delta.facing_updates,
             removed_positions: delta.removed_positions,
             spawned: sim
                 .world()
@@ -226,7 +224,6 @@ impl TickDeltaView {
                 .iter()
                 .map(WorldOrganismState::from)
                 .collect(),
-            reproduction_events: delta.reproduction_events,
             food_spawned: delta.items_added.iter().map(FoodState::from).collect(),
             food_drifts: delta.drifts,
             food_energies: sim.items().iter().map(|food| food.energy).collect(),

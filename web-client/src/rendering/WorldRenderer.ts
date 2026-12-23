@@ -36,6 +36,7 @@ const OUTSIDE = new THREE.Vector3(0.5, 0.16, 1).normalize();
 const FULL_PLANT = 300;
 const PLACE = 10;
 const CALL_REACH = 3;
+const STILL = 1e-6;
 
 const intentColors = Object.fromEntries(Object.entries(INTENTS)
   .map(([intent, { color }]) => [intent, new THREE.Color(color)])) as Record<Intent, THREE.Color>;
@@ -184,13 +185,14 @@ export class WorldRenderer {
     const start = this.trails.cursor;
     for (const o of world.organisms) {
       const from = this.previous.get(o.id);
-      if (!from || from.position === o.position) continue;
+      if (!from) continue;
+      if (o.damage_taken_last_turn > 0) this.bleed(from.position, 0.4, world.turn);
       this.position.fromArray(from.position);
       locate(this.temp, o.position, this.position, world.width).sub(this.position);
+      if (this.temp.lengthSq() < STILL) continue;
       const dash = THREE.MathUtils.smoothstep(o.thrust, 0.85, 1);
       this.color.copy(intentColors[intentOf(o)]).lerp(PALE, 0.6 * dash);
       this.trails.add(this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + dash), world.turn);
-      if (o.damage_taken_last_turn > 0) this.bleed(from.position, 0.4, world.turn);
     }
     const seen = this.newestFood;
     for (let i = world.foods.length - 1; i >= 0 && world.foods[i].id > seen; i--) {

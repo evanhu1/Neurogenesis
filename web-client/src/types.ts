@@ -223,26 +223,17 @@ export type EntityId =
   | { entity_type: 'Organism'; id: OrganismId }
   | { entity_type: 'Item'; id: ItemId };
 
-export type ReproductionEvent = {
-  parent_id: OrganismId;
-  parent_age_turns: number;
-  parent_generation: number;
-  investment_energy: number;
-  parent_energy_after_event: number;
-  child_id: OrganismId;
-};
-
 export type RemovedEntityPosition = {
   entity_id: EntityId;
   position: Position;
 };
 
-export type OrganismMove = { id: OrganismId; from: Position; to: Position };
-export type OrganismFacing = { id: OrganismId; facing: Orientation };
 export type ItemDrift = { id: ItemId; to: Position };
 
 export type ApiVitals = [
   id: OrganismId,
+  position: Position,
+  facing: Orientation,
   energy: number,
   health: number,
   damage_taken_last_turn: number,
@@ -259,11 +250,8 @@ export type ApiVitals = [
 export type ApiTickDelta = {
   vitals: ApiVitals[];
   turn: number;
-  moves: OrganismMove[];
-  facing_updates: OrganismFacing[];
   removed_positions: RemovedEntityPosition[];
   spawned: WorldOrganismState[];
-  reproduction_events: ReproductionEvent[];
   food_spawned: FoodState[];
   food_drifts: ItemDrift[];
   food_energies: number[];
@@ -272,7 +260,7 @@ export type ApiTickDelta = {
 };
 
 export type Vitals = Act & Pick<WorldOrganismState,
-  'id' | 'energy' | 'health' | 'damage_taken_last_turn' |
+  'id' | 'position' | 'facing' | 'energy' | 'health' | 'damage_taken_last_turn' |
   'consumptions_count' | 'plant_consumptions_count' | 'prey_consumptions_count' |
   'reproductions_count'>;
 export type TickDelta = Omit<ApiTickDelta, 'vitals'> & { vitals: Vitals[] };
