@@ -25,6 +25,8 @@ pub trait Universe: Clone + Debug + Send + Serialize + DeserializeOwned {
 
     fn settings(&self) -> &Self::Settings;
 
+    fn settings_mut(&mut self) -> &mut Self::Settings;
+
     fn validate(&self, world: &World<Self>) -> Result<(), String>;
 }
 

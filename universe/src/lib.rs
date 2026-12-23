@@ -105,6 +105,10 @@ impl Universe for Neurogenesis {
         &self.settings
     }
 
+    fn settings_mut(&mut self) -> &mut Settings {
+        &mut self.settings
+    }
+
     fn validate(&self, world: &World) -> Result<(), String> {
         self.settings.validate()?;
         match world.organisms().iter().find(|o| !o.valid(&self.settings)) {

@@ -140,6 +140,16 @@ impl<U: Universe> Simulation<U> {
         self.universe.settings()
     }
 
+    pub fn change_settings(&mut self, settings: U::Settings) -> Result<(), SimError> {
+        if U::width(&settings) != U::width(self.settings()) {
+            return Err(SimError::InvalidUniverse(
+                "a living world cannot change its width".into(),
+            ));
+        }
+        *self.universe.settings_mut() = settings;
+        self.validate_universe()
+    }
+
     pub fn threads(&self) -> u32 {
         self.threads
     }

@@ -67,7 +67,7 @@ stack in slot order because the palette separates neighboring slots under
 color vision deficiency. The chart shows shares, since population size has its
 own chart.
 
-The metric sidecar records lineage counts. It starts with a sample every ten
+The world file records lineage counts. It starts with a sample every ten
 turns and doubles the spacing whenever it would exceed 256 samples, which
 bounds its size and spans the whole recording. The lineage report returns
 lineages that ever held two percent. The browser replays that history when it

@@ -2,7 +2,7 @@ use crate::AppError;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use views::{OpenMode, World};
+use views::World;
 
 pub(super) struct WorldStore {
     root: PathBuf,
@@ -84,13 +84,13 @@ impl WorldStore {
         .await
     }
 
-    fn load(&self, name: &str, mode: OpenMode) -> Result<World, AppError> {
+    fn load(&self, name: &str) -> Result<World, AppError> {
         let path = self.path(name);
         if !path.exists() {
             return Err(AppError::NotFound(format!("world '{name}' not found")));
         }
         let path = path.to_string_lossy();
-        World::open(&path, Some(&views::sibling_metrics_path(&path)), mode)
+        World::open(&path)
             .map_err(|e| AppError::BadRequest(format!("loading world '{name}': {e:#}")))
     }
 
@@ -105,7 +105,7 @@ impl WorldStore {
             let running = self.running.lock().unwrap().get(&name).cloned();
             match running {
                 Some(world) => render(&world.lock().unwrap()),
-                None => render(&self.load(&name, OpenMode::Read)?),
+                None => render(&self.load(&name)?),
             }
         })
         .await
@@ -142,7 +142,7 @@ impl Writer {
     }
 
     pub fn open(&self) -> Result<World, AppError> {
-        self.store.load(&self.name, OpenMode::Update)
+        self.store.load(&self.name)
     }
 
     pub fn run(self) -> Result<RunningWorld, AppError> {
@@ -160,7 +160,7 @@ impl Writer {
         let path = self.store.path(&self.name);
         let path = path.to_string_lossy();
         world
-            .save(&path, Some(&views::sibling_metrics_path(&path)))
+            .save(&path)
             .map_err(|e| AppError::Internal(format!("saving world '{}': {e:#}", self.name)))
     }
 }

@@ -11,7 +11,7 @@ The workspace contains the following components.
   organism, brain, reproduction and mutation. `parts/mod.rs` holds their
   traits, `lib.rs` names what fills each one, and `turn/` runs them.
 - `metrics/` and `views/` share metric calculations, file I/O and presentation.
-- `cli/` is the sole headless research interface, including ecology sweeps.
+- `cli/` is the sole headless research interface: run, read and score worlds.
 - `sim-server/` serves worlds over HTTP and WebSockets using Axum.
 - `web-client/` uses React, TailwindCSS, Vite and Three.js.
 
@@ -31,28 +31,14 @@ records into ignored artifact directories.
 - `cargo test --workspace`: run all Rust tests.
 - `make fmt`: format Rust code.
 - `make lint`: clippy with warnings as errors.
-- `cargo build -p cli --release` then `./target/release/cli <command>`:
-  the agent-facing research cockpit — a **stateless one-shot CLI** where a world
-  is an explicit file. **You MUST read `docs/cli.md` in full before using
-  cli** — it documents the world-as-file model, the metric sidecar, command
-  vocabularies, and semantics you will otherwise misuse. Output is JSON by
-  default (`--text` to override); invalid args print the valid options. Each call
-  reads `--in <world.bin>`, runs one command, and (for mutating commands) writes
-  `--out <world.bin>` (defaults to `--in` = advance in place). Typical flow:
-  `new [--seed N] [--set k=v]… --out w.bin` → `run-to T --in w.bin` → read
-  `scorecard` (pooled plant, direct prey and carrion meal rates, attacks
-  given the opportunity and offspring survival), `state`, `eco`, `lineage`,
-  `genome`, `timeseries`, and per-organism `find`/`top`/`hist`/`inspect`/`brain`/
-  `decide`; `bench [N]` for throughput; `query` for batch reads off one load;
-  `richness [--seeds N,N] [--to T]` scores the universe program;
-  `sweep --grid k=v,v --seeds N,N --to T` for parallel grid×seed experiments
-  (writes a result file under `--out-dir`, default `artifacts/research/runs/`).
-  `scorecard` includes a `granular` per-interval series. The metric sidecar
-  (`<world>.metrics`) is bound to the exact world file by SHA-256.
-  `scorecard`, `eco` trajectory and `timeseries` need it. **Copy both files
-  together when forking with `cp`.** Fan out parallel runs by backgrounding
-  invocations. Put worlds under `artifacts/`. See `docs/cli.md` for usage and `README.md` for
-  the simulation design.
+- `cargo cli <command>`: the research tool. It rebuilds if needed. **Read
+  `docs/cli.md` in full before using it.** A world is one file, output is
+  text (`--json` for JSON), and `cargo cli help COMMAND` lists the options.
+  Typical flow: `new w.bin --to 1500` → `show w.bin` → `kinds`, `genes`,
+  `history`, `find`, `life`, `brain` for detail. `score` rates the universe
+  program and logs every run; `score --vs main` compares your edit with
+  `main`, `score --grid k=v,v` compares settings, and `log` lists past
+  scores. Put worlds under `artifacts/`.
 - `cargo run -p sim-server`: start backend on `127.0.0.1:8080`. Pass
   `--seed-genome-snapshot <path.bin>` to load a single bincode-encoded
   `OrganismGenome`; every initial organism then spawns with that explicit
@@ -79,9 +65,8 @@ records into ignored artifact directories.
 
 - Do not write new tests. The human author maintains the test suite.
 - Run `cargo test --workspace` to verify existing tests still pass after changes.
-- For evolution-loop benchmarking and regression checks, run
-  `cargo run -p cli --release -- ecology ...` and compare persisted results
-  across seeds/configs.
+- For evolution benchmarks and regression checks, run
+  `cargo cli score --vs main`.
 
 ## Frontend Browser Testing
 

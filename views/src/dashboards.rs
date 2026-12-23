@@ -1,18 +1,19 @@
-use crate::output::{downsample, opt, sparkline, write_json, Stats};
-use crate::ReadCtx;
-use anyhow::{anyhow, Result};
-use metrics::{EcoSample, LineageSample, RATES};
+use crate::output::{num, write_json, Stats};
+use crate::{ReadCtx, Recorder};
+use anyhow::{bail, ensure, Result};
+use metrics::{EcoSample, LineageSample, Rate, RATES};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::ops::Range;
 
 #[derive(Serialize)]
-struct LineageView {
+pub(super) struct LineageView {
     population: usize,
     generation: GenerationDistribution,
-    lineages: FounderLineages,
-    generation_time: Option<f64>,
+    pub(super) lineages: FounderLineages,
+    pub(super) generation_time: Option<f64>,
     history: Option<LineageTrajectory>,
 }
 
@@ -33,7 +34,7 @@ const HISTORY_LINEAGES: usize = 24;
 const HISTORY_MIN_SHARE: f64 = 0.02;
 
 fn lineage_trajectory(ctx: &ReadCtx) -> Option<LineageTrajectory> {
-    let recorded = ctx.recorder?.lineages.samples();
+    let recorded = ctx.recorder.lineages.samples();
     let latest = LineageSample::new(ctx.sim.turn(), ctx.sim.organisms());
     let live = (recorded.last()?.turn < latest.turn).then_some(&latest);
     let samples: Vec<_> = recorded.iter().chain(live).collect();
@@ -74,19 +75,19 @@ struct GenerationDistribution {
 }
 
 #[derive(Serialize)]
-struct FounderLineages {
-    distinct: usize,
-    top: Vec<LineageCount>,
+pub(super) struct FounderLineages {
+    pub(super) distinct: usize,
+    pub(super) top: Vec<LineageCount>,
 }
 
 #[derive(Serialize)]
-struct LineageCount {
-    species_id: u64,
+pub(super) struct LineageCount {
+    pub(super) species_id: u64,
     count: u64,
-    pct: f64,
+    pub(super) pct: f64,
 }
 
-fn lineage_view(ctx: &ReadCtx) -> LineageView {
+pub(super) fn lineage_view(ctx: &ReadCtx) -> LineageView {
     let orgs = ctx.sim.organisms();
     let population = orgs.len();
     let stats = Stats::of(orgs.iter().map(|o| o.generation as f64));
@@ -114,43 +115,13 @@ fn lineage_view(ctx: &ReadCtx) -> LineageView {
         population,
         generation: GenerationDistribution { stats, histogram },
         lineages: FounderLineages { distinct, top },
-        generation_time: ctx.recorder.and_then(|rec| rec.ledger.generation_time()),
+        generation_time: ctx.recorder.ledger.generation_time(),
         history: lineage_trajectory(ctx),
     }
 }
 
 pub fn lineage(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let report = lineage_view(ctx);
-    if ctx.format.is_json() {
-        return write_json(out, report);
-    }
-
-    writeln!(out, "lineage @ population {}:", report.population)?;
-    match report.generation.stats {
-        Some(s) => writeln!(
-            out,
-            "  generation: {}  dist {}",
-            s.text(),
-            sparkline(&downsample(&report.generation.histogram, |&count| count as f64))
-        )?,
-        None => writeln!(out, "  generation: (no organisms)")?,
-    }
-    writeln!(
-        out,
-        "  founder-lineages: {} distinct (diversity)",
-        report.lineages.distinct
-    )?;
-    for row in report.lineages.top {
-        writeln!(
-            out,
-            "    species {:<6} count={:<6} {:5.1}%",
-            row.species_id, row.count, row.pct
-        )?;
-    }
-    if let Some(age) = report.generation_time {
-        writeln!(out, "  mean parent age at birth = {age:.2} turns")?;
-    }
-    Ok(())
+    write_json(out, lineage_view(ctx))
 }
 
 const DEFAULT_SERIES: &str =
@@ -164,10 +135,56 @@ const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
     ("food", |x| x.food),
     ("births", |x| x.births),
     ("deaths", |x| x.deaths),
+    ("starvations", |x| x.starvations),
+    ("age_deaths", |x| x.age_deaths),
     ("consumptions", |x| x.consumptions),
     ("predations", |x| x.predations),
     ("reproductions", |x| x.reproductions),
+    ("plant_meals", |x| x.plant_meals),
+    ("prey_meals", |x| x.prey_meals),
 ];
+
+enum Column {
+    Sample(SampleColumn),
+    Rate(Rate),
+    Population,
+}
+
+impl Column {
+    fn parse(name: &str) -> Result<Self> {
+        if let Some((_, read)) = SAMPLE_COLUMNS.iter().find(|(key, _)| *key == name) {
+            return Ok(Self::Sample(*read));
+        }
+        if let Some((_, rate)) = RATES.iter().find(|(key, _)| *key == name) {
+            return Ok(Self::Rate(*rate));
+        }
+        if name == INTERVAL_POPULATION {
+            return Ok(Self::Population);
+        }
+        let samples = SAMPLE_COLUMNS.iter().map(|(key, _)| *key);
+        let names: Vec<_> = samples
+            .chain(RATES.iter().map(|(key, _)| *key))
+            .chain([INTERVAL_POPULATION])
+            .collect();
+        bail!("unknown column `{name}`; valid: {}", names.join(" "))
+    }
+
+    fn values(&self, rec: &Recorder) -> Vec<(u64, f64)> {
+        let intervals = rec.intervals.iter();
+        match self {
+            Self::Sample(read) => (rec.started_turn + 1..)
+                .zip(&rec.samples)
+                .map(|(turn, row)| (turn, f64::from(read(row))))
+                .collect(),
+            Self::Rate(rate) => intervals
+                .map(|row| (row.tick, rate(&row.outcomes).unwrap_or(f64::NAN)))
+                .collect(),
+            Self::Population => intervals
+                .map(|row| (row.tick, f64::from(row.pop)))
+                .collect(),
+        }
+    }
+}
 
 pub fn timeseries(
     ctx: &ReadCtx,
@@ -175,83 +192,114 @@ pub fn timeseries(
     last: Option<usize>,
     out: &mut impl Write,
 ) -> Result<()> {
-    let fmt = ctx.format;
-    if last == Some(0) {
-        return Err(anyhow!("--last must be >= 1"));
+    ensure!(last != Some(0), "last must be at least 1");
+    let mut series = serde_json::Map::new();
+    for name in columns.unwrap_or(DEFAULT_SERIES).split(',').map(str::trim) {
+        let values = Column::parse(name)?.values(ctx.recorder);
+        let skip = values.len().saturating_sub(last.unwrap_or(usize::MAX));
+        let values: Vec<_> = values[skip..].iter().map(|(_, value)| value).collect();
+        series.insert(name.to_owned(), json!(values));
     }
-    let cols = columns.unwrap_or(DEFAULT_SERIES);
+    write_json(out, Value::Object(series))
+}
 
-    let rec = ctx
-        .recorder
-        .ok_or_else(|| anyhow!("advance with recording enabled before reading timeseries"))?;
-    if rec.samples.is_empty() {
-        return Err(anyhow!("no recorded samples yet; advance the sim first"));
+const HISTORY_COLUMNS: &str =
+    "population,food,births,deaths,starvations,age_deaths,predations,plant_meals,prey_meals";
+const SHORT_NAMES: [(&str, &str); 8] = [
+    ("starvations", "starved"),
+    ("age_deaths", "aged"),
+    ("predations", "killed"),
+    ("plant_consumption_rate", "plant_rate"),
+    ("prey_consumption_rate", "prey_rate"),
+    ("carrion_consumption_rate", "carrion_rate"),
+    ("attack_opportunity_rate", "attack_rate"),
+    ("offspring_survival_rate", "survival"),
+];
+
+pub struct HistoryTable {
+    columns: Vec<(String, Column)>,
+}
+
+impl HistoryTable {
+    pub fn new(columns: Option<&str>) -> Result<Self> {
+        let names = columns.unwrap_or(HISTORY_COLUMNS).split(',').map(str::trim);
+        let columns = names
+            .map(|name| Ok((name.to_owned(), Column::parse(name)?)))
+            .collect::<Result<_>>()?;
+        Ok(Self { columns })
     }
 
-    let n = last.unwrap_or(usize::MAX);
-    let samples = &rec.samples[rec.samples.len().saturating_sub(n)..];
-    let offset = rec.intervals.interval_count().saturating_sub(n);
-    let mut resolved: Vec<(&str, Vec<f64>)> = Vec::new();
-    for name in cols.split(',').map(str::trim) {
-        let series = if let Some((_, field)) = SAMPLE_COLUMNS.iter().find(|(key, _)| *key == name) {
-            samples.iter().map(|row| field(row) as f64).collect()
-        } else if name == INTERVAL_POPULATION {
-            rec.intervals
-                .iter()
-                .skip(offset)
-                .map(|row| row.pop as f64)
-                .collect()
-        } else if let Some((_, rate)) = RATES.iter().find(|(key, _)| *key == name) {
-            rec.intervals
-                .iter()
-                .skip(offset)
-                .map(|row| rate(&row.outcomes).unwrap_or(f64::NAN))
-                .collect()
-        } else {
-            let names = SAMPLE_COLUMNS
-                .iter()
-                .map(|(key, _)| *key)
-                .chain(RATES.iter().map(|(key, _)| *key))
-                .chain([INTERVAL_POPULATION])
-                .collect::<Vec<_>>()
-                .join(" ");
-            return Err(anyhow!("unknown column `{name}`; valid: {names}"));
+    pub fn header(&self, out: &mut impl Write) -> Result<()> {
+        write!(out, "{:>8}", "turn")?;
+        for (name, _) in &self.columns {
+            write!(out, " {:>12}", short_name(name))?;
+        }
+        writeln!(out).map_err(Into::into)
+    }
+
+    pub fn row(&self, ctx: &ReadCtx, turns: Range<u64>, out: &mut impl Write) -> Result<()> {
+        write!(out, "{:>8}", turns.end)?;
+        for value in self.means(ctx, &[turns]).remove(0) {
+            write!(out, " {:>12}", num(value))?;
+        }
+        writeln!(out).map_err(Into::into)
+    }
+
+    fn means(&self, ctx: &ReadCtx, bins: &[Range<u64>]) -> Vec<Vec<f64>> {
+        let columns: Vec<_> = self
+            .columns
+            .iter()
+            .map(|(_, column)| column.values(ctx.recorder))
+            .collect();
+        let mean = |values: &[(u64, f64)], turns: &Range<u64>| {
+            let start = values.partition_point(|(turn, _)| *turn <= turns.start);
+            let end = values.partition_point(|(turn, _)| *turn <= turns.end);
+            let finite = values[start..end].iter().map(|(_, value)| *value);
+            let finite: Vec<_> = finite.filter(|value| value.is_finite()).collect();
+            finite.iter().sum::<f64>() / finite.len() as f64
         };
-        resolved.push((name, series));
+        bins.iter()
+            .map(|turns| columns.iter().map(|values| mean(values, turns)).collect())
+            .collect()
     }
+}
 
-    if fmt.is_json() {
-        let mut obj = serde_json::Map::new();
-        for (name, series) in resolved {
-            obj.insert(name.to_owned(), json!(series));
-        }
-        return writeln!(out, "{}", Value::Object(obj)).map_err(Into::into);
+fn short_name(name: &str) -> &str {
+    let short = SHORT_NAMES.iter().find(|(long, _)| *long == name);
+    short.map_or(name, |(_, short)| short)
+}
+
+pub(super) fn bins(turns: Range<u64>, rows: u64) -> Vec<Range<u64>> {
+    let length = turns.end.saturating_sub(turns.start);
+    let rows = rows.min(length);
+    let edge = |row: u64| turns.start + length * row / rows;
+    (0..rows).map(|row| edge(row)..edge(row + 1)).collect()
+}
+
+pub fn history(
+    ctx: &ReadCtx,
+    columns: Option<&str>,
+    from: Option<u64>,
+    rows: u64,
+    out: &mut impl Write,
+) -> Result<()> {
+    let table = HistoryTable::new(columns)?;
+    let start = from.unwrap_or(0).max(ctx.recorder.started_turn);
+    let bins = bins(start..ctx.sim.turn(), rows);
+    if ctx.format.is_json() {
+        let means = table.means(ctx, &bins);
+        let rows = bins.iter().zip(means).map(|(turns, means)| {
+            let names = table.columns.iter().map(|(name, _)| name.clone());
+            let mut row: serde_json::Map<_, _> =
+                names.zip(means.into_iter().map(Value::from)).collect();
+            row.insert("turn".into(), turns.end.into());
+            row
+        });
+        return write_json(out, rows.collect::<Vec<_>>());
     }
-
-    for (name, mut series) in resolved {
-        let mut total = 0.0;
-        let mut count = 0;
-        let mut last_v = None;
-        for &v in series.iter().filter(|v| v.is_finite()) {
-            total += v;
-            count += 1;
-            last_v = Some(v);
-        }
-        if count < series.len() {
-            let fill = total / count.max(1) as f64;
-            for v in &mut series {
-                if !v.is_finite() {
-                    *v = fill;
-                }
-            }
-        }
-        writeln!(
-            out,
-            "  {name:<26} {} last={} (n={})",
-            sparkline(&downsample(&series, |v| *v)),
-            opt(last_v, 4),
-            series.len(),
-        )?;
+    table.header(out)?;
+    for turns in bins {
+        table.row(ctx, turns, out)?;
     }
     Ok(())
 }

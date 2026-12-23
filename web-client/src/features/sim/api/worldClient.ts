@@ -84,7 +84,7 @@ export const worldClient = {
   getScorecard: (name: string) => request<ScorecardView>(worldPath(name, 'scorecard')),
   getEco: (name: string) => request<EcoView>(worldPath(name, 'eco')),
   getLineage: (name: string) => request<LineageView>(worldPath(name, 'lineage')),
-  getGenome: (name: string) => request<GenomeView>(worldPath(name, 'genome', { drift: 'true' })),
+  getGenome: (name: string) => request<GenomeView>(worldPath(name, 'genome')),
   getTimeseries: (name: string, cols?: readonly SeriesColumn[], last?: number) =>
     request<TimeseriesData>(worldPath(name, 'timeseries', {
       cols: cols?.length ? cols.join(',') : undefined,

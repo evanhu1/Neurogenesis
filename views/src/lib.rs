@@ -3,31 +3,35 @@ mod dashboards;
 mod ecology;
 mod genes;
 mod inspection;
+mod kinds;
 pub mod output;
 mod scorecard;
 mod selection;
+mod show;
 mod world;
 
-pub use checkpoint::{destination_metrics, resolve_metrics_path, sibling_metrics_path};
-pub use dashboards::{lineage, timeseries};
-pub use ecology::{eco, food, state, watch_row};
+pub use dashboards::{history, lineage, timeseries, HistoryTable};
+pub use ecology::eco;
 pub use genes::genome;
-pub use inspection::{brain, decide, inspect, BrainView};
+pub use inspection::{brain, life, BrainView};
+pub use kinds::kinds;
 pub use scorecard::scorecard;
-pub use selection::{find, hist, top, Quantity};
+pub use selection::{find, hist, FindOptions};
+pub use show::{changed_settings, show};
 use world::Recorder;
-pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
+pub use world::{load_founder_genome, NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
 use anyhow::{anyhow, Result};
+use metrics::{Kinds, Lives};
 use output::Format;
-use serde_json::json;
-use std::io::Write;
+use std::cell::OnceCell;
 use universe::Simulation;
 
 pub struct ReadCtx<'a> {
     sim: &'a Simulation,
-    recorder: Option<&'a Recorder>,
+    recorder: &'a Recorder,
     format: Format,
+    kinds: OnceCell<Kinds>,
 }
 
 impl ReadCtx<'_> {
@@ -36,14 +40,19 @@ impl ReadCtx<'_> {
             .organism(kernel::OrganismId(id))
             .ok_or_else(|| anyhow!("no live organism with id {id}"))
     }
-}
 
-pub fn turn(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let t = ctx.sim.turn();
-    if fmt.is_json() {
-        writeln!(out, "{}", json!({ "turn": t })).map_err(Into::into)
-    } else {
-        writeln!(out, "turn = {t}").map_err(Into::into)
+    fn lives(&self) -> Result<&Lives> {
+        let lives = self.recorder.lives.as_ref();
+        lives.ok_or_else(|| {
+            anyhow!("this world has no record of past lives; make it with `cli new` to keep one")
+        })
+    }
+
+    fn kinds(&self) -> Result<&Kinds> {
+        let lives = self.lives()?;
+        Ok(self.kinds.get_or_init(|| {
+            let living = self.sim.organisms().iter().map(|o| o.id.0);
+            lives.kinds(living)
+        }))
     }
 }

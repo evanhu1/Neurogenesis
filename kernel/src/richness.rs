@@ -1,9 +1,12 @@
 use crate::{EntityId, TickDelta};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const LUCK_MARGIN: f64 = 3.0;
 
-#[derive(Debug, Clone, Copy)]
+type LifeRow = (Option<u32>, bool, f64, f64);
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(from = "LifeRow", into = "LifeRow")]
 struct Life {
     parent: Option<u32>,
     novel: bool,
@@ -11,7 +14,24 @@ struct Life {
     expected: f64,
 }
 
-#[derive(Debug, Clone, Default)]
+impl From<LifeRow> for Life {
+    fn from((parent, novel, births, expected): LifeRow) -> Self {
+        Self {
+            parent,
+            novel,
+            births,
+            expected,
+        }
+    }
+}
+
+impl From<Life> for LifeRow {
+    fn from(life: Life) -> Self {
+        (life.parent, life.novel, life.births, life.expected)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Richness {
     lives: Vec<Life>,
     births_per_head: f64,
@@ -36,6 +56,14 @@ impl Richness {
             lives: vec![founder; founders],
             births_per_head: 0.0,
         }
+    }
+
+    pub fn parent(&self, id: u64) -> Option<u64> {
+        self.lives[id as usize].parent.map(u64::from)
+    }
+
+    pub fn births(&self, id: u64) -> u64 {
+        self.lives[id as usize].births as u64
     }
 
     pub fn observe<K, M>(&mut self, delta: &TickDelta<K, M>) {

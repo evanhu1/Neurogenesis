@@ -1,16 +1,17 @@
-use crate::genes::find_trait;
+use crate::genes::{find_trait, TRAITS};
+use crate::output::{num, table, write_json};
 use crate::ReadCtx;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::fmt;
 use std::io::Write;
 use strum::{Display, EnumString, VariantNames};
-use universe::parts::{self, Brain as _, Genome as _, Trait};
+use universe::parts::{Brain as _, Genome as _, Trait};
 use universe::{Genome, OrganismState};
 
 #[derive(Clone, Copy, Display, EnumString, VariantNames)]
 #[strum(serialize_all = "snake_case")]
-pub enum Field {
+enum Field {
     Id,
     X,
     Y,
@@ -83,31 +84,39 @@ impl Field {
 }
 
 #[derive(Clone, Copy)]
-pub enum Quantity {
+enum Quantity {
     Field(Field),
     Trait(&'static Trait<Genome>),
+    Kind,
 }
+
+const KIND: &str = "kind";
 
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Field(field) => write!(f, "{field}"),
             Self::Trait(gene) => f.write_str(gene.name),
+            Self::Kind => f.write_str(KIND),
         }
     }
 }
 
 impl Quantity {
-    pub fn parse(name: &str) -> Result<Self> {
+    fn parse(ctx: &ReadCtx, name: &str) -> Result<Self> {
+        if name == KIND {
+            ctx.kinds()?;
+            return Ok(Self::Kind);
+        }
         let field = name.parse().ok().map(Self::Field);
         field
             .or_else(|| find_trait(name).map(Self::Trait))
-            .ok_or_else(|| anyhow!("unknown field `{name}`, valid fields: {}", Self::names()))
+            .ok_or_else(|| anyhow!("unknown field `{name}`; valid: {}", Self::names()))
     }
 
     fn names() -> String {
-        let traits = <Genome as parts::Genome>::TRAITS.iter().map(|t| t.name);
-        let fields = Field::VARIANTS.iter().copied();
+        let traits = TRAITS.iter().map(|t| t.name);
+        let fields = Field::VARIANTS.iter().copied().chain([KIND]);
         let extra = traits.filter(|name| !Field::VARIANTS.contains(name));
         fields.chain(extra).collect::<Vec<_>>().join(" ")
     }
@@ -116,6 +125,9 @@ impl Quantity {
         match self {
             Self::Field(field) => field.value(ctx, o),
             Self::Trait(gene) => (gene.read)(&o.genome),
+            Self::Kind => ctx
+                .kinds()
+                .map_or(f64::NAN, |kinds| kinds.of(o.id.0) as f64),
         }
     }
 
@@ -124,6 +136,7 @@ impl Quantity {
             Self::Field(field) => field.decimals(),
             Self::Trait(_) if value.fract() == 0.0 => 0,
             Self::Trait(_) => 4,
+            Self::Kind => 0,
         }
     }
 
@@ -154,124 +167,86 @@ const DEFAULT_FIND_FIELDS: &[Field] = &[
     Field::Reproductions,
 ];
 
-pub fn find(
-    ctx: &ReadCtx,
-    expression: &[&str],
-    fields_spec: Option<&str>,
-    limit: Option<usize>,
-    out: &mut impl Write,
-) -> Result<()> {
-    let fmt = ctx.format;
-    let limit = limit.unwrap_or(20);
-    let predicate = Predicate::parse(expression)?;
+#[derive(Default)]
+pub struct FindOptions<'a> {
+    pub expression: Option<&'a str>,
+    pub fields: Option<&'a str>,
+    pub sort: Option<&'a str>,
+    pub ascending: bool,
+    pub limit: Option<usize>,
+}
 
-    let fields: Vec<Quantity> = match fields_spec {
-        Some(s) => s
+pub fn find(ctx: &ReadCtx, options: FindOptions, out: &mut impl Write) -> Result<()> {
+    let limit = options.limit.unwrap_or(20);
+    let fields: Vec<Quantity> = match options.fields {
+        Some(names) => names
             .split(',')
             .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(Quantity::parse)
+            .filter(|name| !name.is_empty())
+            .map(|name| Quantity::parse(ctx, name))
             .collect::<Result<_>>()?,
         None => DEFAULT_FIND_FIELDS
             .iter()
             .map(|&f| Quantity::Field(f))
             .collect(),
     };
-
-    let sim = ctx.sim;
-    let orgs = sim.organisms();
-
-    let mut shown = Vec::new();
-    let mut total = 0;
-    for organism in orgs.iter().filter(|o| predicate.eval(ctx, o)) {
-        if shown.len() < limit {
-            shown.push(organism);
-        }
-        total += 1;
+    let mut matched = select(ctx, options.expression)?;
+    if let Some(name) = options.sort {
+        let key = Quantity::parse(ctx, name)?;
+        matched.sort_by(|a, b| {
+            let order = key.value(ctx, a).total_cmp(&key.value(ctx, b));
+            if options.ascending {
+                order
+            } else {
+                order.reverse()
+            }
+        });
     }
+    let total = matched.len();
+    matched.truncate(limit);
 
-    if fmt.is_json() {
-        let rows: Vec<Value> = shown
-            .iter()
-            .map(|o| {
-                let mut obj = serde_json::Map::new();
-                for f in &fields {
-                    obj.insert(f.to_string(), f.json(ctx, o));
-                }
-                Value::Object(obj)
-            })
-            .collect();
-        let v = json!({ "matched": total, "shown": shown.len(), "rows": rows });
-        return writeln!(out, "{v}").map_err(Into::into);
+    if ctx.format.is_json() {
+        let rows = matched.iter().map(|o| {
+            let cells = fields.iter().map(|f| (f.to_string(), f.json(ctx, o)));
+            Value::Object(cells.collect())
+        });
+        let rows: Vec<_> = rows.collect();
+        return write_json(
+            out,
+            json!({ "matched": total, "shown": rows.len(), "rows": rows }),
+        );
     }
-
-    writeln!(
-        out,
-        "{total} match(es){}; fields: {}",
-        if total > shown.len() {
-            format!(" (showing {})", shown.len())
-        } else {
-            String::new()
-        },
-        fields
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(",")
-    )?;
-    for o in shown {
-        let cells: Vec<String> = fields
-            .iter()
-            .map(|f| format!("{f}={}", f.text(ctx, o)))
-            .collect();
-        writeln!(out, "  {}", cells.join(" "))?;
-    }
-    Ok(())
+    writeln!(out, "{total} matched, {} shown", matched.len())?;
+    let header: Vec<_> = fields.iter().map(ToString::to_string).collect();
+    let rows: Vec<Vec<_>> = matched
+        .iter()
+        .map(|o| fields.iter().map(|f| f.text(ctx, o)).collect())
+        .collect();
+    table(out, &header, &rows).map_err(Into::into)
 }
 
-pub fn top(
+pub(super) fn select<'a>(
+    ctx: &'a ReadCtx,
+    expression: Option<&str>,
+) -> Result<Vec<&'a OrganismState>> {
+    let predicate = expression
+        .map(|text| Predicate::parse(ctx, text))
+        .transpose()?;
+    let organisms = ctx.sim.organisms().iter();
+    Ok(organisms
+        .filter(|o| predicate.as_ref().is_none_or(|p| p.eval(ctx, o)))
+        .collect())
+}
+
+pub fn hist(
     ctx: &ReadCtx,
-    field: Quantity,
-    count: Option<usize>,
+    field: &str,
+    expression: Option<&str>,
     out: &mut impl Write,
 ) -> Result<()> {
     let fmt = ctx.format;
-    let n = count.unwrap_or(10);
-    let orgs = ctx.sim.organisms();
-    let mut rows: Vec<_> = orgs.iter().map(|o| (o, field.value(ctx, o))).collect();
-    rows.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then_with(|| a.id.cmp(&b.id)));
-    if fmt.is_json() {
-        let rows: Vec<_> = rows.iter().take(n).map(|(o, value)| {
-            json!({ "id": o.id, "value": value, "position": o.position, "generation": o.generation,
-                "energy": o.energy, "age": o.age_turns, "consumptions": o.life.consumptions_count(),
-                "reproductions": o.reproductions_count, "last_motors": o.life.last_motors })
-        }).collect();
-        return writeln!(out, "{}", json!({"field": field.to_string(), "rows": rows}))
-            .map_err(Into::into);
-    }
-    writeln!(out, "top {n} by {field}:")?;
-    for (o, value) in rows.iter().take(n) {
-        writeln!(
-            out,
-            "  id={:<6} {field}={:<12.3} energy={:.1} age={} gen={} consum={} repro={} last={:?}",
-            o.id.0,
-            value,
-            o.energy,
-            o.age_turns,
-            o.generation,
-            o.life.consumptions_count(),
-            o.reproductions_count,
-            o.life.last_motors
-        )?;
-    }
-    Ok(())
-}
-
-pub fn hist(ctx: &ReadCtx, field: Quantity, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let vals: Vec<_> = ctx
-        .sim
-        .organisms()
+    let field = Quantity::parse(ctx, field)?;
+    let vals: Vec<_> = select(ctx, expression)?
         .iter()
         .map(|o| field.value(ctx, o))
         .collect();
@@ -324,7 +299,7 @@ pub fn hist(ctx: &ReadCtx, field: Quantity, out: &mut impl Write) -> Result<()> 
         let hi = if i + 1 == bins { max } else { lo + width };
         let end = if i + 1 == bins { "]" } else { ")" };
         let bar = "#".repeat((c * 40 / peak) as usize);
-        writeln!(out, "  [{lo:>9.1}, {hi:>9.1}{end} {c:>8} {bar}")?;
+        writeln!(out, "  [{:>9}, {:>9}{end} {c:>8} {bar}", num(lo), num(hi))?;
     }
     Ok(())
 }
@@ -382,17 +357,17 @@ struct Predicate {
 }
 
 impl Predicate {
-    fn parse(tokens: &[&str]) -> Result<Predicate> {
+    fn parse(ctx: &ReadCtx, text: &str) -> Result<Predicate> {
         let mut flat = Vec::new();
-        for token in tokens.iter().flat_map(|s| s.split_whitespace()) {
+        for token in text.split_whitespace() {
             split_comparison_token(token, &mut flat);
         }
         if flat.is_empty() {
-            bail!("find needs a predicate, e.g. `find energy > 100 and age < 50`");
+            bail!("expected a filter such as 'energy > 100 and age < 50'");
         }
         let mut iter = flat.into_iter();
 
-        let first = parse_comparison(&mut iter)?;
+        let first = parse_comparison(ctx, &mut iter)?;
         let mut rest = Vec::new();
         while let Some(tok) = iter.next() {
             let join = match tok {
@@ -400,7 +375,7 @@ impl Predicate {
                 "or" | "||" => Join::Or,
                 other => bail!("expected `and`/`or`, found `{other}`"),
             };
-            rest.push((join, parse_comparison(&mut iter)?));
+            rest.push((join, parse_comparison(ctx, &mut iter)?));
         }
         Ok(Predicate { first, rest })
     }
@@ -421,7 +396,10 @@ impl Predicate {
 impl Comparison {
     fn eval(&self, ctx: &ReadCtx, o: &OrganismState) -> bool {
         let actual = self.field.value(ctx, o);
-        if matches!(self.field, Quantity::Field(Field::Id | Field::Species)) {
+        if matches!(
+            self.field,
+            Quantity::Field(Field::Id | Field::Species) | Quantity::Kind
+        ) {
             match self.op {
                 CmpOp::Eq => return actual == self.value,
                 CmpOp::Ne => return actual != self.value,
@@ -454,11 +432,14 @@ fn split_comparison_token<'a>(tok: &'a str, out: &mut Vec<&'a str>) {
     }
 }
 
-fn parse_comparison<'a>(iter: &mut impl Iterator<Item = &'a str>) -> Result<Comparison> {
+fn parse_comparison<'a>(
+    ctx: &ReadCtx,
+    iter: &mut impl Iterator<Item = &'a str>,
+) -> Result<Comparison> {
     let name = iter
         .next()
         .ok_or_else(|| anyhow!("expected a field name"))?;
-    let field = Quantity::parse(name)?;
+    let field = Quantity::parse(ctx, name)?;
     let op_tok = iter
         .next()
         .ok_or_else(|| anyhow!("expected a comparison operator after `{field}`"))?;

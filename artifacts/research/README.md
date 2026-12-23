@@ -28,8 +28,11 @@ visualizations/ generated screenshots and superseded rendered reports
 
 Use the stable experiment slug from `research/INDEX.md` as the run directory.
 Each run should contain its exact commands, resolved configuration, Git
-revision, result schema, stdout/stderr, and checksums. Raw worlds, metric
-sidecars, Parquet data, and JSON results remain ignored by Git.
+revision, result schema, stdout/stderr, and checksums. Raw worlds,
+Parquet data, and JSON results remain ignored by Git.
+
+`cargo cli score` keeps `scores.jsonl` and the source of every scored program
+in `programs/` here. Deleting them loses the score history.
 
 Historical output paths remain useful for interpreting archived records.
 

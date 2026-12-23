@@ -1,71 +1,166 @@
 use crate::genes::traits;
-use crate::output::{Format, Stats};
+use crate::kinds::{changed, changed_text, label, meals};
+use crate::output::{num, table, write_json, Format, Stats};
 use crate::ReadCtx;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
+use metrics::{LifeRecord, Lives};
 use serde_json::{json, Map, Value};
 use std::fmt::Write as _;
 use std::io::Write;
 use strum::{EnumString, VariantNames};
-use universe::parts::{self, Brain as _, Genome as _, *};
+use universe::parts::{self, Brain as _, *};
 use universe::{Brain, OrganismState, Settings};
 
-pub fn inspect(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let sim = ctx.sim;
-    let o = ctx.organism(id)?;
-    let rec = sim.universe().action_record(o.id);
-    if fmt.is_json() {
-        let value = json!({
-            "id": o.id, "position": o.position, "facing": o.facing, "forward": o.facing.forward(),
-            "energy": o.energy, "health": o.life.health, "max_health": o.life.max_health, "age": o.age_turns,
-            "generation": o.generation, "species": o.species_id,
-            "last_motors": o.life.last_motors, "last_decision": rec, "consumptions": o.life.consumptions_count(),
-            "plant_consumptions": o.life.plant_consumptions_count, "prey_consumptions": o.life.prey_consumptions_count,
-            "reproduction_ready": sim.universe().reproduction_ready(sim.world(), o),
-            "reproductions": o.reproductions_count, "genome": o.genome, "motor_outputs": motor_outputs(o),
-            "traits": traits(&o.genome).map(|(name, v)| (name.to_owned(), json!(v))).collect::<Map<_, _>>(),
-            "synapses": o.life.brain.network().map(|n| n.synapse_count),
-        });
-        return writeln!(out, "{value}").map_err(Into::into);
+const ANCESTORS: usize = 12;
+
+pub fn life(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
+    let alive = ctx.organism(id);
+    let past = match ctx.lives() {
+        Ok(lives) => lives.get(id).map(|record| (lives, record)),
+        Err(_) => None,
+    };
+    if past.is_none() && alive.is_err() {
+        bail!("no organism {id}, alive or recorded");
     }
-    writeln!(out, "organism {id}:")?;
+    if ctx.format.is_json() {
+        let past = past.map(|(lives, record)| {
+            let ancestors: Vec<_> = lives.ancestors(id)[1..]
+                .iter()
+                .filter_map(|&id| lives.get(id))
+                .map(|life| json!({ "life": life, "changed": changed(lives, &life) }))
+                .collect();
+            json!({ "life": record, "changed": changed(lives, &record),
+                "kind": ctx.kinds().ok().map(|kinds| kinds.of(id)), "ancestors": ancestors })
+        });
+        return write_json(
+            out,
+            json!({ "id": id, "past": past, "now": alive.ok().map(|o| organism_json(ctx, o)) }),
+        );
+    }
+    if let Some((lives, record)) = past {
+        write_past(ctx, lives, &record, out)?;
+    }
+    match alive {
+        Ok(o) => write_organism(ctx, o, out),
+        Err(_) => Ok(()),
+    }
+}
+
+fn write_past(ctx: &ReadCtx, lives: &Lives, life: &LifeRecord, out: &mut impl Write) -> Result<()> {
+    let end = life.died.unwrap_or(ctx.sim.turn());
+    let (plants, prey) = meals(ctx, life);
     writeln!(
         out,
-        "  pos={:.4} forward={:.4} energy={:.2} health={:.2}/{:.2} age={} gen={} species={}",
+        "organism {}, kind {}: born turn {}, {} at age {}, {} offspring, ate {plants} plants and {prey} prey",
+        life.id,
+        label(ctx.kinds()?.of(life.id)),
+        life.born,
+        if life.died.is_some() { "died" } else { "alive" },
+        end - life.born,
+        life.offspring,
+    )?;
+    let line = lives.ancestors(life.id);
+    writeln!(
+        out,
+        "line of descent, newest first ({} of {} shown)",
+        line.len().min(ANCESTORS),
+        line.len()
+    )?;
+    let rows = line.iter().take(ANCESTORS).filter_map(|&id| {
+        let life = lives.get(id)?;
+        Some(vec![
+            id.to_string(),
+            label(ctx.kinds().ok()?.of(id)),
+            life.born.to_string(),
+            life.died.map_or("-".into(), |turn| turn.to_string()),
+            life.offspring.to_string(),
+            changed_text(&changed(lives, &life)),
+        ])
+    });
+    let header = ["id", "kind", "born", "died", "offspring", "changed"];
+    table(out, &header, &rows.collect::<Vec<_>>()).map_err(Into::into)
+}
+
+fn organism_json(ctx: &ReadCtx, o: &OrganismState) -> Value {
+    let universe = ctx.sim.universe();
+    let limits = universe.limits();
+    let traits = traits(&o.genome).map(|(name, v)| (name.to_owned(), json!(v)));
+    let decision = universe.action_record(o.id).map(|rec| {
+        json!({
+            "motors": rec.motors,
+            "moved": rec.moved,
+            "mouth_succeeded": rec.mouth_succeeded,
+            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost,
+            "reproduction_available": rec.reproduction_available,
+            "food_in_range": rec.food_in_range,
+            "prey_in_reach": rec.prey_in_reach,
+            "meal": rec.meal,
+        })
+    });
+    json!({
+        "position": o.position, "forward": o.facing.forward(), "energy": o.energy,
+        "health": o.life.health, "max_health": o.life.max_health, "age": o.age_turns,
+        "generation": o.generation, "species": o.species_id,
+        "plants": o.life.plant_consumptions_count, "prey": o.life.prey_consumptions_count,
+        "reproductions": o.reproductions_count,
+        "reproduction_ready": universe.reproduction_ready(ctx.sim.world(), o),
+        "genome": o.genome, "traits": traits.collect::<Map<_, _>>(),
+        "synapses": o.life.brain.network().map(|n| n.synapse_count),
+        "inputs": o.life.brain.network().map(sensory_rows),
+        "drives": motor_outputs(o), "decision": decision,
+    })
+}
+
+fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Result<()> {
+    let universe = ctx.sim.universe();
+    writeln!(
+        out,
+        "now: energy {}, health {}/{}, generation {}, founder line {}, at {:.2} facing {:.2}, {} to split",
+        num(o.energy.into()),
+        num(o.life.health.into()),
+        num(o.life.max_health.into()),
+        o.generation,
+        o.species_id.0,
         o.position,
         o.facing.forward(),
-        o.energy,
-        o.life.health,
-        o.life.max_health,
-        o.age_turns,
-        o.generation,
-        o.species_id.0
+        if universe.reproduction_ready(ctx.sim.world(), o) {
+            "ready"
+        } else {
+            "not ready"
+        }
     )?;
-    writeln!(
-        out,
-        "  last_motors={:?} consumptions={} (plant={}, prey={}) offspring={} reproduction_ready={}",
-        o.life.last_motors,
-        o.life.consumptions_count(),
-        o.life.plant_consumptions_count,
-        o.life.prey_consumptions_count,
-        o.reproductions_count,
-        sim.universe().reproduction_ready(sim.world(), o)
-    )?;
-    write!(out, "  genome:")?;
-    for (name, value) in traits(&o.genome) {
-        write!(out, " {name}={}", round(value))?;
+    let traits = traits(&o.genome).map(|(name, value)| format!("{name} {}", num(value)));
+    writeln!(out, "traits: {}", traits.collect::<Vec<_>>().join(", "))?;
+    if let Some(network) = o.life.brain.network() {
+        let active = network
+            .sensory
+            .iter()
+            .filter(|s| s.neuron.activation != 0.0);
+        let inputs: Vec<_> = active
+            .map(|s| {
+                let value = num(s.neuron.activation.into());
+                format!("{} {value}", receptor_label(&s.receptor))
+            })
+            .collect();
+        writeln!(out, "inputs, zeros left out: {}", inputs.join(", "))?;
     }
-    writeln!(out)?;
-    write!(out, "  motor outputs:")?;
-    for (motor, drive) in ActionType::ALL.iter().zip(o.life.drives) {
-        write!(out, " {motor:?}={drive:.3}")?;
-    }
-    writeln!(out)?;
-    if let Some(rec) = rec {
+    let drives = ActionType::ALL.iter().zip(o.life.drives);
+    let drives = drives.map(|(motor, drive)| format!("{motor:?} {}", num(drive.into())));
+    writeln!(out, "drives: {}", drives.collect::<Vec<_>>().join(", "))?;
+    if let Some(rec) = universe.action_record(o.id) {
+        let motors = rec.motors;
         writeln!(
             out,
-            "  this-tick: moved={} mouth_succeeded={} food_in_range={} utilization={:.3}",
-            rec.moved, rec.mouth_succeeded, rec.food_in_range, rec.utilization
+            "last turn: {}, split {}, moved {}, ate {}, food in reach {}, prey in reach {}",
+            motors
+                .mouth
+                .map_or("mouth still".into(), |mouth| format!("{mouth:?}")),
+            motors.reproduce,
+            rec.moved,
+            rec.meal
+                .map_or("nothing".into(), |meal| format!("{meal:?}")),
+            rec.food_in_range,
+            rec.prey_in_reach
         )?;
     }
     Ok(())
@@ -87,88 +182,6 @@ pub fn brain(ctx: &ReadCtx, id: u64, view: BrainView, out: &mut impl Write) -> R
         BrainView::Activations => brain_activations(id, network, fmt, out),
         BrainView::Dot => brain_dot(id, network, fmt, out),
     }
-}
-
-pub fn decide(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
-    let fmt = ctx.format;
-    let sim = ctx.sim;
-    let o = ctx.organism(id)?;
-    let rec = sim.universe().action_record(o.id);
-
-    let Some(rec) = rec else {
-        if fmt.is_json() {
-            let v = json!({ "id": id, "decided": false,
-                "note": "no action record yet; advance one tick (`step`) first" });
-            return writeln!(out, "{v}").map_err(Into::into);
-        }
-        writeln!(
-            out,
-            "organism {id}: no decision recorded yet; run `step` to advance one tick first"
-        )?;
-        return Ok(());
-    };
-
-    let note = if sim.settings().organism.force_random_actions {
-        "Independent random motor inputs. The controller was bypassed."
-    } else {
-        "Signed mouth drive is positive for eating and negative for attacking. Mouth magnitude and reproduction drive set independent attempt probabilities."
-    };
-
-    let network = o.life.brain.network();
-    let limits = sim.universe().limits();
-    let inter_stats = network.and_then(|n| {
-        let activations = n.inter.iter().map(|n| f64::from(n.neuron.activation));
-        Stats::of(activations)
-    });
-
-    if fmt.is_json() {
-        let v = json!({
-            "id": id,
-            "decided": true,
-            "inputs": network.map(sensory_rows),
-            "inter": inter_stats,
-            "motor_outputs": motor_outputs(o),
-            "motors": rec.motors,
-            "moved": rec.moved,
-            "mouth_succeeded": rec.mouth_succeeded,
-            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost,
-            "reproduction_available": rec.reproduction_available,
-            "prey_in_reach": rec.prey_in_reach,
-            "meal": rec.meal,
-            "position": o.position,
-            "forward": o.facing.forward(),
-            "visual_receptors": o.genome.receptors(),
-            "interaction_half_angle_deg": limits.half_angle_deg,
-            "interaction_reach": limits.reach,
-            "food_in_range": rec.food_in_range,
-            "note": note,
-        });
-        return writeln!(out, "{v}").map_err(Into::into);
-    }
-
-    writeln!(out, "decision for organism {id} (turn-current):")?;
-    if let Some(network) = network {
-        writeln!(out, "  sensory inputs (nonzero):")?;
-        for sensor in &network.sensory {
-            if sensor.neuron.activation != 0.0 {
-                write_sensor(out, sensor)?;
-            }
-        }
-        match inter_stats {
-            Some(st) => writeln!(out, "  inter ({}): {}", network.inter.len(), st.text())?,
-            None => writeln!(out, "  inter: (none)")?,
-        }
-    }
-    for (motor, drive) in ActionType::ALL.iter().zip(o.life.drives) {
-        writeln!(out, "    {motor:?} {drive:.3}")?;
-    }
-    writeln!(
-        out,
-        "  motors={:?} moved={} mouth_succeeded={} reproduction_available={} meal={:?}",
-        rec.motors, rec.moved, rec.mouth_succeeded, rec.reproduction_available, rec.meal
-    )?;
-    writeln!(out, "  {note}")?;
-    Ok(())
 }
 
 #[derive(Default, EnumString, VariantNames)]
@@ -489,10 +502,6 @@ fn brain_dot(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) -> Resu
         return writeln!(out, "{v}").map_err(Into::into);
     }
     write!(out, "{dot}").map_err(Into::into)
-}
-
-fn round(v: f64) -> f64 {
-    (v * 10_000.0).round() / 10_000.0
 }
 
 fn round3(v: f32) -> f64 {

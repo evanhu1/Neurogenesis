@@ -1,13 +1,14 @@
-use crate::output::{opt, write_json, Stats};
+use crate::output::{num, table, write_json, Stats};
+use crate::selection::select;
 use crate::ReadCtx;
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
 use universe::parts::{self, Trait};
 use universe::{Genome, OrganismState};
 
-const TRAITS: &[Trait<Genome>] = <Genome as parts::Genome>::TRAITS;
+pub(super) const TRAITS: &[Trait<Genome>] = <Genome as parts::Genome>::TRAITS;
 
 pub(super) fn find_trait(name: &str) -> Option<&'static Trait<Genome>> {
     TRAITS.iter().find(|t| t.name == name)
@@ -17,34 +18,15 @@ pub(super) fn traits(genome: &Genome) -> impl Iterator<Item = (&'static str, f64
     TRAITS.iter().map(|t| (t.name, (t.read)(genome)))
 }
 
-pub(super) struct PopulationGenes<'a> {
-    organisms: &'a [OrganismState],
-}
-
-impl<'a> PopulationGenes<'a> {
-    pub(super) fn new(organisms: &'a [OrganismState]) -> Self {
-        Self { organisms }
+pub(super) fn means(organisms: &[OrganismState]) -> BTreeMap<String, f64> {
+    let mean = |t: &Trait<Genome>| {
+        let total: f64 = organisms.iter().map(|o| (t.read)(&o.genome)).sum();
+        (t.name.to_owned(), total / organisms.len() as f64)
+    };
+    if organisms.is_empty() {
+        return BTreeMap::new();
     }
-
-    pub(super) fn means(&self) -> BTreeMap<String, f64> {
-        let orgs = self.organisms;
-        if orgs.is_empty() {
-            return BTreeMap::new();
-        }
-        TRAITS
-            .iter()
-            .map(|t| {
-                let total: f64 = orgs.iter().map(|o| (t.read)(&o.genome)).sum();
-                (t.name.to_owned(), total / orgs.len() as f64)
-            })
-            .collect()
-    }
-}
-
-fn gene_stats(orgs: &[OrganismState], name: &str) -> Result<(&'static str, Option<Stats>)> {
-    let gene = find_trait(name).ok_or_else(|| anyhow!("unknown gene `{name}`"))?;
-    let values = orgs.iter().map(|o| (gene.read)(&o.genome));
-    Ok((gene.name, Stats::of(values)))
+    TRAITS.iter().map(mean).collect()
 }
 
 #[derive(Serialize)]
@@ -67,119 +49,63 @@ struct GenomeGeneStat {
     stats: Option<Stats>,
 }
 
-#[derive(Serialize)]
-struct SingleGene {
-    gene: &'static str,
-    stats: Option<Stats>,
-    #[serde(flatten)]
-    change: Option<GeneDrift>,
-}
-
-#[derive(Serialize)]
-struct GeneDrift {
-    baseline_turn: Option<u64>,
-    drift: Option<f64>,
-}
-
-pub fn genome(
-    ctx: &ReadCtx,
-    only_gene: Option<&str>,
-    drift: bool,
-    out: &mut impl Write,
-) -> Result<()> {
-    let fmt = ctx.format;
-    let orgs = ctx.sim.organisms();
-
-    let baseline = ctx.recorder.filter(|_| drift);
-    let baseline_turn = baseline.map(|r| r.started_turn);
-    let change = |key: &str, current: f64| -> Option<f64> {
-        if orgs.is_empty() {
-            return None;
-        }
-        Some(current - baseline?.gene_means_at_start.get(key)?)
-    };
-
-    if let Some(name) = only_gene {
-        let (key, stats) = gene_stats(orgs, name)?;
-        let delta = stats.and_then(|s| change(key, s.mean));
-        if fmt.is_json() {
-            return write_json(
-                out,
-                SingleGene {
-                    gene: key,
-                    stats,
-                    change: drift.then_some(GeneDrift {
-                        baseline_turn,
-                        drift: delta,
-                    }),
-                },
-            );
-        }
-        match stats {
-            Some(s) => writeln!(out, "{key}: {}", s.text())?,
-            None => writeln!(out, "{key}: (no organisms)")?,
-        }
-        if drift {
-            writeln!(out, "  change in mean = {}", opt(delta, 5))?;
-        }
-        return Ok(());
-    }
-
-    let population = PopulationGenes::new(orgs);
-    let changes = drift.then(|| GenomeDrift {
-        baseline_turn,
-        drift: population
-            .means()
-            .into_iter()
-            .filter_map(|(name, value)| change(&name, value).map(|v| (name, v)))
-            .collect(),
-    });
-
-    let genes = TRAITS.iter().map(|t| {
-        let stats = Stats::of(orgs.iter().map(|o| (t.read)(&o.genome)));
-        (
-            t.name,
-            GenomeGeneStat {
-                group: t.group,
-                stats,
-            },
-        )
-    });
-    if fmt.is_json() {
+pub fn genome(ctx: &ReadCtx, expression: Option<&str>, out: &mut impl Write) -> Result<()> {
+    let chosen = select(ctx, expression)?;
+    let start = &ctx.recorder.gene_means_at_start;
+    let genes: BTreeMap<_, _> = TRAITS
+        .iter()
+        .map(|t| {
+            let stats = Stats::of(chosen.iter().map(|o| (t.read)(&o.genome)));
+            let group = t.group;
+            (t.name, GenomeGeneStat { group, stats })
+        })
+        .collect();
+    let drift: BTreeMap<_, _> = genes
+        .iter()
+        .filter_map(|(&name, gene)| {
+            let change = gene.stats?.mean - start.get(name)?;
+            Some((name.to_owned(), change))
+        })
+        .collect();
+    let baseline_turn = ctx.recorder.started_turn;
+    if ctx.format.is_json() {
         return write_json(
             out,
             GenomeView {
-                population: orgs.len(),
-                genes: genes.collect(),
-                changes,
+                population: chosen.len(),
+                genes,
+                changes: Some(GenomeDrift {
+                    baseline_turn: Some(baseline_turn),
+                    drift,
+                }),
             },
         );
     }
 
-    writeln!(out, "genome-gene distribution @ population {}:", orgs.len())?;
-    let mut last_group = "";
-    for (name, GenomeGeneStat { group, stats }) in genes {
-        if group != last_group {
-            writeln!(out, "  [{group}]")?;
-            last_group = group;
-        }
-        match stats {
-            Some(s) => writeln!(out, "    {name:<26} {}", s.text())?,
-            None => writeln!(out, "    {name:<26} (none)")?,
-        }
+    writeln!(
+        out,
+        "{} organisms; change is the mean now minus the mean at turn {baseline_turn}",
+        chosen.len()
+    )?;
+    let mut header = vec!["trait", "change"];
+    header.extend(Stats::COLUMNS);
+    let rows: Vec<_> = TRAITS
+        .iter()
+        .filter_map(|t| {
+            let change = drift.get(t.name).map_or("-".into(), |&v| signed(v));
+            let mut row = vec![t.name.to_owned(), change];
+            row.extend(genes[t.name].stats?.cells());
+            Some(row)
+        })
+        .collect();
+    table(out, &header, &rows).map_err(Into::into)
+}
+
+pub(super) fn signed(value: f64) -> String {
+    let text = num(value);
+    if value > 0.0 {
+        format!("+{text}")
+    } else {
+        text
     }
-    if let Some(changes) = changes {
-        if let Some(start) = changes.baseline_turn.filter(|_| !changes.drift.is_empty()) {
-            writeln!(out, "  [change in mean since turn {start}]")?;
-            for (gene, delta) in changes.drift {
-                writeln!(out, "    {gene:<32} {delta:+.5}")?;
-            }
-        } else {
-            writeln!(
-                out,
-                "  Drift requires a recorded population at both endpoints."
-            )?;
-        }
-    }
-    Ok(())
 }

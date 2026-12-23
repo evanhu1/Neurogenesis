@@ -28,7 +28,7 @@ goes extinct stays extinct.
 The ecology follows the self-reproducing simulation in `c1ecc79`, with the
 simpler Hebbian brain from before reinforcement learning. Historical research
 records in [research/](research/) describe earlier experiments and have been
-preserved. Older world files, metric sidecars and controller snapshots use
+preserved. Older world files and controller snapshots use
 different spatial and neural layouts. Start a fresh world for this version.
 
 ## Explore a world
@@ -70,7 +70,7 @@ The client needs WebGL 2 and connects to the server at `127.0.0.1:8080`.
 The server keeps worlds in `artifacts/worlds/` by default. The browser remembers
 the most recently opened world. The menu at the top left creates and opens
 worlds. Each new world gets its own file. Enter a seed to replay a particular
-starting population. To inspect a CLI run, put its `.bin` and matching `.metrics`
+starting population. To inspect a CLI run, put its file
 in the server's world directory, then select its name under **Saved worlds**
 while paused.
 
@@ -167,22 +167,18 @@ founder set and seed reproduce the same trajectory on the same build. Saving
 and resuming preserves plasticity, survival cohorts and plant regrowth.
 Founder placement, genome sampling and plant randomness use separate streams.
 Each mutation stream uses the world seed, parent ID and that parent's birth
-count. The metric sidecar is bound to the exact world bytes.
+count. A world file holds the simulation and its recorded history.
 
 ## Run headless
 
-Read the [CLI guide](docs/cli.md) for file, metric and sweep semantics.
+Read the [CLI guide](docs/cli.md) for every command.
 
 ```sh
-cargo build --locked --release -p cli
-CLI=./target/release/cli
 WORLD=artifacts/worlds/example.bin
-$CLI new --seed 7 --report-every 200 --out "$WORLD"
-$CLI run-to 2000 --in "$WORLD"
-$CLI state --in "$WORLD"
-$CLI scorecard --in "$WORLD"
-$CLI lineage --in "$WORLD"
-$CLI find 'generation > 0' --fields id,x,y,z,generation,energy --limit 5 --in "$WORLD"
+cargo cli new "$WORLD" --seed 7 --to 2000
+cargo cli show "$WORLD"
+cargo cli kinds "$WORLD"
+cargo cli find "$WORLD" 'prey > 3' --fields id,kind,age,prey --sort prey
 ```
 
 ## Tune the universe
@@ -191,16 +187,17 @@ The simulation is two crates. [`kernel/`](kernel/) holds space, time, bodies
 and the score. [`universe/`](universe/) is a single program that holds
 everything else, in six parts: environment, genome, organism, brain,
 reproduction and mutation. Tune a part's constants, or replace the part; the
-tools keep working. Edit the program, rebuild, and score it.
+tools keep working. Edit the program and score it against `main`.
 
 ```sh
-./target/release/cli richness --seeds 1,2,3,4 --to 1500
+cargo cli score --vs main --note "what changed"
+cargo cli log
 ```
 
-`richness` counts the new kinds of life that inheritance made successful.
-`program_bytes` is the size of the program. Raise the first and lower the
-second. [ADR 010](docs/adr/010-universe-tuning.md) explains the score, the
-loop and the results so far.
+Richness counts the new kinds of life that inheritance made successful, and
+the program has a size in bytes. Raise the first and lower the second.
+[ADR 010](docs/adr/010-universe-tuning.md) explains the score, the loop and the
+results so far.
 
 ## Workspace
 

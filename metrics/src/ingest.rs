@@ -1,6 +1,6 @@
-use crate::{IntervalSeries, Ledger};
+use crate::{IntervalSeries, Ledger, Lives};
 use kernel::EntityId;
-use universe::{ActionRecord, OrganismState, TickDelta};
+use universe::{ActionRecord, FoodKind, OrganismState, TickDelta};
 
 pub fn register_founders(ledger: &mut Ledger, organisms: &[OrganismState]) {
     for organism in organisms {
@@ -26,16 +26,26 @@ pub struct EcoSample {
     pub predations: u32,
     pub consumptions: u32,
     pub reproductions: u32,
+    pub plant_meals: u32,
+    pub prey_meals: u32,
 }
 
 pub fn ingest_tick(
     ledger: &mut Ledger,
     intervals: &mut IntervalSeries,
+    mut lives: Option<&mut Lives>,
     delta: &TickDelta,
     action_records: &[ActionRecord],
     food_count: usize,
 ) -> EcoSample {
+    let mut plant_meals = 0;
+    let mut prey_meals = 0;
     for record in action_records {
+        match record.meal {
+            Some(FoodKind::Plant) => plant_meals += 1,
+            Some(FoodKind::Corpse) => prey_meals += 1,
+            None => {}
+        }
         ledger.record_action(record);
         intervals.record_action(record);
     }
@@ -49,6 +59,9 @@ pub fn ingest_tick(
             deaths += 1;
             if let Some(row) = ledger.death(id, delta.turn) {
                 intervals.record_death(delta.turn, row.birth_tick);
+                if let Some(lives) = &mut lives {
+                    lives.ate(id.0, row.plant_consumptions, row.prey_consumptions);
+                }
             }
         }
     }
@@ -70,5 +83,7 @@ pub fn ingest_tick(
         predations: delta.metrics.predations_last_turn as u32,
         consumptions: delta.metrics.consumptions_last_turn as u32,
         reproductions: delta.metrics.reproductions_last_turn as u32,
+        plant_meals,
+        prey_meals,
     }
 }
