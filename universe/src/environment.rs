@@ -11,10 +11,10 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 pub const PLANT_COLOR: RgbColor = strain(1.0, 1.0, 1.0);
-const PLANKTON: [RgbColor; 3] = [
-    strain(0.334, 0.545, 0.121),
-    strain(0.578, 0.211, 0.211),
-    strain(0.334, 0.121, 0.545),
+const PLANKTON: [(RgbColor, f32); 3] = [
+    (strain(0.578, 0.211, 0.211), 6.0),
+    (strain(0.334, 0.545, 0.121), 14.0),
+    (strain(0.334, 0.121, 0.545), 22.0),
 ];
 const BACTERIA: RgbColor = strain(0.088, 0.456, 0.456);
 const FADING: f32 = 0.003;
@@ -22,7 +22,6 @@ const REMAINS_ENERGY_RETENTION: f32 = 0.80;
 const DEPTH: f32 = 48.0;
 const SHORE: f32 = 1.5;
 const SINKING: f32 = 0.15;
-const BLOOM_DEPTH: f32 = 6.0;
 const BLOOM_SPREAD: Vec3 = Vec3::new(8.0, 2.8, 8.0);
 const VENT_SPREAD: f32 = 2.5;
 const VENT_REACH: f32 = 4.0 * VENT_SPREAD;
@@ -119,10 +118,8 @@ impl parts::Environment for Sea {
             scent: BACTERIA,
         });
         let mut patches: Vec<_> = vents.collect();
-        patches.extend((0..settings.blooms as usize).map(|index| Patch {
-            place: fresh_bloom(width, &mut rng),
-            scent: PLANKTON[index % PLANKTON.len()],
-        }));
+        patches
+            .extend((0..settings.blooms as usize).map(|index| fresh_bloom(index, width, &mut rng)));
         let mut sea = Self {
             rng,
             vents: settings.vents as usize,
@@ -259,7 +256,7 @@ impl Sea {
         for (index, bloom) in blooms.iter_mut().enumerate() {
             let head_start = index as u64 * u64::from(life) / count;
             if (turn + head_start).is_multiple_of(u64::from(life)) {
-                bloom.place = fresh_bloom(width, &mut self.rng);
+                *bloom = fresh_bloom(index, width, &mut self.rng);
             }
         }
     }
@@ -316,11 +313,12 @@ fn somewhere(width: f32, height: f32, rng: &mut impl Rng) -> Vec3 {
     Sea::confine(Vec3::new(x, height, z), width)
 }
 
-fn fresh_bloom(width: f32, rng: &mut impl Rng) -> Vec3 {
+fn fresh_bloom(index: usize, width: f32, rng: &mut impl Rng) -> Patch {
+    let (scent, depth) = PLANKTON[index % PLANKTON.len()];
     loop {
-        let place = somewhere(width, surface(width) - BLOOM_DEPTH, rng);
+        let place = somewhere(width, surface(width) - depth, rng);
         if rng.random::<f32>() < latitude(place.x, width) {
-            return place;
+            return Patch { place, scent };
         }
     }
 }
