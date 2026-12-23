@@ -1,11 +1,12 @@
 import type { WorldOrganismState, WorldSnapshot } from '../types';
-import { findOrganism } from '../world';
+import { apart, findOrganism } from '../world';
 import { intentOf, isHunter } from './intent';
 
 export type Deed = { says: string; times: number; hour: number; first: number; last: number };
 
 const KEPT = 40;
 const PAUSE = 12;
+const FRESH = 5;
 const DASH = 0.85;
 const REST = 0.1;
 const BURNED = 'Burned in the sun';
@@ -13,10 +14,7 @@ const REACH = 4;
 const PENNILESS = 8;
 
 function killed(before: WorldSnapshot, after: WorldSnapshot, hunter: WorldOrganismState) {
-  const apart = (a: number, b: number) => a - b - after.width * Math.round((a - b) / after.width);
-  const [x, y, z] = hunter.position;
-  return before.organisms.some(({ id, position }) =>
-    Math.hypot(apart(position[0], x), position[1] - y, apart(position[2], z)) < REACH && !findOrganism(after, id));
+  return before.organisms.some(({ id, position }) => apart(after, position, hunter.position) < REACH && !findOrganism(after, id));
 }
 
 function deeds(before: WorldSnapshot, after: WorldSnapshot, was: WorldOrganismState, is: WorldOrganismState) {
@@ -42,13 +40,17 @@ export function watch(diary: Deed[], before: WorldSnapshot, after: WorldSnapshot
   if (!was || !is) return diary;
   const { turn, sunlight: { hour } } = after;
   let entries = diary;
-  for (const [says, times] of deeds(before, after, was, is)) {
+  for (const [says, times] of deeds(before, after, was, is).reverse()) {
     const recent = entries.find((deed) => deed.says === says && turn - deed.last <= PAUSE);
     entries = recent
       ? entries.map((deed) => deed === recent ? { ...deed, times: deed.times + times, last: turn } : deed)
       : [{ says, times, hour, first: turn, last: turn }, ...entries].slice(0, KEPT);
   }
   return entries;
+}
+
+export function lately([newest]: Deed[], turn: number) {
+  return newest && turn - newest.last < FRESH ? newest.says : null;
 }
 
 export function epitaph(last: WorldOrganismState, lifespan: number, diary: Deed[], turn: number) {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_VISIBILITY, WorldRenderer, type RenderVisibility } from '../../rendering/WorldRenderer';
 import { Button, Chevron, CloseIcon, Popover } from '../../ui/controls';
+import { lately } from '../../ui/diary';
 import { int } from '../../ui/format';
 import { byIntent, INTENTS, intentOf, isHunter, type Intent } from '../../ui/intent';
 import { findOrganism } from '../../world';
@@ -62,7 +63,7 @@ export function WorldView({ world }: { world: WorldController }) {
   const [hover, setHover] = useState<number | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [visible, setVisible] = useState<RenderVisibility>(DEFAULT_VISIBILITY);
-  const [touring, setTouring] = useTour(world);
+  const { touring, setTouring, caption } = useTour(world);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -108,6 +109,8 @@ export function WorldView({ world }: { world: WorldController }) {
   }, [focusedOrganismId, defocusOrganism, setTouring]);
 
   const hovered = findOrganism(snapshot, hover);
+  const deed = focusedOrganismId != null && snapshot ? lately(world.diary, snapshot.turn) : null;
+  const story = world.epitaph ?? caption;
 
   function toggleOverview() {
     setTouring(false);
@@ -178,8 +181,12 @@ export function WorldView({ world }: { world: WorldController }) {
         </div>
       )}
 
-      {world.epitaph && (
-        <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-lg bg-hull/90 px-4 py-2.5 tabular-nums backdrop-blur-sm">{world.epitaph}</p>
+      {deed && (
+        <p className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 translate-y-20 rounded bg-hull/75 px-2.5 py-1 font-semibold backdrop-blur-sm">{deed}</p>
+      )}
+
+      {story && (
+        <p role="status" className="absolute bottom-4 left-1/2 w-max max-w-[calc(100%-32rem)] -translate-x-1/2 rounded-lg bg-hull/90 px-4 py-2.5 tabular-nums backdrop-blur-sm">{story}</p>
       )}
 
       {world.errorText && (

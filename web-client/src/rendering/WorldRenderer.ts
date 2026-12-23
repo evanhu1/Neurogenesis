@@ -7,7 +7,7 @@ import { animalTint, planktonTint } from '../ui/colors';
 import { INTENTS, SIGNAL_COLORS, intentOf, isHunter, type Intent } from '../ui/intent';
 import { findOrganism } from '../world';
 import { arrow, Batch, calls, grazer, hunter, plankton, remains, skin } from './creatures';
-import { Trails } from './trails';
+import { NOBODY, Trails } from './trails';
 import { Vents } from './vents';
 import { Water, water } from './water';
 
@@ -195,7 +195,7 @@ export class WorldRenderer {
       if (this.temp.lengthSq() < STILL) continue;
       const dash = THREE.MathUtils.smoothstep(o.thrust, 0.85, 1);
       this.color.copy(intentColors[intentOf(o)]).lerp(PALE, 0.6 * dash);
-      this.trails.add(this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + 0.5 * dash),
+      this.trails.add(o.id, this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + 0.5 * dash),
         world.turn, THREE.MathUtils.lerp(TRAIL, FLASH, dash));
     }
     const seen = this.newestFood;
@@ -211,7 +211,7 @@ export class WorldRenderer {
     this.position.fromArray(at);
     for (let i = 0; i < 7; i++) {
       this.temp.set(Math.sin(i * 2.4 + turn), Math.cos(i * 1.7 + turn), Math.sin(i * 4.1 + 2 * turn)).setLength(reach);
-      this.trails.add(this.position, this.temp, BLOOD, 0.04, turn, STAIN);
+      this.trails.add(NOBODY, this.position, this.temp, BLOOD, 0.04, turn, STAIN);
     }
   }
 
@@ -229,9 +229,10 @@ export class WorldRenderer {
     this.focusedId = id;
     this.controls.enablePan = id == null;
     this.desiredDistance = null;
-    if (id != null && this.snapshot && findOrganism(this.snapshot, id)) {
+    const star = this.snapshot && findOrganism(this.snapshot, id);
+    if (star) {
       this.setOverview(false);
-      this.desiredDistance = 11;
+      this.desiredDistance = 4 + 5 * star.length;
     }
     this.dirty = true;
   }
@@ -328,7 +329,7 @@ export class WorldRenderer {
     this.sea.fill(world);
     this.sea.look(this.camera, this.origin, this.controls.getDistance(), this.overview, this.gl.domElement.height);
     this.draw(world, t, focus);
-    this.trails.show(world.turn - 1 + t, this.visibility.trails && this.visibility.organisms);
+    this.trails.show(world.turn - 1 + t, focus?.id ?? NOBODY, this.visibility.trails && this.visibility.organisms);
     this.gl.render(this.scene, this.camera);
   };
 

@@ -1,4 +1,4 @@
-import type { OrganismId, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
+import type { OrganismId, Position, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
 
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
   if (delta.turn !== snapshot.turn + 1) throw new Error('Missing simulation tick');
@@ -26,6 +26,11 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
   });
   const { turn, sunlight, metrics } = delta;
   return { ...snapshot, turn, organisms, foods, sunlight, metrics };
+}
+
+export function apart({ width }: WorldSnapshot, a: Position, b: Position) {
+  const wrap = (d: number) => d - width * Math.round(d / width);
+  return Math.hypot(wrap(a[0] - b[0]), a[1] - b[1], wrap(a[2] - b[2]));
 }
 
 export function findOrganism(snapshot: WorldSnapshot | null, organismId: OrganismId | null) {
