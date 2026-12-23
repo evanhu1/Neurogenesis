@@ -55,13 +55,17 @@ The interface is neutral. Color carries information only: diet and scent,
 what an organism is doing, sensed signals, the followed or primary item,
 and one contrast hue for deaths, attacks and inhibition. The world is water:
 sunlight fades with depth and toward the poles, and distant bodies fade into
-the blue. Body shape and hue show diet, and scent varies the hue. A leap
+the blue. Body shape shows diet. Hunters are red. Plankton and grazers take
+their hue from scent, so a grazer looks like the plankton that suits it. A leap
 leaves a pale streak and a mating call sends out rings. The simulation keeps
 the true values.
 
-The Evolution tab puts evolved minds into words. Each strong connection from a
-sense to an action becomes a sentence, such as "speeds up when danger is
-near", with the share of organisms that carry it.
+The Evolution tab lists the living species and lets the camera follow a typical
+member of each. A species is a group whose members can breed with that member.
+The browser works this out from the living each time; the simulation keeps no
+register. Each strong connection from a sense to an action becomes a sentence,
+such as "speeds up when danger is near", with the share of the species that has
+it. An organism's own sentences light up as they act.
 
 The browser once tracked founder lineages: who descends from which founder.
 Founder lines always merge into one, so the chart ended as a single band while

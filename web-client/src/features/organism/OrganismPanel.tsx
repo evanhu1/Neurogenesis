@@ -123,9 +123,16 @@ function Details({ organism }: { organism: OrganismState }) {
         ['Bites of flesh', int(organism.prey_consumptions_count)],
       ]} />
       {instincts.length > 0 && (
-        <Section title="Instincts">
+        <Section title="Instincts" aside="Lit while they act">
           <ul className="space-y-1.5">
-            {instincts.map((says) => <li key={says} className="first-letter:uppercase">{says}</li>)}
+            {instincts.map(({ says, force }) => (
+              <li key={says} className="flex items-center justify-between gap-4">
+                <span className={`transition-colors first-letter:uppercase ${force > 0.1 ? '' : 'text-mist'}`}>{says}</span>
+                <span className="h-1.5 w-12 shrink-0 bg-ledge">
+                  <span className="block h-full bg-foam transition-[width]" style={{ width: `${100 * force}%` }} />
+                </span>
+              </li>
+            ))}
           </ul>
         </Section>
       )}

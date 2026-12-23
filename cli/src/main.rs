@@ -19,7 +19,7 @@ use views::{BrainView, FindOptions, HistoryTable, NewWorldParams, World, DEFAULT
 const HELP: &str = "\
 Examples:
   cargo cli new w.bin --to 1500         make a world
-  cargo cli show w.bin                  read it; then try instincts, kinds, history, life
+  cargo cli show w.bin                  read it; then try species, kinds, history, life
   cargo cli score --vs main             score your edit to universe/ against main
 
 `cargo cli` rebuilds the binary when the source changed. A world is one file holding the
@@ -50,10 +50,11 @@ fn filter_help() -> String {
     )
 }
 
-fn instincts_help() -> String {
+fn species_help() -> String {
     format!(
-        "Each line is a strong, direct connection from a sense to an action: the share of organisms\n\
-         that have it, and its mean weight. Connections through hidden neurons are left out.\n\n{}",
+        "A species is a group that can breed with one typical member. Those under 1% of the living\n\
+         are left out. Under each stand its instincts, the strong, direct connections from a sense\n\
+         to an action, with the share of members that have each one and its mean weight.\n\n{}",
         filter_help()
     )
 }
@@ -113,8 +114,8 @@ enum Command {
         #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
         filter: Option<String>,
     },
-    #[command(about = "What living grazers and hunters have evolved to do, in words", after_help = instincts_help())]
-    Instincts {
+    #[command(about = "Living species: their bodies, meals and what they have evolved to do", after_help = species_help())]
+    Species {
         #[arg(help = "World file")]
         world: String,
         #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
@@ -264,8 +265,8 @@ fn run(cli: Cli) -> Result<()> {
         Command::Genes { world, filter } => {
             views::genome(&open(&world)?.read(format), filter.as_deref(), out)
         }
-        Command::Instincts { world, filter } => {
-            views::instincts(&open(&world)?.read(format), filter.as_deref(), out)
+        Command::Species { world, filter } => {
+            views::species(&open(&world)?.read(format), filter.as_deref(), out)
         }
         Command::Find {
             world,

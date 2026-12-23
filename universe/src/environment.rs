@@ -1,5 +1,5 @@
 use crate::parts::{
-    self, latitude, shortest, Constants, Environment as _, Food, FoodKind, Sunlight,
+    self, latitude, shortest, Constants, Environment as _, Food, FoodKind, Patch, Sunlight,
 };
 use crate::World;
 use kernel::{wrap, RgbColor, Vec3, ITEM_RADIUS};
@@ -10,11 +10,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
-pub const PLANT_COLOR: RgbColor = RgbColor {
-    r: 0.0,
-    g: 1.0,
-    b: 0.0,
-};
+pub const PLANT_COLOR: RgbColor = strain(1.0, 1.0, 1.0);
+const PLANKTON: [RgbColor; 3] = [
+    strain(0.334, 0.545, 0.121),
+    strain(0.578, 0.211, 0.211),
+    strain(0.334, 0.121, 0.545),
+];
+const BACTERIA: RgbColor = strain(0.088, 0.456, 0.456);
+const FADING: f32 = 0.003;
 const REMAINS_ENERGY_RETENTION: f32 = 0.80;
 const DEPTH: f32 = 48.0;
 const SHORE: f32 = 1.5;
@@ -51,8 +54,8 @@ impl Default for EnvironmentSettings {
             food_energy: 300.0,
             food_regrowth_interval: 35,
             food_regrowth_jitter: 10,
-            blooms: 12,
-            bloom_size: 200,
+            blooms: 18,
+            bloom_size: 220,
             bloom_life: 700,
             corpse_rot_rate: 0.015,
             water_clarity: 16.0,
@@ -93,7 +96,7 @@ impl Constants for EnvironmentSettings {
 pub struct Sea {
     rng: ChaCha8Rng,
     vents: usize,
-    patches: Vec<Vec3>,
+    patches: Vec<Patch>,
     pub(crate) regrowth: BTreeMap<u64, Vec<Vec3>>,
 }
 
@@ -111,9 +114,15 @@ impl parts::Environment for Sea {
     fn begin(settings: &EnvironmentSettings, world: &mut World) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(world.seed());
         let width = world.width();
-        let vents = (0..settings.vents).map(|_| somewhere(width, 0.0, &mut rng));
+        let vents = (0..settings.vents).map(|_| Patch {
+            place: somewhere(width, 0.0, &mut rng),
+            scent: BACTERIA,
+        });
         let mut patches: Vec<_> = vents.collect();
-        patches.extend((0..settings.blooms).map(|_| fresh_bloom(width, &mut rng)));
+        patches.extend((0..settings.blooms as usize).map(|index| Patch {
+            place: fresh_bloom(width, &mut rng),
+            scent: PLANKTON[index % PLANKTON.len()],
+        }));
         let mut sea = Self {
             rng,
             vents: settings.vents as usize,
@@ -127,8 +136,8 @@ impl parts::Environment for Sea {
                 settings.bloom_size as usize
             };
             for _ in 0..colony {
-                let position = sea.beside(index, width);
-                if !sea.grow_plant(settings, world, position) {
+                let (position, scent) = sea.beside(index, width);
+                if !grow_plant(settings, world, position, scent) {
                     sea.regrowth.entry(1).or_default().push(position);
                 }
             }
@@ -147,11 +156,11 @@ impl parts::Environment for Sea {
                 break;
             }
             for eaten in due.remove() {
-                let position = match self.patch_of(eaten, world.width()) {
+                let (position, scent) = match self.patch_of(eaten, world.width()) {
                     Some(patch) => self.beside(patch, world.width()),
-                    None => eaten,
+                    None => (eaten, PLANT_COLOR),
                 };
-                if !self.grow_plant(settings, world, position) {
+                if !grow_plant(settings, world, position, scent) {
                     blocked.push(eaten);
                 }
             }
@@ -181,21 +190,25 @@ impl parts::Environment for Sea {
         self.regrowth.values().map(Vec::len).sum()
     }
 
-    fn blooms(&self) -> &[Vec3] {
+    fn blooms(&self) -> &[Patch] {
         &self.patches[self.vents..]
     }
 
-    fn vents(&self) -> &[Vec3] {
+    fn vents(&self) -> &[Patch] {
         &self.patches[..self.vents]
     }
 
+    fn home(&self, stock: u32) -> Option<&Patch> {
+        let index = (stock as usize).checked_rem(self.patches.len())?;
+        self.patches.get(index)
+    }
+
     fn habitat(&self, stock: u32, width: f32, rng: &mut impl Rng) -> Vec3 {
-        if self.patches.is_empty() {
+        let Some(home) = self.home(stock) else {
             let height = rng.random_range(0.0..width);
             return somewhere(width, height, rng);
-        }
-        let home = self.patches[stock as usize % self.patches.len()];
-        Self::confine(home + HOME_RANGE * scatter(rng), width)
+        };
+        Self::confine(home.place + HOME_RANGE * scatter(rng), width)
     }
 
     fn sunlight(settings: &EnvironmentSettings, turn: u64) -> Sunlight {
@@ -226,10 +239,16 @@ impl parts::Environment for Sea {
 
 impl Sea {
     fn rot(&mut self, settings: &EnvironmentSettings, world: &mut World) {
-        let corpses = world.items().iter().filter(|i| i.kind == FoodKind::Corpse);
-        let rotten = corpses.filter(|_| self.rng.random::<f32>() < settings.corpse_rot_rate);
-        for id in rotten.map(|corpse| corpse.id).collect::<Vec<_>>() {
-            world.take(id);
+        let gone = world.items().iter().filter(|food| {
+            let rate = match food.kind {
+                FoodKind::Plant => FADING,
+                FoodKind::Corpse => settings.corpse_rot_rate,
+            };
+            self.rng.random::<f32>() < rate
+        });
+        for id in gone.map(|food| food.id).collect::<Vec<_>>() {
+            let food = world.take(id);
+            self.eaten(settings, world.turn(), &food);
         }
         world.clear_removed();
     }
@@ -240,14 +259,14 @@ impl Sea {
         for (index, bloom) in blooms.iter_mut().enumerate() {
             let head_start = index as u64 * u64::from(life) / count;
             if (turn + head_start).is_multiple_of(u64::from(life)) {
-                *bloom = fresh_bloom(width, &mut self.rng);
+                bloom.place = fresh_bloom(width, &mut self.rng);
             }
         }
     }
 
     fn patch_of(&self, position: Vec3, width: f32) -> Option<usize> {
-        let distance = |patch: &Vec3| shortest(patch - position, width).length();
-        let vent = |patch: &Vec3| distance(patch) < VENT_REACH;
+        let distance = |patch: &Patch| shortest(patch.place - position, width).length();
+        let vent = |patch: &Patch| distance(patch) < VENT_REACH;
         self.vents().iter().position(vent).or_else(|| {
             let blooms = self.vents..self.patches.len();
             let distance = |&index: &usize| distance(&self.patches[index]);
@@ -255,40 +274,33 @@ impl Sea {
         })
     }
 
-    fn beside(&mut self, patch: usize, width: f32) -> Vec3 {
+    fn beside(&mut self, patch: usize, width: f32) -> (Vec3, RgbColor) {
         let scatter = scatter(&mut self.rng);
         let drift = if patch < self.vents {
             VENT_SPREAD * scatter.with_y(scatter.y.abs())
         } else {
             BLOOM_SPREAD * scatter
         };
-        Self::confine(self.patches[patch] + drift, width)
+        let Patch { place, scent } = self.patches[patch];
+        (Self::confine(place + drift, width), scent)
     }
+}
 
-    fn grow_plant(
-        &mut self,
-        settings: &EnvironmentSettings,
-        world: &mut World,
-        position: Vec3,
-    ) -> bool {
-        const JITTER: f32 = 0.15;
-        if world.space().blocked(position, ITEM_RADIUS) {
-            return false;
-        }
-        let mut jitter = |c: f32| c + self.rng.random_range(-JITTER..=JITTER);
-        let color = RgbColor {
-            r: jitter(PLANT_COLOR.r),
-            g: jitter(PLANT_COLOR.g),
-            b: jitter(PLANT_COLOR.b),
-        };
-        world.place(
-            position,
-            settings.food_energy,
-            FoodKind::Plant,
-            color.clamped(),
-        );
-        true
+const fn strain(r: f32, g: f32, b: f32) -> RgbColor {
+    RgbColor { r, g, b }
+}
+
+fn grow_plant(
+    settings: &EnvironmentSettings,
+    world: &mut World,
+    position: Vec3,
+    scent: RgbColor,
+) -> bool {
+    let clear = !world.space().blocked(position, ITEM_RADIUS);
+    if clear {
+        world.place(position, settings.food_energy, FoodKind::Plant, scent);
     }
+    clear
 }
 
 fn surface(width: f32) -> f32 {

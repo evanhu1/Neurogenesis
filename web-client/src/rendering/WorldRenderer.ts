@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   MOTORS, SIGNALS, type OrganismId, type OrganismState, type Position, type WorldOrganismState, type WorldSnapshot,
 } from '../types';
+import { animalTint, planktonTint } from '../ui/colors';
 import { INTENTS, SIGNAL_COLORS, intentOf, isHunter, type Intent } from '../ui/intent';
 import { findOrganism } from '../world';
 import { arrow, Batch, calls, grazer, hunter, plankton, remains, skin } from './creatures';
@@ -29,14 +30,11 @@ const TAU = Math.PI * 2;
 const PALE = new THREE.Color(0xf6f4f1);
 const WOUNDED = new THREE.Color(0xffd0c0);
 const BLOOD = new THREE.Color(0xff3b2f);
-const PLANKTON = new THREE.Color(0x5fa04a);
 const FLESH = new THREE.Color(0xcbb09a);
-const BACTERIA = new THREE.Color(0xe0c27a);
 const SWIMMING = new THREE.Vector3(0.5, -0.08, 1).normalize();
 const OUTSIDE = new THREE.Vector3(0.5, 0.16, 1).normalize();
 const FULL_PLANT = 300;
 const PLACE = 10;
-const SEAFLOOR = 14;
 const CALL_REACH = 3;
 
 const intentColors = Object.fromEntries(Object.entries(INTENTS)
@@ -192,22 +190,22 @@ export class WorldRenderer {
       const dash = THREE.MathUtils.smoothstep(o.thrust, 0.85, 1);
       this.color.copy(intentColors[intentOf(o)]).lerp(PALE, 0.6 * dash);
       this.trails.add(this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + dash), world.turn);
-      if (o.damage_taken_last_turn > 0) this.burst(from.position, 0.7, world.turn);
+      if (o.damage_taken_last_turn > 0) this.bleed(from.position, 0.4, world.turn);
     }
     const seen = this.newestFood;
     for (let i = world.foods.length - 1; i >= 0 && world.foods[i].id > seen; i--) {
       const { id, kind, position } = world.foods[i];
       this.newestFood = Math.max(this.newestFood, id);
-      if (kind === 'Corpse') this.burst(position, 1.5, world.turn);
+      if (kind === 'Corpse') this.bleed(position, 0.9, world.turn);
     }
     this.trails.commit(start);
   }
 
-  private burst(at: Position, reach: number, turn: number) {
+  private bleed(at: Position, reach: number, turn: number) {
     this.position.fromArray(at);
     for (let i = 0; i < 7; i++) {
       this.temp.set(Math.sin(i * 2.4 + turn), Math.cos(i * 1.7 + turn), Math.sin(i * 4.1 + 2 * turn)).setLength(reach);
-      this.trails.add(this.position, this.temp, BLOOD, 0.05, turn);
+      this.trails.add(this.position, this.temp, BLOOD, 0.04, turn);
     }
   }
 
@@ -329,11 +327,7 @@ export class WorldRenderer {
   };
 
   private paint(o: WorldOrganismState) {
-    const { h, s } = this.color.setRGB(o.color.r, o.color.g, o.color.b).getHSL({ h: 0, s: 0, l: 0 });
-    const meat = THREE.MathUtils.smoothstep(o.diet, 0.3, 0.7);
-    const shade = Math.sin(TAU * h) * Math.min(1, 2 * s);
-    const hue = THREE.MathUtils.lerp(0.58 + 0.15 * shade, 1.02 + 0.09 * shade, meat);
-    return this.color.setHSL(hue % 1, 0.72 + 0.16 * meat, 0.6 + 0.09 * Math.cos(TAU * h));
+    this.color.setHSL(...animalTint(o.color, isHunter(o)), THREE.SRGBColorSpace);
   }
 
   private draw(world: WorldSnapshot, t: number, focus: WorldOrganismState | null) {
@@ -364,7 +358,8 @@ export class WorldRenderer {
         this.direction.set(Math.sin(5.3 * x), Math.cos(2.7 * z), Math.sin(3.1 * z), Math.cos(4.1 * x)).normalize();
         this.matrix.compose(this.position, this.direction, this.size.setScalar(radius));
         const plant = food.kind === 'Plant';
-        this.color.copy(!plant ? FLESH : food.position[1] < SEAFLOOR ? BACTERIA : PLANKTON).offsetHSL(plant ? 0.04 * Math.sin(9.1 * x) : 0, 0, 0);
+        if (plant) this.color.setHSL(...planktonTint(food.color), THREE.SRGBColorSpace).offsetHSL(0.02 * Math.sin(9.1 * x), 0, 0);
+        else this.color.copy(FLESH);
         (plant ? this.plants : this.carrion).add(this.matrix, this.color);
       }
     }

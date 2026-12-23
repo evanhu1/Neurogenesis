@@ -11,6 +11,7 @@ use universe::{
     BrainState, Food, FoodKind, Genome, LifecycleGenes, MetricsSnapshot, MotorCommand, MouthAction,
     Neurogenesis, Reproduction, Simulation, TickDelta,
 };
+use views::LiveInstinct;
 
 pub const MAX_FOUNDERS: usize = 32;
 const FAINT_PULL: f32 = 0.05;
@@ -134,6 +135,7 @@ pub struct WorldSnapshotView {
 impl From<&Simulation> for WorldSnapshotView {
     fn from(sim: &Simulation) -> Self {
         let limits = sim.universe().limits();
+        let vents = sim.universe().environment().vents();
         Self {
             turn: sim.turn(),
             rng_seed: sim.seed(),
@@ -145,7 +147,7 @@ impl From<&Simulation> for WorldSnapshotView {
             interaction_reach: limits.reach,
             motor_energy_cost: limits.motor_energy_cost,
             sunlight: sim.universe().sunlight(sim.turn()),
-            vents: sim.universe().environment().vents().to_vec(),
+            vents: vents.iter().map(|vent| vent.place).collect(),
             organisms: sim
                 .organisms()
                 .iter()
@@ -272,7 +274,7 @@ pub struct OrganismState {
     pub stamina: f32,
     pub reserve: f32,
     pub traits: Vec<TraitValue>,
-    pub instincts: Vec<String>,
+    pub instincts: Vec<LiveInstinct>,
     pub network: Option<BrainState>,
     pub genome: Genome,
 }

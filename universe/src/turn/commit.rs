@@ -3,6 +3,8 @@ use super::*;
 use crate::organism::grip;
 
 const CLEAN_BITE: f32 = 0.9;
+const SWARM: f32 = 3.0;
+const CONFUSION: f32 = 0.4;
 
 impl Neurogenesis {
     pub(super) fn commit_phase(&mut self, world: &mut World, decisions: &[Decision]) {
@@ -77,7 +79,7 @@ impl Neurogenesis {
             return;
         }
         let food = &world.items()[world.item_index(id).expect("indexed food")];
-        let (kind, mouthful) = (food.kind, mouthful.min(food.energy));
+        let (kind, scent, mouthful) = (food.kind, food.color, mouthful.min(food.energy));
         if mouthful < food.energy {
             world.nibble(id, mouthful);
         } else {
@@ -86,7 +88,7 @@ impl Neurogenesis {
             self.environment.eaten(settings, world.turn(), &food);
         }
         let organism = &mut world.organisms_mut()[eater];
-        organism.eat(kind, mouthful);
+        organism.eat(kind, scent, mouthful);
         #[cfg(feature = "instrumentation")]
         self.action_records[eater].ate(kind, &organism.life);
         world.metrics.consumptions_last_turn += 1;
@@ -99,7 +101,8 @@ impl Neurogenesis {
         let luck = deterministic_predation_sample(world.seed(), world.turn(), hunter.id, victim.id);
         let grip = grip(victim.life.health / hunter.life.max_health);
         let lunge = hunter.lunge();
-        if luck >= grip * lunge / (lunge + victim.dodge()) {
+        let aim = 1.0 / (1.0 + CONFUSION * lookalikes(world, hunter, victim) as f32);
+        if luck >= aim * grip * lunge / (lunge + victim.dodge()) {
             return false;
         }
         let bite = hunter.bite();
@@ -110,7 +113,7 @@ impl Neurogenesis {
         let (position, color) = (victim.position, victim.color);
         let hunter = &mut world.organisms_mut()[predator];
         let meal = (CLEAN_BITE * flesh).min(hunter.room());
-        hunter.eat(FoodKind::Corpse, meal);
+        hunter.eat(FoodKind::Corpse, color, meal);
         #[cfg(feature = "instrumentation")]
         self.action_records[predator].ate(FoodKind::Corpse, &hunter.life);
         if !killed {
@@ -120,4 +123,19 @@ impl Neurogenesis {
         world.metrics.predations_last_turn += 1;
         leave_corpse(world, position, flesh - meal, color)
     }
+}
+
+fn lookalikes(world: &World, hunter: &OrganismState, victim: &OrganismState) -> usize {
+    let mut found = 0;
+    let space = world.space();
+    space.any_near(victim.position, SWARM, |body, _, _| {
+        if let EntityId::Organism(id) = body.kind {
+            let index = world.organism_index(id).expect("indexed body");
+            let other = &world.organisms()[index];
+            let alike = Reproduction::compatible(&victim.genome, &other.genome);
+            found += usize::from(alike && id != victim.id && id != hunter.id);
+        }
+        false
+    });
+    found
 }

@@ -1,4 +1,4 @@
-use crate::organism::{blend, GAPE};
+use crate::organism::{blend, gains, odors, suits, GAPE};
 use crate::parts::{
     lure, shortest, ActionType, Food, FoodKind, Genome as _, Limits, Presence, Senses,
     SensoryReceptor, Signal, Smell, Smells, Surroundings, Thing,
@@ -51,11 +51,14 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
     } else {
         *forage
     };
+    let genes = o.genome.body();
     let blooms = around.blooms.iter().map(|bloom| (bloom, PLUME));
     let vents = around.vents.iter().map(|vent| (vent, VENT_PLUME));
     for (patch, plume) in blooms.chain(vents) {
-        let source = shortest(patch - o.position, around.width);
-        let strongest = plume * (-source.length() / PLUME_REACH).exp();
+        let source = shortest(patch.place - o.position, around.width);
+        let grazing = gains(genes, FoodKind::Plant, patch.scent);
+        let interest = grazing.max(genes.digests(FoodKind::Corpse));
+        let strongest = interest * plume * (-source.length() / PLUME_REACH).exp();
         if strongest > food.strongest {
             food.source = source;
             food.strongest = strongest;
@@ -107,9 +110,10 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
     );
     feel(SensoryReceptor::Health, health_signal(o));
     feel(SensoryReceptor::Pain, pain_signal(o));
-    let genes = o.genome.body();
     match around.touched(traces) {
-        Some(Thing::Food(food)) => feel(SensoryReceptor::Taste, genes.digests(food.kind)),
+        Some(Thing::Food(food)) => {
+            feel(SensoryReceptor::Taste, gains(genes, food.kind, food.color));
+        }
         Some(Thing::Body(other)) => {
             let mass = genes.body_mass as f32;
             let likeness = likeness(blend(genes), other.scent);
@@ -219,6 +223,7 @@ fn scents(food: &Food) -> [f32; TRAITS] {
         FoodKind::Corpse => TRAITS - 1,
     };
     scents[kind] = food.energy;
+    scents[3..6].copy_from_slice(&odors(food.color).to_array());
     scents
 }
 
@@ -264,7 +269,8 @@ impl Sensor<TRAITS> for Feelers<'_> {
         let [edible, deadly, thin, close] = inverses([edible, deadly, Vec4::ONE + d2, d2]);
         let faded = fade(d2) * thin;
         let wake = wake * faded * LOUDNESS;
-        let forage = me.grazing * plants + me.appetite * corpses;
+        let suits = suits(differences([red, green, blue], me.scent));
+        let forage = me.grazing * suits * plants + me.appetite * corpses;
         self.forage.add(forage * faded * RICHNESS, offset);
         let flesh = edible * wake + blood * faded * RICHNESS;
         self.prey.add(strange * flesh * me.appetite, offset);
@@ -387,11 +393,13 @@ impl Feelers<'_> {
 #[inline(always)]
 fn affinity(scents: [Vec4; 4], mine: Vec4) -> Vec4 {
     let [red, green, blue, flavor] = scents;
-    let differences = (red - mine.x).abs()
-        + (green - mine.y).abs()
-        + (blue - mine.z).abs()
-        + (flavor - mine.w).abs();
-    (Vec4::ONE - STRANGENESS * differences).max(Vec4::ZERO)
+    let apart = differences([red, green, blue], mine) + (flavor - mine.w).abs();
+    (Vec4::ONE - STRANGENESS * apart).max(Vec4::ZERO)
+}
+
+#[inline(always)]
+fn differences([red, green, blue]: [Vec4; 3], mine: Vec4) -> Vec4 {
+    (red - mine.x).abs() + (green - mine.y).abs() + (blue - mine.z).abs()
 }
 
 fn saturate(strength: f32) -> f32 {

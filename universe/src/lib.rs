@@ -156,7 +156,8 @@ impl Neurogenesis {
             };
             let genome = if founders.is_empty() {
                 let mut shared = ChaCha8Rng::seed_from_u64(world.seed() ^ u64::from(stock));
-                Genome::founder(&self.settings.genome, &mut shared, &mut genetics)
+                let scent = self.environment.home(stock).map(|home| home.scent);
+                Genome::founder(&self.settings.genome, scent, &mut shared, &mut genetics)
             } else {
                 founders[genetics.random_range(0..founders.len())].clone()
             };

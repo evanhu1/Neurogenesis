@@ -37,8 +37,11 @@ impl parts::Reproduction for Splitting {
         .find(|&position| !space.blocked(position, ORGANISM_RADIUS))
     }
 
+    fn compatible(one: &Genome, other: &Genome) -> bool {
+        likeness(blend(one.body()), blend(other.body())) > 0.0
+    }
+
     fn mate(parent: &OrganismState, world: &World) -> Option<usize> {
-        let scent = blend(parent.genome.body());
         let mut nearest: Option<(f32, usize)> = None;
         world
             .space()
@@ -54,7 +57,7 @@ impl parts::Reproduction for Splitting {
                     && closer
                     && willing
                     && Self::ripe(other)
-                    && likeness(scent, blend(other.genome.body())) > 0.0
+                    && Self::compatible(&parent.genome, &other.genome)
                 {
                     nearest = Some((d2, index));
                 }

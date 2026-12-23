@@ -144,7 +144,7 @@ export type ApiOrganismState = WorldOrganismState & {
   stamina: number;
   reserve: number;
   traits: TraitValue[];
-  instincts: string[];
+  instincts: LiveInstinct[];
   network: BrainState | null;
   genome: Genome;
 };
@@ -427,9 +427,20 @@ export type GenomeView = Partial<GenomeDrift> & {
   genes: Record<string, GenomeGeneStat>;
 };
 
+export type LiveInstinct = { says: string; force: number };
 export type SharedInstinct = { says: string; share: number; weight: number };
-export type GuildInstincts = { guild: string; living: number; instincts: SharedInstinct[] };
-export type InstinctsView = { turn: number; guilds: GuildInstincts[] };
+export type Species = {
+  typical: OrganismId;
+  hunts: boolean;
+  living: number;
+  scent: RgbColor;
+  mass: number;
+  depth: number;
+  plants_per_100_turns: number;
+  prey_per_100_turns: number;
+  instincts: SharedInstinct[];
+};
+export type SpeciesView = { turn: number; living: number; species: Species[] };
 
 export const SERIES_COLUMNS = [
   'population',

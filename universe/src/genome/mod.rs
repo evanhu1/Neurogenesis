@@ -204,8 +204,13 @@ impl parts::Genome for OrganismGenome {
         },
     ];
 
-    fn founder(settings: &GenomeSettings, stock: &mut impl Rng, rng: &mut impl Rng) -> Self {
-        founder::generate(settings, stock, rng)
+    fn founder(
+        settings: &GenomeSettings,
+        scent: Option<kernel::RgbColor>,
+        stock: &mut impl Rng,
+        rng: &mut impl Rng,
+    ) -> Self {
+        founder::generate(settings, scent, stock, rng)
     }
 
     fn valid(&self) -> bool {

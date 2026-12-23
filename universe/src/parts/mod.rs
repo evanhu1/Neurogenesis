@@ -24,8 +24,9 @@ pub trait Environment: Data {
     fn eaten(&mut self, settings: &Self::Settings, turn: u64, food: &Food);
     fn remains(energy: f32) -> f32;
     fn regrowing(&self) -> usize;
-    fn blooms(&self) -> &[Vec3];
-    fn vents(&self) -> &[Vec3];
+    fn blooms(&self) -> &[Patch];
+    fn vents(&self) -> &[Patch];
+    fn home(&self, stock: u32) -> Option<&Patch>;
     fn habitat(&self, stock: u32, width: f32, rng: &mut impl Rng) -> Vec3;
     fn sunlight(settings: &Self::Settings, turn: u64) -> Sunlight;
     fn confine(position: Vec3, width: f32) -> Vec3;
@@ -35,7 +36,12 @@ pub trait Genome: Data + 'static {
     type Settings: Constants;
     const TRAITS: &'static [Trait<Self>];
 
-    fn founder(settings: &Self::Settings, stock: &mut impl Rng, rng: &mut impl Rng) -> Self;
+    fn founder(
+        settings: &Self::Settings,
+        scent: Option<RgbColor>,
+        stock: &mut impl Rng,
+        rng: &mut impl Rng,
+    ) -> Self;
     fn valid(&self) -> bool;
     fn body(&self) -> &LifecycleGenes;
 }
@@ -87,7 +93,7 @@ pub trait Organism: Sized {
     fn rest(&mut self);
     fn digest(&mut self);
     fn burn(&mut self, light: f32);
-    fn eat(&mut self, kind: FoodKind, energy: f32);
+    fn eat(&mut self, kind: FoodKind, scent: RgbColor, energy: f32);
     fn mouthful(&self) -> f32;
     fn room(&self) -> f32;
     fn lunge(&self) -> f32;
@@ -106,6 +112,7 @@ pub trait Reproduction {
     }
     fn buds(parent: &OrganismState) -> bool;
     fn site(parent: &OrganismState, space: &Space) -> Option<Vec3>;
+    fn compatible(one: &crate::Genome, other: &crate::Genome) -> bool;
     fn mate(parent: &OrganismState, world: &World) -> Option<usize>;
     fn investment(energy: f32) -> f32;
     fn genome(
@@ -142,14 +149,20 @@ pub(crate) fn latitude(x: f32, width: f32) -> f32 {
     0.5 - 0.5 * (x / width * TAU).cos()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Patch {
+    pub place: Vec3,
+    pub scent: RgbColor,
+}
+
 pub(crate) fn shortest(apart: Vec3, width: f32) -> Vec3 {
     apart - width * (apart / width).round()
 }
 
 pub struct Surroundings<'a> {
     pub sunlight: Sunlight,
-    pub blooms: &'a [Vec3],
-    pub vents: &'a [Vec3],
+    pub blooms: &'a [Patch],
+    pub vents: &'a [Patch],
     pub width: f32,
     pub bodies: &'a [Presence],
     pub foods: &'a [Food],

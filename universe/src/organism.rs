@@ -8,7 +8,7 @@ use crate::parts::{
 use crate::profiling;
 use crate::sensing::{sense, Traces};
 use crate::{Brain, Genome, OrganismState, Reproduction, Settings};
-use kernel::{Vec3, Vec4};
+use kernel::{RgbColor, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
@@ -32,6 +32,7 @@ const TIRED: f32 = 0.4;
 const SUNBURN: f32 = 1.0;
 const SHADE: f32 = 0.3;
 const FLAVOR: f32 = 0.5;
+const FUSSINESS: f32 = 3.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -211,8 +212,8 @@ impl parts::Organism for OrganismState {
         self.hit(SUNBURN * glare * glare * self.life.max_health);
     }
 
-    fn eat(&mut self, kind: FoodKind, energy: f32) {
-        self.life.gut += energy * self.genome.body().digests(kind);
+    fn eat(&mut self, kind: FoodKind, scent: RgbColor, energy: f32) {
+        self.life.gut += energy * gains(self.genome.body(), kind, scent);
         match kind {
             FoodKind::Plant => self.life.plant_consumptions_count += 1,
             FoodKind::Corpse => self.life.prey_consumptions_count += 1,
@@ -291,8 +292,29 @@ pub(crate) fn grip(relative_mass: f32) -> f32 {
 }
 
 pub(crate) fn blend(genes: &LifecycleGenes) -> Vec4 {
-    let odors = Vec3::new(genes.scent.r, genes.scent.g, genes.scent.b) + f32::EPSILON;
-    (odors / odors.element_sum()).extend(FLAVOR * genes.digests(FoodKind::Corpse))
+    odors(genes.scent).extend(FLAVOR * genes.digests(FoodKind::Corpse))
+}
+
+pub(crate) fn odors(scent: RgbColor) -> Vec3 {
+    let odors = Vec3::new(scent.r, scent.g, scent.b) + f32::EPSILON;
+    odors / odors.element_sum()
+}
+
+pub(crate) fn gains(genes: &LifecycleGenes, kind: FoodKind, scent: RgbColor) -> f32 {
+    let suits = match kind {
+        FoodKind::Plant => {
+            let apart = (odors(genes.scent) - odors(scent)).abs().element_sum();
+            suits(Vec4::splat(apart)).x
+        }
+        FoodKind::Corpse => 1.0,
+    };
+    genes.digests(kind) * suits
+}
+
+#[inline(always)]
+pub(crate) fn suits(apart: Vec4) -> Vec4 {
+    let misfit = FUSSINESS * apart;
+    Vec4::ONE / (Vec4::ONE + misfit * misfit)
 }
 
 pub(crate) fn refresh_base_metabolic_cost(life: &mut Life, coeff: f32) {

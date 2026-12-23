@@ -8,6 +8,7 @@ const FOUNDER_DIET_SKEW: i32 = 3;
 
 pub(super) fn generate(
     config: &GenomeSettings,
+    scent: Option<kernel::RgbColor>,
     stock: &mut impl Rng,
     rng: &mut impl Rng,
 ) -> OrganismGenome {
@@ -45,7 +46,7 @@ pub(super) fn generate(
             recurrent_inputs: config.recurrent_inputs,
         },
         lifecycle: LifecycleGenes {
-            scent: sample_scent(stock),
+            scent: scent.unwrap_or_else(|| sample_scent(stock)),
             diet: stock.random::<f32>().powi(FOUNDER_DIET_SKEW),
             body_mass: body_mass.clamp(MIN_BODY_MASS, MAX_BODY_MASS),
             max_organism_age: config.max_organism_age,

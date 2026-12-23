@@ -1,12 +1,7 @@
-use crate::output::{num, write_json};
-use crate::selection::select;
-use crate::ReadCtx;
-use anyhow::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Write;
-use universe::parts::{ActionType, Brain as _, Genome as _, SensoryReceptor};
+use universe::parts::{ActionType, Brain as _, SensoryReceptor};
 use universe::{BrainState, OrganismState};
 
 const STRONG: f32 = 0.3;
@@ -17,6 +12,7 @@ struct Instinct {
     sense: SensoryReceptor,
     act: ActionType,
     weight: f32,
+    force: f32,
 }
 
 impl fmt::Display for Instinct {
@@ -79,6 +75,7 @@ fn strong(network: &BrainState) -> Vec<Instinct> {
                     sense: sensor.receptor,
                     act,
                     weight: edge.weight,
+                    force: sensor.neuron.activation.max(0.0) * edge.weight.abs(),
                 });
             }
         }
@@ -87,31 +84,28 @@ fn strong(network: &BrainState) -> Vec<Instinct> {
     strong
 }
 
-pub fn instincts_of(network: &BrainState) -> Vec<String> {
-    strong(network).iter().map(Instinct::to_string).collect()
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LiveInstinct {
+    pub says: String,
+    pub force: f32,
+}
+
+pub fn instincts_of(network: &BrainState) -> Vec<LiveInstinct> {
+    let live = strong(network).into_iter().map(|instinct| LiveInstinct {
+        says: instinct.to_string(),
+        force: instinct.force.min(1.0),
+    });
+    live.collect()
 }
 
 #[derive(Serialize)]
-struct InstinctsView {
-    turn: u64,
-    guilds: Vec<GuildInstincts>,
+pub(super) struct SharedInstinct {
+    pub says: String,
+    pub share: f64,
+    pub weight: f64,
 }
 
-#[derive(Serialize)]
-struct GuildInstincts {
-    guild: String,
-    living: usize,
-    instincts: Vec<SharedInstinct>,
-}
-
-#[derive(Serialize)]
-struct SharedInstinct {
-    says: String,
-    share: f64,
-    weight: f64,
-}
-
-fn shared(living: &[&OrganismState]) -> Vec<SharedInstinct> {
+pub(super) fn shared(living: &[&OrganismState]) -> Vec<SharedInstinct> {
     let mut found: BTreeMap<_, (Instinct, usize, f64)> = BTreeMap::new();
     let networks = living.iter().filter_map(|o| o.life.brain.network());
     for instinct in networks.flat_map(strong) {
@@ -132,30 +126,4 @@ fn shared(living: &[&OrganismState]) -> Vec<SharedInstinct> {
     let mut common: Vec<_> = shared.filter(|instinct| instinct.share >= COMMON).collect();
     common.sort_by(|a, b| b.share.total_cmp(&a.share));
     common
-}
-
-pub fn instincts(ctx: &ReadCtx, expression: Option<&str>, out: &mut impl Write) -> Result<()> {
-    let (hunters, grazers): (Vec<_>, Vec<_>) = select(ctx, expression)?
-        .into_iter()
-        .partition(|o| o.genome.body().diet > 0.5);
-    let guild = |name: &str, living: Vec<&OrganismState>| GuildInstincts {
-        guild: name.to_owned(),
-        living: living.len(),
-        instincts: shared(&living),
-    };
-    let view = InstinctsView {
-        turn: ctx.sim.turn(),
-        guilds: vec![guild("Grazers", grazers), guild("Hunters", hunters)],
-    };
-    if ctx.format.is_json() {
-        return write_json(out, view);
-    }
-    for guild in &view.guilds {
-        writeln!(out, "{}, {} living", guild.guild, guild.living)?;
-        for instinct in &guild.instincts {
-            let (percent, weight) = (100.0 * instinct.share, num(instinct.weight));
-            writeln!(out, "  {percent:>3.0}%  {} ({weight})", instinct.says)?;
-        }
-    }
-    Ok(())
 }

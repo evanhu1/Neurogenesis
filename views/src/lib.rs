@@ -9,17 +9,19 @@ pub mod output;
 mod scorecard;
 mod selection;
 mod show;
+mod species;
 mod world;
 
 pub use dashboards::{column_names, generations, history, timeseries, HistoryTable};
 pub use ecology::eco;
 pub use genes::genome;
 pub use inspection::{brain, life, BrainView};
-pub use instincts::{instincts, instincts_of};
+pub use instincts::{instincts_of, LiveInstinct};
 pub use kinds::kinds;
 pub use scorecard::scorecard;
 pub use selection::{field_names, find, hist, FindOptions};
 pub use show::{changed_settings, show};
+pub use species::species;
 use world::Recorder;
 pub use world::{load_founder_genome, NewWorldParams, World, DEFAULT_REPORT_EVERY};
 

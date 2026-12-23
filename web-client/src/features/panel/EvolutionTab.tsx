@@ -1,26 +1,29 @@
 import { useState } from 'react';
-import type { GenomeView, GuildInstincts } from '../../types';
-import { Section } from '../../ui/controls';
+import type { GenomeView, OrganismId, Species, SpeciesView } from '../../types';
+import { animalTint, css } from '../../ui/colors';
+import { Button, Section } from '../../ui/controls';
 import { int, num, percent, traitLabel } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
 
 async function readEvolution(name: string) {
-  const [instincts, generations, genome] = await Promise.all([
-    worldClient.getInstincts(name), worldClient.getGenerations(name), worldClient.getGenome(name),
+  const [species, generations, genome] = await Promise.all([
+    worldClient.getSpecies(name), worldClient.getGenerations(name), worldClient.getGenome(name),
   ]);
-  return { instincts, generations, genome };
+  return { species, generations, genome };
 }
 
-export function EvolutionTab({ worldName, revision, active }: ReadProps) {
+type Select = { onSelect: (id: OrganismId) => void };
+
+export function EvolutionTab({ worldName, revision, active, onSelect }: ReadProps & Select) {
   const read = useRead(active ? worldName : null, readEvolution, { revision, retain: true });
   return (
     <div className="space-y-8">
       {!read.data || read.error ? <ReadStatus error={read.error} />
         : read.data.genome.population === 0 ? <p className="text-mist">No living organisms.</p>
         : <>
-          {read.data.instincts.guilds.map((guild) => <Instincts key={guild.guild} guild={guild} />)}
+          <Species view={read.data.species} onSelect={onSelect} />
           <Section title="Generations" aside={read.data.generations.generation_time != null &&
             `Parents are ${int(read.data.generations.generation_time)} turns old on average`}>
             <Generations counts={read.data.generations.generation.histogram} />
@@ -31,21 +34,43 @@ export function EvolutionTab({ worldName, revision, active }: ReadProps) {
   );
 }
 
-function Instincts({ guild: { guild, living, instincts } }: { guild: GuildInstincts }) {
-  if (!living) return null;
+function Species({ view: { species, living }, onSelect }: { view: SpeciesView } & Select) {
   return (
-    <Section title={`What ${guild.toLowerCase()} have evolved to do`} aside={`${int(living)} living`}>
-      {!instincts.length ? <p className="text-mist">No reaction is common yet.</p> : (
-        <ul className="space-y-1.5">
-          {instincts.slice(0, 10).map(({ says, share }) => (
-            <li key={says} className="flex items-baseline justify-between gap-4">
-              <span className="first-letter:uppercase">{says}</span>
-              <span className="tabular-nums text-mist">{percent(share)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+    <Section title="Species" aside={`${int(living)} living`}>
+      <div className="space-y-6">{species.map((kind) => <Kind key={kind.typical} kind={kind} onSelect={onSelect} />)}</div>
     </Section>
+  );
+}
+
+function Kind({ kind, onSelect }: { kind: Species } & Select) {
+  const { typical, hunts, living, scent, mass, depth, instincts } = kind;
+  const [bites, meal] = hunts ? [kind.prey_per_100_turns, 'flesh'] : [kind.plants_per_100_turns, 'plankton'];
+  const [all, setAll] = useState(false);
+  const shown = all ? instincts : instincts.slice(0, 5);
+  return (
+    <article>
+      <h4 className="flex items-center gap-2 font-semibold">
+        <span className="h-3 w-3 rounded-full" style={{ background: css(animalTint(scent, hunts)) }} />
+        {int(living)} {hunts ? 'hunters' : 'grazers'}
+        <Button className="ml-auto !h-7 !px-2.5 text-xs" title="Follow a typical member" onClick={() => onSelect(typical)}>Follow one</Button>
+      </h4>
+      <p className="mt-0.5 tabular-nums text-mist">
+        Mass {int(mass)}, {int(depth)} deep, {int(bites)} bites of {meal} per 100 turns
+      </p>
+      <ul className="mt-2 space-y-1">
+        {shown.map(({ says, share }) => (
+          <li key={says} className="flex items-baseline justify-between gap-4">
+            <span className="first-letter:uppercase">{says}</span>
+            <span className="tabular-nums text-mist">{percent(share)}</span>
+          </li>
+        ))}
+      </ul>
+      {instincts.length > shown.length && (
+        <button type="button" className="mt-1 text-mist hover:text-foam" onClick={() => setAll(true)}>
+          {instincts.length - shown.length} more
+        </button>
+      )}
+    </article>
   );
 }
 
