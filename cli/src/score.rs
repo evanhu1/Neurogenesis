@@ -18,16 +18,28 @@ use views::output::{num, table, Format};
 const THREADS_PER_RUN: usize = 2;
 const RATE_WINDOWS: u64 = 10;
 
+const HELP: &str = "\
+Each seed runs twice, once normally and once with inheritance shuffled. Richness is the new kinds
+of life in the first (`new`) minus those in the second (`lucky`), averaged over seeds.
+
+  se            standard error of the mean before it
+  change        difference from the first row on the same seeds. Trust it when it is two or three
+                standard errors or more, and holds on fresh seeds
+  up, down      seeds that rose and fell
+  alive         final population
+  rates         per organism-turn, over the last tenth of the run
+  survival      share of young alive at age 100
+
+Runs are logged, so asking again only runs what is missing, and an interrupted score resumes.
+A change to the kernel or metrics makes old scores unusable, and they run again.
+--vs builds the other universe with the current kernel and CLI.";
+
 #[derive(Args)]
-#[command(
-    after_help = "Each run is recorded, so asking again only runs what is missing.\n\
-    Richness is the mean over seeds; se is its standard error. Changes are paired by seed\n\
-    against the first row. up and down count the seeds that rose and fell."
-)]
+#[command(after_help = HELP)]
 pub struct Score {
     #[arg(long, default_value = "1-8", help = "Such as 1-8 or 3,5,10-12")]
     seeds: String,
-    #[arg(long, default_value_t = 1500, value_name = "TURNS", value_parser = clap::value_parser!(u64).range(1..))]
+    #[arg(long, default_value_t = 1500, value_name = "TURNS", help = "Length of each run", value_parser = clap::value_parser!(u64).range(1..))]
     to: u64,
     #[arg(long, value_name = "KEY=VALUE", value_parser = setting, help = "Override a setting everywhere; repeatable")]
     set: Vec<(String, String)>,

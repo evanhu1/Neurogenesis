@@ -111,14 +111,7 @@ impl Quantity {
         let field = name.parse().ok().map(Self::Field);
         field
             .or_else(|| find_trait(name).map(Self::Trait))
-            .ok_or_else(|| anyhow!("unknown field `{name}`; valid: {}", Self::names()))
-    }
-
-    fn names() -> String {
-        let traits = TRAITS.iter().map(|t| t.name);
-        let fields = Field::VARIANTS.iter().copied().chain([KIND]);
-        let extra = traits.filter(|name| !Field::VARIANTS.contains(name));
-        fields.chain(extra).collect::<Vec<_>>().join(" ")
+            .ok_or_else(|| anyhow!("unknown field `{name}`; valid: {}", field_names()))
     }
 
     fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
@@ -166,6 +159,13 @@ const DEFAULT_FIND_FIELDS: &[Field] = &[
     Field::Consumptions,
     Field::Reproductions,
 ];
+
+pub fn field_names() -> String {
+    let traits = TRAITS.iter().map(|t| t.name);
+    let fields = Field::VARIANTS.iter().copied().chain([KIND]);
+    let extra = traits.filter(|name| !Field::VARIANTS.contains(name));
+    fields.chain(extra).collect::<Vec<_>>().join(" ")
+}
 
 #[derive(Default)]
 pub struct FindOptions<'a> {

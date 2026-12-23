@@ -16,11 +16,54 @@ use universe::{Genome, Settings};
 use views::output::{num, table, Format};
 use views::{BrainView, FindOptions, HistoryTable, NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
+const HELP: &str = "\
+Examples:
+  cargo cli new w.bin --to 1500         make a world
+  cargo cli show w.bin                  read it; then try kinds, genes, history, find, life
+  cargo cli score --vs main             score your edit to universe/ against main
+
+`cargo cli` rebuilds the binary when the source changed. A world is one file holding the
+simulation and its history, so `cp` forks it. Use one writer per file. `help COMMAND` says more.";
+
+const REPLAY_HELP: &str = "\
+The same seed and settings give the same world on any number of threads, so `new --seed N --to T`
+recreates a run that `score` logged. `cli settings` lists the settings. A bare name such as
+food_energy works, and so does environment.food_energy.";
+
+const RUN_HELP: &str = "\
+Repeat an interrupted run to finish it. With --out and --set, one evolved world can face several
+futures. `show` lists settings changed this way.";
+
+const KINDS_HELP: &str = "\
+A new kind starts at a birth whose genome differs from its parent's and whose descendants breed
+faster than luck explains. Its name is the ID of that first member. `stock` is everyone else.
+`score` counts the same kinds, then subtracts those found with inheritance shuffled.
+Needs a world made by `new`; worlds made in the browser do not record past lives.";
+
+fn filter_help() -> String {
+    format!(
+        "A filter joins comparisons (< <= > >= == !=) with `and` or `or`, read left to right:\n  \
+         'kind == 7782 and prey > 3'\n\n\
+         species is the ID of an organism's founder. kind is a name from `kinds`, or 0 for stock.\n\
+         prey counts meals of dead animals.\n\nFields: {}",
+        views::field_names()
+    )
+}
+
+fn history_help() -> String {
+    format!(
+        "Each row averages the turns since the row above; births, deaths and meals are per turn.\n\
+         A rate pools 100 turns, or `new --report-every`, and lands in the row where they end.\n\n\
+         Columns: {}",
+        views::column_names()
+    )
+}
+
 #[derive(Parser)]
 #[command(
     name = "cli",
     about = "Run, read and score universes. A world is one file.",
-    after_help = "Guide: docs/cli.md. Start with `cargo cli new w.bin --to 1500`, then `cargo cli show w.bin`.",
+    after_help = HELP,
     max_term_width = 100
 )]
 struct Cli {
@@ -32,37 +75,43 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = "Create a world, and run it if --to is given")]
+    #[command(about = "Create a world, and run it if --to is given", after_help = REPLAY_HELP)]
     New(New),
-    #[command(about = "Run a world to a turn, saving at every printed row")]
+    #[command(about = "Run a world to a turn, saving at every printed row", after_help = RUN_HELP)]
     Run(Run),
     #[command(about = "Overview: settings, population, history, diet, deaths, lineages")]
-    Show { world: String },
-    #[command(about = "Counts and rates over time")]
+    Show {
+        #[arg(help = "World file")]
+        world: String,
+    },
+    #[command(about = "Counts and rates over time", after_help = history_help())]
     History {
+        #[arg(help = "World file")]
         world: String,
         #[command(flatten)]
         rows: Rows,
         #[arg(long, help = "First turn to include")]
         from: Option<u64>,
     },
-    #[command(about = "New kinds of life: where they came from, what they eat, how they fared")]
-    Kinds { world: String },
-    #[command(about = "Distribution of inherited traits and their change since the start")]
+    #[command(about = "New kinds of life: where they came from, what they eat, how they fared", after_help = KINDS_HELP)]
+    Kinds {
+        #[arg(help = "World file")]
+        world: String,
+    },
+    #[command(about = "Distribution of inherited traits and their change since the start", after_help = filter_help())]
     Genes {
+        #[arg(help = "World file")]
         world: String,
         #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
         filter: Option<String>,
     },
-    #[command(about = "List living organisms that match a filter")]
+    #[command(about = "List living organisms that match a filter", after_help = filter_help())]
     Find {
+        #[arg(help = "World file")]
         world: String,
         #[arg(help = "Such as 'age > 100 and prey > 0'; leave out for all")]
         filter: Option<String>,
-        #[arg(
-            long,
-            help = "Comma-separated fields; a wrong name lists the valid ones"
-        )]
+        #[arg(long, help = "Comma-separated fields, listed below")]
         fields: Option<String>,
         #[arg(long, help = "Sort by a field, largest first")]
         sort: Option<String>,
@@ -71,16 +120,22 @@ enum Command {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
-    #[command(about = "Histogram of one field over living organisms")]
+    #[command(about = "Histogram of one field over living organisms", after_help = filter_help())]
     Hist {
+        #[arg(help = "World file")]
         world: String,
         field: String,
         filter: Option<String>,
     },
     #[command(about = "One organism, alive or dead: life, ancestors, senses, last decision")]
-    Life { world: String, id: u64 },
+    Life {
+        #[arg(help = "World file")]
+        world: String,
+        id: u64,
+    },
     #[command(about = "The neural network of a living organism")]
     Brain {
+        #[arg(help = "World file")]
         world: String,
         id: u64,
         #[arg(long, default_value = "summary", help = BrainView::names())]
@@ -93,7 +148,10 @@ enum Command {
     },
     #[command(about = "Score this universe program, and compare settings or programs")]
     Score(score::Score),
-    #[command(about = "Every program and setting scored so far, newest last")]
+    #[command(
+        about = "Every program and setting scored so far, newest last",
+        after_help = "Compare two programs with `diff -r`, or copy one back over universe/."
+    )]
     Log {
         #[arg(long, default_value_t = 20)]
         limit: usize,
@@ -106,15 +164,13 @@ enum Command {
 struct Rows {
     #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..), help = "Number of rows")]
     rows: u64,
-    #[arg(
-        long,
-        help = "Comma-separated columns; a wrong name lists the valid ones"
-    )]
+    #[arg(long, help = "Comma-separated columns; `history --help` lists them")]
     cols: Option<String>,
 }
 
 #[derive(Args)]
 struct New {
+    #[arg(help = "World file")]
     world: String,
     #[arg(long, default_value_t = 1)]
     seed: u64,
@@ -141,6 +197,7 @@ struct New {
 
 #[derive(Args)]
 struct Run {
+    #[arg(help = "World file")]
     world: String,
     #[arg(help = "Turn to reach, or +N for N more turns")]
     to: String,

@@ -51,7 +51,7 @@ Cargo rejects crate cycles. Browser edges include type imports.
   production and observation. Plasticity reads only an organism's own brain
   and next age, so it runs with that organism's evaluation. Preserve
   ordering across worker counts.
-- [Checkpoint semantics](../cli.md) apply to both shells and the server.
+- The CLI and the server share one world file format.
   One file holds a world and its history and is replaced atomically.
   Mutations have no automatic retries. The CLI writes errors to
   stderr. HTTP maps failures to statuses. A paused stream acknowledges a
@@ -135,6 +135,7 @@ refer to the starting revision.
 | Historical design | `research/archive/redesign.md`, `research/archive/legacy-operating-procedure.md` | Superseded designs and operational history |
 | Exhibits | `research/archive/atlas.html`, `research/demos/README.md`, `research/demos/learning.html` | Historical interactive presentations and replay instructions |
 
-The only approved documentation removals were `docs/demo.gif`,
+The owner later removed the usage guides. Before that, the only approved
+documentation removals were `docs/demo.gif`,
 `docs/evaluation.png`, `docs/hero.png`, `docs/inspector.png` and
 `docs/world.png`.
