@@ -22,8 +22,9 @@ and its reasons in an ADR.
 ## Consequences
 
 NeuroGenesis simulates neural organisms living in a continuous
-three-dimensional habitat. They look around, steer, eat, hunt and invest
-energy in offspring. Reproduction and death decide which genomes survive.
+three-dimensional sea. They follow scent, wakes and light. They graze, hunt,
+flee, court and invest energy in offspring. Reproduction and death decide
+which genomes survive.
 A population that goes extinct stays extinct.
 
 For the command line:

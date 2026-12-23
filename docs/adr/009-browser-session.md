@@ -34,6 +34,17 @@ the display interpolates poses. On attachment it receives the latest
 complete snapshot and current focus. React samples the overview at most
 every 200 ms while running, with a final sample on close.
 
+The viewer confirms each turn it has applied, and the server waits once it is
+eight turns ahead. A slow page then shows the world as it is, instead of
+falling minutes behind it.
+
+While the camera follows an organism, the session compares each turn with the
+last and keeps a diary of what the organism did. The latest entry floats
+beneath it. When it dies, an epitaph says how. The tour searches the current
+turn for scenes worth watching: a chase, a hunter at work, a courtship, a
+crowd, a vent colony, an organism steering by the light and the oldest one
+alive. Diary and tour read only what the stream already carries.
+
 Saved reports used to freeze during a run. The server now registers the
 streaming world, and every read of that name renders it under its lock instead
 of loading the file. Reports refresh every two seconds while running and after

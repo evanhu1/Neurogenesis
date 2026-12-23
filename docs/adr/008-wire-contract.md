@@ -43,6 +43,11 @@ drift fields unless requested. Without a baseline the turn is null. The
 whole-population response then has an empty change map, while a single
 gene has a null change.
 
+A turn's vitals carry position and facing for every organism, since nearly all
+of them move, and no other list repeats them. The server rounds the numbers in
+a turn to three decimals. Together these halved the message. Snapshots, saved
+worlds and genomes keep full precision.
+
 Use the existing source parsers for this check. Deriving bindings with a
 new Rust code generator would require annotations across domain crates and
 special handling for geometry and UI-only types.

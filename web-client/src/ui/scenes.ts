@@ -6,6 +6,7 @@ import { byIntent, intentOf, isHunter } from './intent';
 export type Scene = { star: number; says: string };
 
 const CLOSE = 5;
+const MASTERS = 30;
 const PLACE = 6;
 const COLONY = 6;
 
@@ -35,8 +36,12 @@ function chase(world: WorldSnapshot): Scene | undefined {
   };
 }
 
-function hunt({ organisms }: WorldSnapshot): Scene | undefined {
-  const best = top(organisms, (o) => isHunter(o) && intentOf(o) === 'hunt' ? o.prey_consumptions_count / (100 + o.age_turns) : 0);
+function hunt(world: WorldSnapshot): Scene | undefined {
+  const skill = (o: WorldOrganismState) => o.prey_consumptions_count / (100 + o.age_turns);
+  const masters = world.organisms.filter((o) => isHunter(o) && intentOf(o) === 'hunt')
+    .sort((a, b) => skill(b) - skill(a)).slice(0, MASTERS);
+  const best = top(masters, (hunter) => world.organisms.filter((o) =>
+    !isHunter(o) && o.length < hunter.length && apart(world, o.position, hunter.position) < CLOSE).length);
   return best && {
     star: best.id,
     says: `A hunter at work. It has taken ${int(best.prey_consumptions_count)} bites of flesh in ${int(best.age_turns)} turns.`,
@@ -59,7 +64,7 @@ function swarm({ organisms }: WorldSnapshot): Scene | undefined {
   }
   const crowd = top(places.values(), ({ length }) => length);
   const star = crowd?.[crowd.length >> 1];
-  return star && { star: star.id, says: `One of ${int(crowd.length)} feeding side by side. A hunter finds it hard to aim at one among many.` };
+  return star && { star: star.id, says: `One of ${int(crowd.length)} feeding side by side. A crowd confuses hunters.` };
 }
 
 function colony(world: WorldSnapshot): Scene | undefined {
