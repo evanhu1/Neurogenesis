@@ -1,12 +1,12 @@
 import type { WorldOrganismState, WorldSnapshot } from '../types';
-import { apart, findOrganism } from '../world';
+import { apart, findOrganism, inJaws } from '../world';
 import { intentOf, isHunter } from './intent';
 
-export type Deed = { says: string; times: number; hour: number; first: number; last: number };
+export type Deed = { says: string; rank: number; times: number; hour: number; first: number; last: number };
 
 const KEPT = 40;
 const PAUSE = 12;
-const FRESH = 5;
+const FRESH = 8;
 const DASH = 0.85;
 const REST = 0.1;
 const BURNED = 'Burned in the sun';
@@ -17,22 +17,31 @@ function killed(before: WorldSnapshot, after: WorldSnapshot, hunter: WorldOrgani
   return before.organisms.some(({ id, position }) => apart(after, position, hunter.position) < REACH && !findOrganism(after, id));
 }
 
+function missed(before: WorldSnapshot, after: WorldSnapshot, hunter: WorldOrganismState) {
+  const fed = hunter.prey_consumptions_count !== findOrganism(before, hunter.id)?.prey_consumptions_count;
+  return hunter.mouth !== 'Attack' || fed ? null : inJaws(after, hunter);
+}
+
 function deeds(before: WorldSnapshot, after: WorldSnapshot, was: WorldOrganismState, is: WorldOrganismState) {
   const fleeing = intentOf(is) === 'flee';
   const flesh = is.prey_consumptions_count - was.prey_consumptions_count;
   const bit = flesh > 0 && is.mouth === 'Attack';
+  const dodged = !is.damage_taken_last_turn && after.organisms.some((o) =>
+    apart(after, o.position, is.position) <= after.interaction_reach * o.length && missed(before, after, o) === is.id);
   const list: [string, number][] = [
     ['Bred', is.reproductions_count - was.reproductions_count],
     ['Was bitten', Number(is.damage_taken_last_turn > 0)],
     [BURNED, Number(!is.damage_taken_last_turn && is.health < was.health)],
     [bit && killed(before, after, is) ? 'Killed its prey' : bit ? 'Bit its prey' : 'Ate remains', flesh],
+    ['Struck and missed', Number(missed(before, after, is) != null)],
+    ['Dodged a bite', Number(dodged)],
     ['Dashed from a hunter', Number(fleeing && is.thrust > DASH)],
     ['Edged away from a hunter', Number(fleeing && is.thrust <= DASH)],
     ['Grazed', is.plant_consumptions_count - was.plant_consumptions_count],
     ['Called for a mate', Number(is.calling)],
     ['Rested', Number(is.thrust < REST)],
   ];
-  return list.filter(([, times]) => times > 0);
+  return list.map(([says, times], rank) => ({ says, times, rank })).filter(({ times }) => times > 0);
 }
 
 export function watch(diary: Deed[], before: WorldSnapshot, after: WorldSnapshot, id: number): Deed[] {
@@ -40,17 +49,18 @@ export function watch(diary: Deed[], before: WorldSnapshot, after: WorldSnapshot
   if (!was || !is) return diary;
   const { turn, sunlight: { hour } } = after;
   let entries = diary;
-  for (const [says, times] of deeds(before, after, was, is).reverse()) {
+  for (const { says, times, rank } of deeds(before, after, was, is).reverse()) {
     const recent = entries.find((deed) => deed.says === says && turn - deed.last <= PAUSE);
     entries = recent
       ? entries.map((deed) => deed === recent ? { ...deed, times: deed.times + times, last: turn } : deed)
-      : [{ says, times, hour, first: turn, last: turn }, ...entries].slice(0, KEPT);
+      : [{ says, rank, times, hour, first: turn, last: turn }, ...entries].slice(0, KEPT);
   }
   return entries;
 }
 
-export function lately([newest]: Deed[], turn: number) {
-  return newest && turn - newest.last < FRESH ? newest.says : null;
+export function lately(diary: Deed[], turn: number) {
+  const fresh = diary.filter((deed) => turn - deed.last < FRESH);
+  return fresh.length ? fresh.reduce((best, deed) => deed.rank < best.rank ? deed : best).says : null;
 }
 
 export function epitaph(last: WorldOrganismState, lifespan: number, diary: Deed[], turn: number) {

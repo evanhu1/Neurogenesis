@@ -6,7 +6,7 @@ import { byIntent, intentOf, isHunter } from './intent';
 export type Scene = { star: number; says: string };
 
 const CLOSE = 5;
-const MASTERS = 30;
+const PREY = 3;
 const PLACE = 6;
 const COLONY = 6;
 
@@ -38,10 +38,10 @@ function chase(world: WorldSnapshot): Scene | undefined {
 
 function hunt(world: WorldSnapshot): Scene | undefined {
   const skill = (o: WorldOrganismState) => o.prey_consumptions_count / (100 + o.age_turns);
-  const masters = world.organisms.filter((o) => isHunter(o) && intentOf(o) === 'hunt')
-    .sort((a, b) => skill(b) - skill(a)).slice(0, MASTERS);
-  const best = top(masters, (hunter) => world.organisms.filter((o) =>
-    !isHunter(o) && o.length < hunter.length && apart(world, o.position, hunter.position) < CLOSE).length);
+  const surrounded = (hunter: WorldOrganismState) => world.organisms.filter((o) =>
+    !isHunter(o) && o.length < hunter.length && apart(world, o.position, hunter.position) < CLOSE).length >= PREY;
+  const best = world.organisms.filter((o) => isHunter(o) && intentOf(o) === 'hunt')
+    .sort((a, b) => skill(b) - skill(a)).find(surrounded);
   return best && {
     star: best.id,
     says: `A hunter at work. It has taken ${int(best.prey_consumptions_count)} bites of flesh in ${int(best.age_turns)} turns.`,

@@ -28,9 +28,29 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
   return { ...snapshot, turn, organisms, foods, sunlight, metrics };
 }
 
-export function apart({ width }: WorldSnapshot, a: Position, b: Position) {
+function offset({ width }: WorldSnapshot, from: Position, to: Position): Position {
   const wrap = (d: number) => d - width * Math.round(d / width);
-  return Math.hypot(wrap(a[0] - b[0]), a[1] - b[1], wrap(a[2] - b[2]));
+  return [wrap(to[0] - from[0]), to[1] - from[1], wrap(to[2] - from[2])];
+}
+
+export function apart(world: WorldSnapshot, a: Position, b: Position) {
+  return Math.hypot(...offset(world, a, b));
+}
+
+export function inJaws(world: WorldSnapshot, eater: WorldOrganismState): OrganismId | null {
+  const [i, j, k, w] = eater.facing;
+  const ahead = [1 - 2 * (j * j + k * k), 2 * (i * j + w * k), 2 * (i * k - w * j)];
+  const narrow = Math.cos(world.interaction_half_angle_deg * Math.PI / 180);
+  let nearest = world.interaction_reach * eater.length, caught: OrganismId | null = null;
+  const touch = (at: Position, id: OrganismId | null) => {
+    if (Math.abs(at[1] - eater.position[1]) > nearest) return;
+    const [x, y, z] = offset(world, eater.position, at), gap = Math.hypot(x, y, z);
+    if (!gap || gap > nearest || x * ahead[0] + y * ahead[1] + z * ahead[2] < narrow * gap) return;
+    [nearest, caught] = [gap, id];
+  };
+  for (const { position, id } of world.organisms) touch(position, id);
+  for (const { position } of world.foods) touch(position, null);
+  return caught;
 }
 
 export function findOrganism(snapshot: WorldSnapshot | null, organismId: OrganismId | null) {
