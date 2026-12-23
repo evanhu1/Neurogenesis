@@ -1,4 +1,6 @@
-use crate::parts::{self, shortest, Constants, Environment as _, Food, FoodKind, Sunlight};
+use crate::parts::{
+    self, latitude, shortest, Constants, Environment as _, Food, FoodKind, Sunlight,
+};
 use crate::World;
 use kernel::{wrap, RgbColor, Vec3, ITEM_RADIUS};
 use rand::{Rng, SeedableRng};
@@ -47,13 +49,13 @@ impl Default for EnvironmentSettings {
             world_width: 128,
             num_organisms: 4000,
             food_energy: 300.0,
-            food_regrowth_interval: 50,
-            food_regrowth_jitter: 14,
+            food_regrowth_interval: 35,
+            food_regrowth_jitter: 10,
             blooms: 12,
             bloom_size: 200,
             bloom_life: 700,
             corpse_rot_rate: 0.015,
-            water_clarity: 12.0,
+            water_clarity: 16.0,
             day_length: 240,
             vents: 6,
         }
@@ -179,8 +181,8 @@ impl parts::Environment for Sea {
         self.regrowth.values().map(Vec::len).sum()
     }
 
-    fn patches(&self) -> &[Vec3] {
-        &self.patches
+    fn blooms(&self) -> &[Vec3] {
+        &self.patches[self.vents..]
     }
 
     fn vents(&self) -> &[Vec3] {
@@ -203,6 +205,7 @@ impl parts::Environment for Sea {
             brightness: 0.5 - 0.5 * (hour * TAU).cos(),
             surface: surface(settings.world_width as f32),
             clarity: settings.water_clarity,
+            width: settings.world_width as f32,
         }
     }
 
@@ -302,7 +305,12 @@ fn somewhere(width: f32, height: f32, rng: &mut impl Rng) -> Vec3 {
 }
 
 fn fresh_bloom(width: f32, rng: &mut impl Rng) -> Vec3 {
-    somewhere(width, surface(width) - BLOOM_DEPTH, rng)
+    loop {
+        let place = somewhere(width, surface(width) - BLOOM_DEPTH, rng);
+        if rng.random::<f32>() < latitude(place.x, width) {
+            return place;
+        }
+    }
 }
 
 fn sink(world: &mut World) {

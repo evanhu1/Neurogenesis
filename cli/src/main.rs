@@ -19,7 +19,7 @@ use views::{BrainView, FindOptions, HistoryTable, NewWorldParams, World, DEFAULT
 const HELP: &str = "\
 Examples:
   cargo cli new w.bin --to 1500         make a world
-  cargo cli show w.bin                  read it; then try kinds, genes, history, find, life
+  cargo cli show w.bin                  read it; then try instincts, kinds, history, life
   cargo cli score --vs main             score your edit to universe/ against main
 
 `cargo cli` rebuilds the binary when the source changed. A world is one file holding the
@@ -47,6 +47,14 @@ fn filter_help() -> String {
          kind is a name from `kinds`, or 0 for stock.\n\
          prey counts meals of dead animals.\n\nFields: {}",
         views::field_names()
+    )
+}
+
+fn instincts_help() -> String {
+    format!(
+        "Each line is a strong, direct connection from a sense to an action: the share of organisms\n\
+         that have it, and its mean weight. Connections through hidden neurons are left out.\n\n{}",
+        filter_help()
     )
 }
 
@@ -100,6 +108,13 @@ enum Command {
     },
     #[command(about = "Distribution of inherited traits and their change since the start", after_help = filter_help())]
     Genes {
+        #[arg(help = "World file")]
+        world: String,
+        #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
+        filter: Option<String>,
+    },
+    #[command(about = "What living grazers and hunters have evolved to do, in words", after_help = instincts_help())]
+    Instincts {
         #[arg(help = "World file")]
         world: String,
         #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
@@ -248,6 +263,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::Kinds { world } => views::kinds(&open(&world)?.read(format), out),
         Command::Genes { world, filter } => {
             views::genome(&open(&world)?.read(format), filter.as_deref(), out)
+        }
+        Command::Instincts { world, filter } => {
+            views::instincts(&open(&world)?.read(format), filter.as_deref(), out)
         }
         Command::Find {
             world,

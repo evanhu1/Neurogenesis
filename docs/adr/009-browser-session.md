@@ -54,9 +54,14 @@ each new set of inputs. Pan, zoom and resize reuse that layout.
 The interface is neutral. Color carries information only: diet and scent,
 what an organism is doing, sensed signals, the followed or primary item,
 and one contrast hue for deaths, attacks and inhibition. The world is water:
-sunlight fades with depth and distant bodies fade into the blue. Body shape
-and hue show diet, and scent varies the hue. The simulation keeps the true
-values.
+sunlight fades with depth and toward the poles, and distant bodies fade into
+the blue. Body shape and hue show diet, and scent varies the hue. A leap
+leaves a pale streak and a mating call sends out rings. The simulation keeps
+the true values.
+
+The Evolution tab puts evolved minds into words. Each strong connection from a
+sense to an action becomes a sentence, such as "speeds up when danger is
+near", with the share of organisms that carry it.
 
 The browser once tracked founder lineages: who descends from which founder.
 Founder lines always merge into one, so the chart ended as a single band while

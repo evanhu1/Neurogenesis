@@ -18,7 +18,8 @@ impl Neurogenesis {
         let (organisms, foods, space) = world.organisms_in_space();
         let around = Surroundings {
             sunlight: Environment::sunlight(&settings.environment, turn),
-            patches: self.environment.patches(),
+            blooms: self.environment.blooms(),
+            vents: self.environment.vents(),
             width: space.width,
             bodies,
             foods,
@@ -64,8 +65,10 @@ impl Neurogenesis {
             } else {
                 Some(position)
             };
-            let mate = || Reproduction::mate(parent, world);
-            let pair = site.and_then(|site| Some((site, mate()?)));
+            let pair = site.and_then(|site| match Reproduction::mate(parent, world) {
+                Some(mate) => Some((site, Some(mate))),
+                None => Reproduction::buds(parent).then_some((site, None)),
+            });
             #[cfg(feature = "instrumentation")]
             {
                 self.action_records[idx].reproduction_available = pair.is_some();
@@ -78,13 +81,14 @@ impl Neurogenesis {
                 organisms[idx].rest();
                 continue;
             };
-            let cost = 0.5 * (fee + organisms[idx].genome.body().body_mass as f32);
+            let share = if mate.is_some() { 0.5 } else { 1.0 };
+            let cost = share * (fee + organisms[idx].genome.body().body_mass as f32);
             let mut dowry = 0.0;
-            for one in [idx, mate] {
+            for one in std::iter::once(idx).chain(mate) {
                 let organism = &mut organisms[one];
                 organism.life.last_motors.reproduce = true;
                 organism.energy -= cost;
-                let gift = Reproduction::investment(organism.energy);
+                let gift = 2.0 * share * Reproduction::investment(organism.energy);
                 organism.energy -= gift;
                 dowry += gift;
                 #[cfg(feature = "instrumentation")]
@@ -93,7 +97,7 @@ impl Neurogenesis {
                 }
             }
             organisms[idx].energy += dowry;
-            self.spawn_offspring(world, idx, Some(mate), position, dowry)
+            self.spawn_offspring(world, idx, mate, position, dowry)
                 .expect("birth site was just checked");
             world.metrics.reproductions_last_turn += 1;
         }

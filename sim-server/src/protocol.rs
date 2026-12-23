@@ -4,11 +4,12 @@ use kernel::{
 };
 use serde::{Deserialize, Serialize};
 use universe::parts::{
-    self, Brain as _, Drives, Environment as _, Genome as _, Signal, Smells, Sunlight,
+    self, Brain as _, Drives, Environment as _, Genome as _, Organism as _, Signal, Smells,
+    Sunlight,
 };
 use universe::{
     BrainState, Food, FoodKind, Genome, LifecycleGenes, MetricsSnapshot, MotorCommand, MouthAction,
-    Neurogenesis, Simulation, TickDelta,
+    Neurogenesis, Reproduction, Simulation, TickDelta,
 };
 
 pub const MAX_FOUNDERS: usize = 32;
@@ -48,6 +49,7 @@ pub struct Act {
     pub mouth: Option<MouthAction>,
     pub lure: Option<Signal>,
     pub pull: f32,
+    pub calling: bool,
 }
 
 impl From<&universe::OrganismState> for Act {
@@ -60,6 +62,7 @@ impl From<&universe::OrganismState> for Act {
             mouth: life.last_motors.mouth,
             lure: (pull.abs() > FAINT_PULL).then_some(signal),
             pull,
+            calling: organism.presence().call > 0.0,
         }
     }
 }
@@ -167,6 +170,7 @@ pub struct Vitals(
     Option<MouthAction>,
     Option<Signal>,
     f32,
+    bool,
 );
 
 impl From<&universe::OrganismState> for Vitals {
@@ -185,6 +189,7 @@ impl From<&universe::OrganismState> for Vitals {
             act.mouth,
             act.lure,
             act.pull,
+            act.calling,
         )
     }
 }
@@ -265,7 +270,9 @@ pub struct OrganismState {
     pub lifecycle: LifecycleGenes,
     pub gut: f32,
     pub stamina: f32,
+    pub reserve: f32,
     pub traits: Vec<TraitValue>,
+    pub instincts: Vec<String>,
     pub network: Option<BrainState>,
     pub genome: Genome,
 }
@@ -274,6 +281,7 @@ impl From<&universe::OrganismState> for OrganismState {
     fn from(organism: &universe::OrganismState) -> Self {
         let life = &organism.life;
         let genome = &organism.genome;
+        let network = life.brain.network();
         Self {
             body: organism.into(),
             last_motors: life.last_motors,
@@ -283,6 +291,7 @@ impl From<&universe::OrganismState> for OrganismState {
             lifecycle: genome.body().clone(),
             gut: life.gut,
             stamina: life.stamina,
+            reserve: <Reproduction as parts::Reproduction>::reserve(organism),
             traits: <Genome as parts::Genome>::TRAITS
                 .iter()
                 .map(|t| TraitValue {
@@ -290,7 +299,8 @@ impl From<&universe::OrganismState> for OrganismState {
                     value: (t.read)(genome),
                 })
                 .collect(),
-            network: life.brain.network().cloned(),
+            instincts: network.map_or_else(Vec::new, views::instincts_of),
+            network: network.cloned(),
             genome: genome.clone(),
         }
     }

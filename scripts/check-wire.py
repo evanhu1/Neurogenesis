@@ -16,6 +16,7 @@ RUST = (
     "views/src/dashboards.rs",
     "views/src/scorecard.rs",
     "views/src/genes.rs",
+    "views/src/instincts.rs",
     "views/src/ecology.rs",
     "views/src/output.rs",
     "metrics/src/intervals.rs",
@@ -32,6 +33,7 @@ ROOTS = {
     "EcoView",
     "GenerationsView",
     "GenomeView",
+    "InstinctsView",
 }
 ALIASES = {
     "ApiError": "ApiErrorData",

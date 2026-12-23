@@ -3,6 +3,7 @@ use crate::{Brain as Mind, OrganismState, Settings, World};
 use kernel::{Data, EntityId, Item, OrganismId, RgbColor, Space, Vec3, Vec4};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use std::f32::consts::TAU;
 use strum::VariantArray;
 
 mod network;
@@ -23,7 +24,7 @@ pub trait Environment: Data {
     fn eaten(&mut self, settings: &Self::Settings, turn: u64, food: &Food);
     fn remains(energy: f32) -> f32;
     fn regrowing(&self) -> usize;
-    fn patches(&self) -> &[Vec3];
+    fn blooms(&self) -> &[Vec3];
     fn vents(&self) -> &[Vec3];
     fn habitat(&self, stock: u32, width: f32, rng: &mut impl Rng) -> Vec3;
     fn sunlight(settings: &Self::Settings, turn: u64) -> Sunlight;
@@ -99,7 +100,11 @@ pub trait Organism: Sized {
 }
 
 pub trait Reproduction {
-    fn ripe(parent: &OrganismState) -> bool;
+    fn reserve(parent: &OrganismState) -> f32;
+    fn ripe(parent: &OrganismState) -> bool {
+        parent.energy >= Self::reserve(parent)
+    }
+    fn buds(parent: &OrganismState) -> bool;
     fn site(parent: &OrganismState, space: &Space) -> Option<Vec3>;
     fn mate(parent: &OrganismState, world: &World) -> Option<usize>;
     fn investment(energy: f32) -> f32;
@@ -123,12 +128,18 @@ pub struct Sunlight {
     pub brightness: f32,
     pub surface: f32,
     pub clarity: f32,
+    pub width: f32,
 }
 
 impl Sunlight {
     pub fn at(&self, position: Vec3) -> f32 {
-        self.brightness * ((position.y - self.surface) / self.clarity).exp()
+        let depth = self.surface - position.y;
+        self.brightness * latitude(position.x, self.width) * (-depth / self.clarity).exp()
     }
+}
+
+pub(crate) fn latitude(x: f32, width: f32) -> f32 {
+    0.5 - 0.5 * (x / width * TAU).cos()
 }
 
 pub(crate) fn shortest(apart: Vec3, width: f32) -> Vec3 {
@@ -137,7 +148,8 @@ pub(crate) fn shortest(apart: Vec3, width: f32) -> Vec3 {
 
 pub struct Surroundings<'a> {
     pub sunlight: Sunlight,
-    pub patches: &'a [Vec3],
+    pub blooms: &'a [Vec3],
+    pub vents: &'a [Vec3],
     pub width: f32,
     pub bodies: &'a [Presence],
     pub foods: &'a [Food],

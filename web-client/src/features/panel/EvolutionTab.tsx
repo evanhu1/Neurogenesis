@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { GenomeView } from '../../types';
+import type { GenomeView, GuildInstincts } from '../../types';
 import { Section } from '../../ui/controls';
 import { int, num, percent, traitLabel } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
@@ -7,8 +7,10 @@ import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
 
 async function readEvolution(name: string) {
-  const [generations, genome] = await Promise.all([worldClient.getGenerations(name), worldClient.getGenome(name)]);
-  return { generations, genome };
+  const [instincts, generations, genome] = await Promise.all([
+    worldClient.getInstincts(name), worldClient.getGenerations(name), worldClient.getGenome(name),
+  ]);
+  return { instincts, generations, genome };
 }
 
 export function EvolutionTab({ worldName, revision, active }: ReadProps) {
@@ -18,6 +20,7 @@ export function EvolutionTab({ worldName, revision, active }: ReadProps) {
       {!read.data || read.error ? <ReadStatus error={read.error} />
         : read.data.genome.population === 0 ? <p className="text-mist">No living organisms.</p>
         : <>
+          {read.data.instincts.guilds.map((guild) => <Instincts key={guild.guild} guild={guild} />)}
           <Section title="Generations" aside={read.data.generations.generation_time != null &&
             `Parents are ${int(read.data.generations.generation_time)} turns old on average`}>
             <Generations counts={read.data.generations.generation.histogram} />
@@ -25,6 +28,24 @@ export function EvolutionTab({ worldName, revision, active }: ReadProps) {
           <Traits genome={read.data.genome} />
         </>}
     </div>
+  );
+}
+
+function Instincts({ guild: { guild, living, instincts } }: { guild: GuildInstincts }) {
+  if (!living) return null;
+  return (
+    <Section title={`What ${guild.toLowerCase()} have evolved to do`} aside={`${int(living)} living`}>
+      {!instincts.length ? <p className="text-mist">No reaction is common yet.</p> : (
+        <ul className="space-y-1.5">
+          {instincts.slice(0, 10).map(({ says, share }) => (
+            <li key={says} className="flex items-baseline justify-between gap-4">
+              <span className="first-letter:uppercase">{says}</span>
+              <span className="tabular-nums text-mist">{percent(share)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 

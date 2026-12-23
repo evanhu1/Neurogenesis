@@ -3,6 +3,7 @@ mod dashboards;
 mod ecology;
 mod genes;
 mod inspection;
+mod instincts;
 mod kinds;
 pub mod output;
 mod scorecard;
@@ -14,6 +15,7 @@ pub use dashboards::{column_names, generations, history, timeseries, HistoryTabl
 pub use ecology::eco;
 pub use genes::genome;
 pub use inspection::{brain, life, BrainView};
+pub use instincts::{instincts, instincts_of};
 pub use kinds::kinds;
 pub use scorecard::scorecard;
 pub use selection::{field_names, find, hist, FindOptions};

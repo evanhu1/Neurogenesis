@@ -18,15 +18,19 @@ export const WATER = `
 uniform float brightness, surface, clarity, width, focal, sight, enclosed, clock, pixels;
 uniform vec3 center;
 
-vec3 waterAt(float y) {
-  float depth = max(surface - y, 0.0);
+float latitude(float x) {
+  return 0.5 - 0.5 * cos(6.2831853 * x / width);
+}
+
+vec3 waterAt(vec3 p) {
+  float depth = max(surface - p.y, 0.0);
   vec3 sun = vec3(0.045, 0.27, 0.33) * exp(-depth * vec3(0.15, 0.052, 0.034));
   vec3 moon = vec3(0.008, 0.026, 0.066) * exp(-depth * 0.03);
-  return brightness * sun + moon + vec3(0.0015, 0.0032, 0.0085);
+  return brightness * latitude(p.x) * sun + moon + vec3(0.0015, 0.0032, 0.0085);
 }
 
 vec3 horizon(vec3 ray) {
-  return waterAt(cameraPosition.y + ray.y * 26.0);
+  return waterAt(cameraPosition + ray * 26.0);
 }
 
 vec3 nearest(vec3 p) {
@@ -43,7 +47,7 @@ float haze(vec3 p) {
 }
 
 vec3 veil(vec3 lit, vec3 p) {
-  vec3 murk = enclosed > 0.5 ? waterAt(p.y) : horizon(normalize(p - cameraPosition));
+  vec3 murk = enclosed > 0.5 ? waterAt(p) : horizon(normalize(p - cameraPosition));
   return mix(lit, murk, haze(p));
 }
 
@@ -81,7 +85,7 @@ function backdrop() {
           vec3 p = cameraPosition + r * (4.0 + 5.0 * float(i));
           float depth = surface - p.y;
           if (depth < 0.0) break;
-          sum += ripples((p.xz + depth * vec2(0.38, 0.2)) * 0.32) * exp(-depth / clarity);
+          sum += ripples((p.xz + depth * vec2(0.38, 0.2)) * 0.32) * latitude(p.x) * exp(-depth / clarity);
         }
         return sum / 7.0;
       }
@@ -113,7 +117,7 @@ function surface() {
       varying vec3 place;
       void main() {
         float glint = ripples(place.xz * 0.5) + 0.5 * ripples(place.zx * 1.3 + 7.0);
-        vec3 tone = waterAt(surface) * 1.3 + glint * (brightness * vec3(0.22, 0.42, 0.42) + vec3(0.02, 0.035, 0.05));
+        vec3 tone = waterAt(place) * 1.3 + glint * (brightness * latitude(place.x) * vec3(0.22, 0.42, 0.42) + vec3(0.02, 0.035, 0.05));
         float far = smoothstep(focal * 0.5, focal + sight * 1.6, length(place - cameraPosition));
         float cover = cameraPosition.y > surface || enclosed > 0.5 ? 0.18 : 0.9 * (1.0 - far);
         gl_FragColor = vec4(tone, cover);
@@ -139,7 +143,7 @@ function tank() {
     fragmentShader: `${WATER}
       varying vec3 place;
       void main() {
-        gl_FragColor = vec4(waterAt(place.y), 1.0);
+        gl_FragColor = vec4(waterAt(place), 1.0);
         ${DITHER}
       }`,
   }));
@@ -157,11 +161,11 @@ function snow() {
     depthWrite: false,
     vertexShader: `${WATER}
       varying float alpha;
-      varying float height;
+      varying vec3 place;
       void main() {
         vec3 p = position * 52.0 - vec3(0.0, clock * 0.22, 0.0) + sin(clock * 0.3 + position.zxy * 40.0) * 0.4;
         p = mod(p - center + 26.0, 52.0) - 26.0 + center;
-        height = p.y;
+        place = p;
         alpha = p.y > surface || p.y < 0.0 ? 0.0 : 0.55 * (1.0 - haze(p));
         vec4 view = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * view;
@@ -169,10 +173,10 @@ function snow() {
       }`,
     fragmentShader: `${WATER}
       varying float alpha;
-      varying float height;
+      varying vec3 place;
       void main() {
         float r = length(gl_PointCoord - 0.5);
-        gl_FragColor = vec4(waterAt(height) * 2.6 + 0.03, alpha * smoothstep(0.5, 0.15, r));
+        gl_FragColor = vec4(waterAt(place) * 2.6 + 0.03, alpha * smoothstep(0.5, 0.15, r));
         #include <colorspace_fragment>
       }`,
   }));

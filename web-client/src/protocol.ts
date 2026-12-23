@@ -14,8 +14,8 @@ export function normalizeOrganismDetail(detail: ApiOrganismDetail): OrganismDeta
 
 export function normalizeTickDelta(delta: ApiTickDelta): TickDelta {
   const vitals = delta.vitals.map(
-    ([id, energy, health, damage, plants, prey, offspring, thrust, mouth, lure, pull]) => ({
-      id, energy, health, thrust, mouth, lure, pull,
+    ([id, energy, health, damage, plants, prey, offspring, thrust, mouth, lure, pull, calling]) => ({
+      id, energy, health, thrust, mouth, lure, pull, calling,
       damage_taken_last_turn: damage,
       consumptions_count: plants + prey,
       plant_consumptions_count: plants,

@@ -7,12 +7,18 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 const MATING_REACH: f32 = 3.0;
+const RIPE: f32 = 1.5;
+const BUDDING: f32 = 3.0;
 
 pub struct Splitting;
 
 impl parts::Reproduction for Splitting {
-    fn ripe(parent: &OrganismState) -> bool {
-        parent.energy >= 2.0 * parent.genome.body().body_mass as f32
+    fn reserve(parent: &OrganismState) -> f32 {
+        RIPE * parent.genome.body().body_mass as f32
+    }
+
+    fn buds(parent: &OrganismState) -> bool {
+        parent.energy >= BUDDING * parent.genome.body().body_mass as f32
     }
 
     fn site(parent: &OrganismState, space: &Space) -> Option<Vec3> {

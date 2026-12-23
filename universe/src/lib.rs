@@ -137,7 +137,7 @@ impl Neurogenesis {
 
     pub fn reproduction_ready(&self, world: &World, organism: &OrganismState) -> bool {
         Reproduction::site(organism, world.space()).is_some()
-            && Reproduction::mate(organism, world).is_some()
+            && (Reproduction::buds(organism) || Reproduction::mate(organism, world).is_some())
     }
 
     fn settle_founders(&self, world: &mut World, founders: &[Genome]) {

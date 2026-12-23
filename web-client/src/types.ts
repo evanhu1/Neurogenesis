@@ -112,6 +112,7 @@ export type Act = {
   mouth: MouthAction | null;
   lure: Signal | null;
   pull: number;
+  calling: boolean;
 };
 
 export type WorldOrganismState = Act & {
@@ -141,7 +142,9 @@ export type ApiOrganismState = WorldOrganismState & {
   lifecycle: LifecycleGenes;
   gut: number;
   stamina: number;
+  reserve: number;
   traits: TraitValue[];
+  instincts: string[];
   network: BrainState | null;
   genome: Genome;
 };
@@ -171,7 +174,7 @@ export type MetricsSnapshot = {
   age_deaths_last_turn: number;
 };
 
-export type Sunlight = { hour: number; brightness: number; surface: number; clarity: number };
+export type Sunlight = { hour: number; brightness: number; surface: number; clarity: number; width: number };
 
 export type WorldSnapshot = {
   turn: number;
@@ -250,6 +253,7 @@ export type ApiVitals = [
   mouth: MouthAction | null,
   lure: Signal | null,
   pull: number,
+  calling: boolean,
 ];
 
 export type ApiTickDelta = {
@@ -422,6 +426,10 @@ export type GenomeView = Partial<GenomeDrift> & {
   population: number;
   genes: Record<string, GenomeGeneStat>;
 };
+
+export type SharedInstinct = { says: string; share: number; weight: number };
+export type GuildInstincts = { guild: string; living: number; instincts: SharedInstinct[] };
+export type InstinctsView = { turn: number; guilds: GuildInstincts[] };
 
 export const SERIES_COLUMNS = [
   'population',

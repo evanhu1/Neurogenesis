@@ -42,7 +42,7 @@ export class Trails {
           vec3 p = nearest(tail) + stride * along;
           vec3 eye = cameraPosition - p;
           float pixel = length(eye) / pixels;
-          float thick = clamp(ink.w * (0.3 + 0.7 * life), 0.8 * pixel, 2.6 * pixel);
+          float thick = clamp(ink.w * (0.3 + 0.7 * life), 0.8 * pixel, 60.0 * ink.w * pixel);
           p += normalize(cross(stride, eye)) * position.y * thick;
           across = position.y;
           tone = vec4(ink.rgb, 0.85 * life * (1.0 - haze(p)) * smoothstep(0.35, 0.7, length(eye) / focal));

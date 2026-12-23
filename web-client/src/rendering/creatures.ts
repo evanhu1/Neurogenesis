@@ -135,11 +135,43 @@ export function skin(glow: number) {
       void main() {
         vec3 n = normalize(gl_FrontFacing ? outward : -outward);
         vec3 eye = normalize(cameraPosition - place);
-        float daylight = brightness * exp(min(place.y - surface, 0.0) / clarity);
+        float daylight = brightness * latitude(place.x) * exp(min(place.y - surface, 0.0) / clarity);
         float sky = 0.5 + 0.5 * n.y;
         float rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 2.2);
         vec3 lit = tone * (glow + 0.34 * sky + 0.6 * daylight * sky + 0.75 * rim);
         gl_FragColor = vec4(veil(lit, place), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+export function calls() {
+  return new THREE.ShaderMaterial({
+    uniforms: water,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `${WATER}
+      attribute vec2 motion;
+      varying vec3 tone;
+      varying vec2 across;
+      varying float girth;
+      void main() {
+        float age = fract(motion.x + 0.4 * clock);
+        float reach = motion.y * age;
+        vec4 at = viewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        across = position.xy;
+        girth = min(0.4, max(0.03, 1.2 * -at.z / pixels) / reach);
+        tone = 0.45 * instanceColor * pow(1.0 - age, 1.5) * (1.0 - haze((instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
+        gl_Position = projectionMatrix * (at + vec4(position.xy * reach, 0.0, 0.0));
+      }`,
+    fragmentShader: `
+      varying vec3 tone;
+      varying vec2 across;
+      varying float girth;
+      void main() {
+        float ring = max(0.0, 1.0 - abs(length(across) - 1.0 + girth) / girth);
+        gl_FragColor = vec4(tone * ring, 1.0);
         #include <colorspace_fragment>
       }`,
   });

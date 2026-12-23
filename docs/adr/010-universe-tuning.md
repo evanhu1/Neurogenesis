@@ -37,11 +37,11 @@ reproduction, its own group of constants.
 
 | Part | Decides | Today | Constants |
 | --- | --- | --- | --- |
-| Environment | World size, sunlight, vents, blooms of plankton, what a body leaves behind | `Sea` | `environment` |
+| Environment | World size, sunlight by hour, depth and latitude, vents, blooms of plankton, what a body leaves behind | `Sea` | `environment` |
 | Genome | Founders, valid genomes, body, diet and scent, the traits reports show | `OrganismGenome` | `genome` |
-| Organism | Living costs, sensing, steering, stamina, digesting, healing, biting | `kernel::Organism` | `organism` |
+| Organism | Living costs, sensing, steering, leaping, stamina, digesting, healing, biting | `kernel::Organism` | `organism` |
 | Brain | Senses in, five motor drives and five wants out; learning; upkeep | `BrainState` | `brain` |
-| Reproduction | When to breed, with whom, where, the energy given, how genes mix | `Splitting` | none |
+| Reproduction | When to breed, with whom or alone, where, the energy given, how genes mix | `Splitting` | none |
 | Mutation | How a genome changes at birth | `MutationRates` | `mutation` |
 
 [`lib.rs`](../../universe/src/lib.rs) names the type that fills each part, and
@@ -95,7 +95,7 @@ a program when no other has both higher richness and fewer bytes.
 
 1. Read the log below. Choose one change to `universe/src`.
 2. Run `cargo test -p universe`, then `cargo cli score --vs main --note "..."`.
-3. Look at a world with `show` and `kinds` to learn why the score moved.
+3. Look at a world with `show`, `kinds` and `instincts` to learn why the score moved.
 4. Repeat a gain on fresh seeds, such as `--seeds 9-24`, before believing it.
 5. Commit a program worth keeping and add its row to the log. Log failures too.
    `cargo cli log` has every run, including those never committed.
@@ -127,3 +127,4 @@ gain that comes with a boom as unproven. A score can be negative.
 | Changeable settings | 1–8 | 1,500 | 2.5 | 114,698 | Same behavior; `run --set` needs one more method |
 | Early ocean | 1–8 | 1,500 | 0.0 | 137,928 | Smell, wake and light replace eyes, and neighbors of like scent mix genes. Escape reactions evolve by turn 24,000, but a generation takes 240 turns, too long for a new kind to prove itself in 1,500 |
 | Blooms and courtship | 1–8 | 1,500 | 0.0 | 142,101 | Plankton drifts in short-lived blooms, midday sun burns, sprinting tires, and two willing parents make a child. Hunters and grazers now split into species, but by turn 100,000 their minds shrink to two to four reflexes |
+| Leaps and latitudes | 1–8 | 1,500 | 0.0 | 143,744 | Small bodies can leap from danger. The sun burns only above a safe depth and is strongest at the equator, where most blooms grow. A well-fed loner can bud. Alarm scents from dead or startled kin were tried and dropped: false alarms dulled the response to real hunters |

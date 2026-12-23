@@ -100,19 +100,18 @@ function Motors({ organism }: { organism: OrganismState }) {
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-mist">Mouth and reproduction show the chance of an attempt this turn. Breeding also needs energy and a willing partner close by.</p>
+      <p className="mt-2 text-xs text-mist">Mouth and reproduction show the chance of an attempt this turn. Breeding also needs energy, and a willing partner close by. An organism with twice that energy can bud alone.</p>
     </Section>
   );
 }
 
 function Details({ organism }: { organism: OrganismState }) {
-  const { lifecycle, network } = organism;
-  const reserve = 2 * lifecycle.body_mass;
+  const { lifecycle, network, reserve, instincts } = organism;
   return (
     <>
       <div className="space-y-3.5">
         <Meter label="Energy" value={organism.energy} max={reserve} color="bg-foam"
-          note={organism.reproduction_ready ? 'Beside a willing partner' : organism.energy < reserve ? 'Can breed when full' : 'Calling for a partner'} />
+          note={organism.reproduction_ready ? 'Ready to breed' : organism.energy < reserve ? 'Can breed when full' : 'Calling for a partner'} />
         <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-foam" />
         <Meter label="Stamina" value={100 * organism.stamina} max={100} color="bg-foam" />
         <Meter label="Food in the gut" value={organism.gut} max={organism.max_health} color="bg-foam" />
@@ -123,6 +122,13 @@ function Details({ organism }: { organism: OrganismState }) {
         ['Bites of plankton', int(organism.plant_consumptions_count)],
         ['Bites of flesh', int(organism.prey_consumptions_count)],
       ]} />
+      {instincts.length > 0 && (
+        <Section title="Instincts">
+          <ul className="space-y-1.5">
+            {instincts.map((says) => <li key={says} className="first-letter:uppercase">{says}</li>)}
+          </ul>
+        </Section>
+      )}
       <Senses organism={organism} />
       <Motors organism={organism} />
       {network && <BrainView id={organism.id} network={network} />}

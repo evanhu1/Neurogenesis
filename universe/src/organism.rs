@@ -1,3 +1,4 @@
+use crate::genome::MIN_BODY_MASS;
 use crate::parts::{
     self, bounded, turn, ActionType, Brain as _, Choice, Constants, Drives, FoodKind, Genome as _,
     Life, LifecycleGenes, Limits, MotorCommand, MouthAction, Presence, Reproduction as _,
@@ -24,10 +25,12 @@ const STEERING_GAIN: f32 = 8.0;
 const STILL_WAKE: f32 = 0.1;
 pub(crate) const GAPE: f32 = 0.7;
 const EVASION: f32 = 10.0;
+const LEAP: f32 = 2.0;
 const EXERTION: f32 = 0.15;
 const BREATH: f32 = 0.05;
 const TIRED: f32 = 0.4;
-const SUNBURN: f32 = 0.08;
+const SUNBURN: f32 = 1.0;
+const SHADE: f32 = 0.3;
 const FLAVOR: f32 = 0.5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -179,7 +182,8 @@ impl parts::Organism for OrganismState {
         let vigor = vigor(self);
         let breath = self.life.stamina + BREATH - EXERTION * thrust.powi(3);
         self.life.stamina = breath.clamp(0.0, 1.0);
-        thrust * vigor * self.life.length.min(1.0)
+        let length = self.life.length;
+        vigor * (thrust * length.min(1.0) + leap(length) * thrust.powi(8))
     }
 
     fn rest(&mut self) {
@@ -203,7 +207,8 @@ impl parts::Organism for OrganismState {
     }
 
     fn burn(&mut self, light: f32) {
-        self.hit(SUNBURN * light * light * self.life.max_health);
+        let glare = (light - SHADE).max(0.0);
+        self.hit(SUNBURN * glare * glare * self.life.max_health);
     }
 
     fn eat(&mut self, kind: FoodKind, energy: f32) {
@@ -267,6 +272,14 @@ impl parts::Organism for OrganismState {
             motor_energy_cost: settings.motor_energy_cost,
         }
     }
+}
+
+fn leap(length: f32) -> f32 {
+    LEAP * (length.powi(-2) - 1.0).max(0.0)
+}
+
+pub(crate) fn top_speed() -> f32 {
+    1.0 + leap((MIN_BODY_MASS as f32 / REFERENCE_MASS).cbrt())
 }
 
 fn vigor(o: &OrganismState) -> f32 {

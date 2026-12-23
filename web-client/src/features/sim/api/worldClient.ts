@@ -9,6 +9,7 @@ import type {
   FindResult,
   GenomeView,
   GenerationsView,
+  InstinctsView,
   ScorecardView,
   SeriesColumn,
   StreamControl,
@@ -76,6 +77,7 @@ export const worldClient = {
   getEco: (name: string) => request<EcoView>(worldPath(name, 'eco')),
   getGenerations: (name: string) => request<GenerationsView>(worldPath(name, 'generations')),
   getGenome: (name: string) => request<GenomeView>(worldPath(name, 'genome')),
+  getInstincts: (name: string) => request<InstinctsView>(worldPath(name, 'instincts')),
   getTimeseries: (name: string, cols?: readonly SeriesColumn[], last?: number) =>
     request<TimeseriesData>(worldPath(name, 'timeseries', {
       cols: cols?.length ? cols.join(',') : undefined,

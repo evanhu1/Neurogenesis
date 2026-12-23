@@ -16,6 +16,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/worlds/{name}/genome",
             plain(|ctx, out| views::genome(ctx, None, out)),
         )
+        .route(
+            "/worlds/{name}/instincts",
+            plain(|ctx, out| views::instincts(ctx, None, out)),
+        )
         .route("/worlds/{name}/timeseries", get(read_timeseries))
         .route("/worlds/{name}/life/{id}", get(read_life))
         .route("/worlds/{name}/brain/{id}", get(read_brain))

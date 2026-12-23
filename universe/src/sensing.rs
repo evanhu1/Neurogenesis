@@ -13,6 +13,7 @@ const RANGE: f32 = 9.0;
 const CALL_RANGE: f32 = 25.0;
 const PLUME: f32 = 0.1;
 const PLUME_REACH: f32 = 25.0;
+const VENT_PLUME: f32 = 0.01;
 const STRONG_SCENT: f32 = 30.0;
 const STRONG_WAKE: f32 = 0.05;
 const STRANGENESS: f32 = 4.0;
@@ -50,9 +51,11 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
     } else {
         *forage
     };
-    for patch in around.patches {
+    let blooms = around.blooms.iter().map(|bloom| (bloom, PLUME));
+    let vents = around.vents.iter().map(|vent| (vent, VENT_PLUME));
+    for (patch, plume) in blooms.chain(vents) {
         let source = shortest(patch - o.position, around.width);
-        let strongest = PLUME * (-source.length() / PLUME_REACH).exp();
+        let strongest = plume * (-source.length() / PLUME_REACH).exp();
         if strongest > food.strongest {
             food.source = source;
             food.strongest = strongest;

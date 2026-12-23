@@ -5,7 +5,7 @@ import {
 } from '../types';
 import { INTENTS, SIGNAL_COLORS, intentOf, isHunter, type Intent } from '../ui/intent';
 import { findOrganism } from '../world';
-import { arrow, Batch, grazer, hunter, plankton, remains, skin } from './creatures';
+import { arrow, Batch, calls, grazer, hunter, plankton, remains, skin } from './creatures';
 import { Trails } from './trails';
 import { Vents } from './vents';
 import { Water, water } from './water';
@@ -37,6 +37,7 @@ const OUTSIDE = new THREE.Vector3(0.5, 0.16, 1).normalize();
 const FULL_PLANT = 300;
 const PLACE = 10;
 const SEAFLOOR = 14;
+const CALL_REACH = 3;
 
 const intentColors = Object.fromEntries(Object.entries(INTENTS)
   .map(([intent, { color }]) => [intent, new THREE.Color(color)])) as Record<Intent, THREE.Color>;
@@ -67,6 +68,7 @@ export class WorldRenderer {
   private readonly plants = new Batch(this.scene, plankton(), skin(0.12));
   private readonly carrion = new Batch(this.scene, remains(), skin(0.2));
   private readonly arrows = new Batch(this.scene, arrow(), skin(1));
+  private readonly calls = new Batch(this.scene, new THREE.PlaneGeometry(2, 2), calls());
   private readonly trails = new Trails(this.scene);
   private readonly vents = new Vents(this.scene);
   private readonly bounds = new THREE.LineSegments(
@@ -187,7 +189,9 @@ export class WorldRenderer {
       if (!from || from.position === o.position) continue;
       this.position.fromArray(from.position);
       locate(this.temp, o.position, this.position, world.width).sub(this.position);
-      this.trails.add(this.position, this.temp, intentColors[intentOf(o)], 0.03 + 0.02 * o.length, world.turn);
+      const dash = THREE.MathUtils.smoothstep(o.thrust, 0.85, 1);
+      this.color.copy(intentColors[intentOf(o)]).lerp(PALE, 0.6 * dash);
+      this.trails.add(this.position, this.temp, this.color, (0.03 + 0.02 * o.length) * (1 + dash), world.turn);
       if (o.damage_taken_last_turn > 0) this.burst(from.position, 0.7, world.turn);
     }
     const seen = this.newestFood;
@@ -370,6 +374,7 @@ export class WorldRenderer {
     this.grazers.begin(world.organisms.length);
     this.hunters.begin(world.organisms.length);
     this.arrows.begin(SIGNALS.length);
+    this.calls.begin(world.organisms.length);
     this.ring.visible = false;
     this.pickCount = 0;
     this.drawnOrganisms = world.organisms;
@@ -391,12 +396,14 @@ export class WorldRenderer {
         if (o.id === this.hoverId || focused) this.color.lerp(PALE, 0.3);
         this.matrix.compose(this.position, this.direction, this.size.setScalar(radius));
         (isHunter(o) ? this.hunters : this.grazers).add(this.matrix, this.color, 9 * clock + o.id * 2.4, 0.12 + 0.75 * thrust);
+        if (o.calling && !this.overview) this.calls.add(this.matrix, intentColors.court, o.id * 0.37, CALL_REACH);
         if (focused) this.select(radius);
       }
     }
     this.grazers.end();
     this.hunters.end();
     this.arrows.end();
+    this.calls.end();
   }
 
   private select(radius: number) {
@@ -487,7 +494,7 @@ export class WorldRenderer {
     this.controls.removeEventListener('change', this.invalidate);
     this.controls.removeEventListener('start', this.interruptZoom);
     this.controls.dispose();
-    for (const part of [this.grazers, this.hunters, this.plants, this.carrion, this.arrows, this.trails, this.vents, this.sea]) {
+    for (const part of [this.grazers, this.hunters, this.plants, this.carrion, this.arrows, this.calls, this.trails, this.vents, this.sea]) {
       part.dispose();
     }
     for (const lines of [this.bounds, this.ring]) {

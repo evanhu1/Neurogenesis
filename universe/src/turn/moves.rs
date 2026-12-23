@@ -1,4 +1,5 @@
 use super::*;
+use crate::organism::top_speed;
 use kernel::vectorized;
 
 pub(super) fn travel(from: Vec3, to: Vec3, desired: Vec3, width: f32) -> Vec3 {
@@ -9,7 +10,8 @@ pub(super) fn travel(from: Vec3, to: Vec3, desired: Vec3, width: f32) -> Vec3 {
 
 pub(super) fn sweep(travel: Vec3, width: f32) -> f32 {
     let slack = 2.0 * f32::EPSILON * width;
-    (travel.length() + 1.001).min(2.0) + 2.0 * ORGANISM_RADIUS + slack
+    let rival = 1.001 * top_speed();
+    (travel.length() + rival).min(2.0 * rival) + 2.0 * ORGANISM_RADIUS + slack
 }
 
 impl Neurogenesis {
