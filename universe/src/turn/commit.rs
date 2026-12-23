@@ -1,7 +1,6 @@
 use super::lifecycle::leave_corpse;
 use super::*;
 use crate::organism::grip;
-use kernel::Vec4;
 
 const CLEAN_BITE: f32 = 0.9;
 
@@ -98,7 +97,7 @@ impl Neurogenesis {
         let organisms = world.organisms();
         let (hunter, victim) = (&organisms[predator], &organisms[prey]);
         let luck = deterministic_predation_sample(world.seed(), world.turn(), hunter.id, victim.id);
-        let grip = grip(Vec4::splat(victim.life.health / hunter.life.max_health)).x;
+        let grip = grip(victim.life.health / hunter.life.max_health);
         let lunge = hunter.lunge();
         if luck >= grip * lunge / (lunge + victim.dodge()) {
             return false;

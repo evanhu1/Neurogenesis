@@ -86,7 +86,6 @@ pub struct SynapseEdge {
     pub post_neuron_id: NeuronId,
     pub weight: f32,
     pub eligibility: f32,
-    pub pending_coactivation: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

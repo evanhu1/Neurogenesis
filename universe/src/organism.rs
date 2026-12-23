@@ -1,12 +1,12 @@
 use crate::parts::{
     self, bounded, turn, ActionType, Brain as _, Choice, Constants, Drives, FoodKind, Genome as _,
-    Life, Limits, MotorCommand, MouthAction, Presence, Surroundings, REFERENCE_MASS,
+    Life, Limits, MotorCommand, MouthAction, Presence, Surroundings, Thing, REFERENCE_MASS,
 };
 #[cfg(feature = "profiling")]
 use crate::profiling;
-use crate::sensing::sense;
+use crate::sensing::{sense, Traces};
 use crate::{Brain, Genome, OrganismState, Settings};
-use kernel::{EntityId, RgbColor, Vec3, Vec4};
+use kernel::{RgbColor, Vec3};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
@@ -21,7 +21,7 @@ const STANDING: f32 = 0.2;
 const HEALTH_REGEN_FRACTION: f32 = 0.10;
 const STEERING_GAIN: f32 = 4.0;
 const STILL_WAKE: f32 = 0.4;
-const GAPE: f32 = 0.7;
+pub(crate) const GAPE: f32 = 0.7;
 const EVASION: f32 = 10.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -97,12 +97,12 @@ impl parts::Organism for OrganismState {
     fn decide(
         &mut self,
         around: &Surroundings,
+        traces: &Traces,
         settings: &Settings,
         scratch: &mut Scratch,
         key: u64,
     ) -> Choice {
-        let touched = Self::limits(&settings.organism).touched(self, around.space);
-        let (senses, smells) = sense(self, around, touched);
+        let (senses, smells) = sense(self, around, traces);
         self.life.smells = smells;
         let drives = if settings.organism.force_random_actions {
             random_drives(key)
@@ -142,7 +142,7 @@ impl parts::Organism for OrganismState {
                 }),
                 reproduce: false,
             },
-            food_in_reach: matches!(touched, Some(EntityId::Item(_))),
+            food_in_reach: matches!(around.touched(traces), Some(Thing::Food(_))),
         }
     }
 
@@ -151,19 +151,21 @@ impl parts::Organism for OrganismState {
         let mass = genes.body_mass as f32;
         let stir = STILL_WAKE + self.life.last_motors.thrust.powi(2);
         Presence {
-            id: self.id,
             position: self.position,
+            reach: INTERACTION_REACH * self.life.length,
             mass,
+            grazing: genes.digests(FoodKind::Plant),
             appetite: genes.digests(FoodKind::Corpse),
             scent: blend(genes.scent),
             wake: stir * mass / REFERENCE_MASS,
             blood: self.life.max_health - self.life.health,
             heading: self.facing.forward(),
+            sociable: self.life.drives[ActionType::WantKin.index()] > 0.0,
         }
     }
 
     fn swim(&self, thrust: f32) -> f32 {
-        thrust * self.genome.body().length().min(1.0)
+        thrust * self.life.length.min(1.0)
     }
 
     fn rest(&mut self) {
@@ -181,7 +183,7 @@ impl parts::Organism for OrganismState {
         let genes = self.genome.body();
         let rate = PLANT_DIGESTION * genes.digests(FoodKind::Plant)
             + FLESH_DIGESTION * genes.digests(FoodKind::Corpse);
-        let digested = (rate * genes.length().powi(2)).min(self.life.gut);
+        let digested = (rate * self.life.length.powi(2)).min(self.life.gut);
         self.life.gut -= digested;
         self.energy += digested;
     }
@@ -195,7 +197,7 @@ impl parts::Organism for OrganismState {
     }
 
     fn mouthful(&self) -> f32 {
-        let gape = MOUTHFUL * self.genome.body().length().powi(2);
+        let gape = MOUTHFUL * self.life.length.powi(2);
         let slowness = 1.0 - self.life.last_motors.thrust;
         (gape * slowness).min(self.room())
     }
@@ -249,9 +251,8 @@ impl parts::Organism for OrganismState {
     }
 }
 
-pub(crate) fn grip(relative_mass: Vec4) -> Vec4 {
-    let strain = (relative_mass / GAPE) * (relative_mass / GAPE);
-    Vec4::ONE / (Vec4::ONE + strain * strain)
+pub(crate) fn grip(relative_mass: f32) -> f32 {
+    1.0 / (1.0 + (relative_mass / GAPE).powi(4))
 }
 
 pub(crate) fn blend(scent: RgbColor) -> Vec3 {

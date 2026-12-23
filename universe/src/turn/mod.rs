@@ -9,10 +9,10 @@ use crate::organism::{mix_u64, motor_sample};
 #[cfg(feature = "instrumentation")]
 use crate::parts::ActionRecord;
 use crate::parts::{
-    ActionType, Choice, Environment as _, Food, FoodKind, Genome as _, Limits, MetricsSnapshot,
+    ActionType, Choice, Environment as _, FoodKind, Genome as _, Limits, MetricsSnapshot,
     MouthAction, Organism as _, Presence, Reproduction as _, Surroundings,
 };
-use crate::vicinity::Vicinity;
+use crate::sensing::Nerves;
 #[cfg(feature = "profiling")]
 use crate::{profiling, profiling::TurnPhase};
 use crate::{Environment, Neurogenesis, OrganismState, Reproduction, World};
@@ -51,8 +51,7 @@ struct Course {
 pub(crate) struct TurnScratch {
     ids: Vec<OrganismId>,
     bodies: Vec<Presence>,
-    near_bodies: Vicinity<{ Presence::TRAITS }>,
-    near_foods: Vicinity<{ FoodKind::COUNT }>,
+    nerves: Nerves,
     courses: Vec<Course>,
     move_candidates: Vec<(f32, usize)>,
     accepted: Vec<bool>,

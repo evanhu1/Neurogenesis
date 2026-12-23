@@ -50,7 +50,6 @@ pub(super) fn valid_layout(brain: &BrainState) -> bool {
                 edge.pre_neuron_id == pre
                     && edge.weight.is_finite()
                     && edge.eligibility.is_finite()
-                    && edge.pending_coactivation.is_finite()
                     && if i < split {
                         edge.post_neuron_id.inter_index(count).is_some()
                     } else {

@@ -1,4 +1,4 @@
-use crate::{EntityId, Item, ItemId, Organism, RgbColor, Vec3, ITEM_RADIUS, ORGANISM_RADIUS};
+use crate::{EntityId, Item, ItemId, Organism, Vec3, ITEM_RADIUS, ORGANISM_RADIUS};
 
 #[macro_export]
 macro_rules! vectorized {
@@ -28,7 +28,6 @@ pub(crate) struct Body {
     pub kind: EntityId,
     pub position: Vec3,
     pub radius: f32,
-    pub color: RgbColor,
 }
 
 impl Body {
@@ -37,7 +36,6 @@ impl Body {
             kind: EntityId::Organism(o.id),
             position: o.position,
             radius: ORGANISM_RADIUS,
-            color: o.color,
         }
     }
 
@@ -46,7 +44,6 @@ impl Body {
             kind: EntityId::Item(item.id),
             position: item.position,
             radius: ITEM_RADIUS,
-            color: item.color,
         }
     }
 }
@@ -100,12 +97,6 @@ pub struct Traits {
     pub radius: f32,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct Look {
-    color: [f32; 3],
-    item: bool,
-}
-
 const LANES: usize = 8;
 type Lanes = [f32; LANES];
 
@@ -117,7 +108,6 @@ pub struct Space {
     stride: usize,
     starts: Vec<u32>,
     positions: [Vec<f32>; 3],
-    looks: Vec<Look>,
     traits: Vec<Traits>,
     pub(crate) len: usize,
 }
@@ -197,18 +187,6 @@ impl Iterator for Spans<'_> {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct Nearby {
-    lanes: [Vec<f32>; 3],
-    slots: Vec<u32>,
-    hits: Vec<u32>,
-    pub count: usize,
-    pub offsets: [Vec<f32>; 3],
-    pub distances: Vec<f32>,
-    pub colors: [Vec<f32>; 3],
-    pub item: bool,
-}
-
 #[inline(always)]
 fn offsets(column: &Lanes, center: f32, shift: f32) -> Lanes {
     let mut offsets = [0.0; LANES];
@@ -256,7 +234,6 @@ impl Space {
             stride: 0,
             starts: vec![0; (side as usize).pow(2) * (side as usize + 1)],
             positions: Default::default(),
-            looks: Vec::new(),
             traits: Vec::new(),
             len: 0,
         }
@@ -281,7 +258,6 @@ impl Space {
             stride,
             starts: self.starts.clone(),
             positions: std::array::from_fn(|_| vec![0.0; rows * stride]),
-            looks: vec![Look::default(); rows * stride],
             traits: vec![empty; rows * stride],
             ..*self
         };
@@ -289,7 +265,6 @@ impl Space {
             let (from, to) = (row * self.stride, row * stride);
             let filled = self.filled(row);
             space.traits[to..to + filled].copy_from_slice(&self.traits[from..from + filled]);
-            space.looks[to..to + filled].copy_from_slice(&self.looks[from..from + filled]);
             for (new, old) in space.positions.iter_mut().zip(&self.positions) {
                 new[to..to + filled].copy_from_slice(&old[from..from + filled]);
             }
@@ -303,13 +278,11 @@ impl Space {
     }
 
     fn body(&self, slot: usize) -> Body {
-        let [r, g, b] = self.looks[slot].color;
         let Traits { kind, radius } = self.traits[slot];
         Body {
             kind,
             position: Vec3::from_array(self.positions.each_ref().map(|axis| axis[slot])),
             radius,
-            color: RgbColor { r, g, b },
         }
     }
 
@@ -349,11 +322,6 @@ impl Space {
             axis.copy_within(slot..end, slot + 1);
             axis[slot] = value;
         }
-        self.looks.copy_within(slot..end, slot + 1);
-        self.looks[slot] = Look {
-            color: [body.color.r, body.color.g, body.color.b],
-            item: matches!(body.kind, EntityId::Item(_)),
-        };
         self.traits.copy_within(slot..end, slot + 1);
         self.traits[slot] = Traits {
             kind: body.kind,
@@ -373,7 +341,6 @@ impl Space {
         for axis in &mut self.positions {
             axis.copy_within(slot + 1..end, slot);
         }
-        self.looks.copy_within(slot + 1..end, slot);
         self.traits.copy_within(slot + 1..end, slot);
         for start in self.later_starts(row, x) {
             *start -= 1;
@@ -518,10 +485,6 @@ impl Space {
         false
     }
 
-    pub fn gather(&self, center: Vec3, distance: f32, exclude: EntityId, nearby: &mut Nearby) {
-        gather(self, center, distance, exclude, nearby);
-    }
-
     pub fn blocked(&self, position: Vec3, radius: f32) -> bool {
         blocked(self, position, radius)
     }
@@ -535,89 +498,6 @@ impl Space {
         let forward = viewer.facing.forward();
         let exclude = EntityId::Organism(viewer.id);
         nearest_ahead(self, viewer.position, forward, exclude, reach, cos_squared)
-    }
-}
-
-vectorized! {
-    fn gather(space: &Space, center: Vec3, distance: f32, exclude: EntityId, nearby: &mut Nearby) {
-        let radius2 = distance * distance;
-        let Nearby { lanes: scratch, slots, hits, count, offsets: out, distances, colors, item } =
-            nearby;
-        let capacity = space.len + LANES;
-        if hits.len() < capacity {
-            hits.resize(capacity, 0);
-            slots.resize(capacity, 0);
-            distances.resize(capacity, 0.0);
-            for column in scratch.iter_mut().chain(out.iter_mut()).chain(colors.iter_mut()) {
-                column.resize(capacity, 0.0);
-            }
-        }
-
-        let spans = space.spans(center, distance);
-        let whole = spans.whole;
-        let positions = space.positions.each_ref().map(Vec::as_slice);
-        let center = center.to_array();
-        let mut filled = 0;
-        for Span { start, end, shift } in spans {
-            let (mut from, mut to) = (start, filled);
-            filled += end - start;
-            while from < end {
-                for axis in 0..3 {
-                    let positions = lanes(positions[axis], from);
-                    let moved = if whole {
-                        wrapped_offsets(positions, center[axis], space.width)
-                    } else {
-                        offsets(positions, center[axis], shift[axis])
-                    };
-                    scratch[axis][to..to + LANES].copy_from_slice(&moved);
-                }
-                let slots: &mut [u32; LANES] = (&mut slots[to..to + LANES]).try_into().unwrap();
-                for (i, slot) in slots.iter_mut().enumerate() {
-                    *slot = (from + i) as u32;
-                }
-                from += LANES;
-                to += LANES;
-            }
-        }
-
-        let [x, y, z] = scratch.each_ref().map(|column| &column[..filled]);
-        let slots = &slots[..filled];
-        let d2 = &mut distances[..filled];
-        for i in 0..filled {
-            d2[i] = x[i] * x[i] + y[i] * y[i] + z[i] * z[i];
-        }
-        let mut found = 0;
-        for (i, &d2) in d2.iter().enumerate() {
-            hits[found] = i as u32;
-            found += usize::from(d2 <= radius2);
-        }
-        let own = hits[..found].iter().position(|&i| {
-            d2[i as usize] == 0.0 && space.traits[slots[i as usize] as usize].kind == exclude
-        });
-        if let Some(own) = own {
-            hits.copy_within(own + 1..found, own);
-            found -= 1;
-        }
-        *count = found;
-        let hits = &hits[..found];
-        for (from, to) in [x, y, z].into_iter().zip(out) {
-            for (to, &i) in to.iter_mut().zip(hits) {
-                *to = from[i as usize];
-            }
-        }
-        for (i, &hit) in hits.iter().enumerate() {
-            distances[i] = distances[hit as usize];
-        }
-        for distance in &mut distances[..found] {
-            *distance = distance.sqrt();
-        }
-        *item = false;
-        let [reds, greens, blues] = colors.each_mut().map(|column| &mut column[..found]);
-        for (i, &hit) in hits.iter().enumerate() {
-            let look = &space.looks[slots[hit as usize] as usize];
-            [reds[i], greens[i], blues[i]] = look.color;
-            *item |= look.item;
-        }
     }
 }
 

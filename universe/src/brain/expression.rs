@@ -102,7 +102,6 @@ fn runtime_edge_from_gene(gene: &SynapseGene) -> SynapseEdge {
         post_neuron_id: gene.post_neuron_id,
         weight: gene.weight,
         eligibility: 0.0,
-        pending_coactivation: 0.0,
     }
 }
 

@@ -7,37 +7,28 @@ impl Neurogenesis {
         let mut decisions = std::mem::take(&mut self.scratch.decisions);
         let limits = self.limits();
         let settings = &self.settings;
-        let TurnScratch {
-            bodies,
-            near_bodies,
-            near_foods,
-            ..
-        } = &mut self.scratch;
+        let TurnScratch { bodies, nerves, .. } = &mut self.scratch;
         bodies.clear();
         bodies.extend(world.organisms().iter().map(|o| o.presence()));
-        let (body, food) = (Presence::traits, scents);
-        near_bodies.chart(world.width(), bodies, |body| body.position, body);
-        near_foods.chart(world.width(), world.items(), |food| food.position, food);
+        let traces = nerves.trace(world.width(), bodies, world.items(), &limits);
         let turn = world.turn();
         let tick_key = world.seed() ^ turn.wrapping_mul(RNG_TURN_MIX);
         let (organisms, foods, space) = world.organisms_in_space();
         let around = Surroundings {
             sunlight: Environment::sunlight(&settings.environment, turn),
-            space,
             bodies,
             foods,
-            near_bodies,
-            near_foods,
         };
         #[cfg(feature = "profiling")]
         let brain_eval_started = Instant::now();
 
         organisms
             .par_iter_mut()
+            .zip(traces)
             .with_min_len(INTENT_PARALLEL_MIN_LEN)
-            .map_init(Scratch::default, |scratch, organism| {
+            .map_init(Scratch::default, |scratch, (organism, traces)| {
                 let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
-                let choice = organism.decide(&around, settings, scratch, key);
+                let choice = organism.decide(&around, traces, settings, scratch, key);
                 organism.life.damage_taken_last_turn = 0.0;
                 plan(organism, space, &limits, &choice, key)
             })
@@ -96,13 +87,6 @@ impl Neurogenesis {
     }
 }
 
-fn scents(food: &Food) -> [f32; FoodKind::COUNT] {
-    match food.kind {
-        FoodKind::Plant => [food.energy, 0.0],
-        FoodKind::Corpse => [0.0, food.energy],
-    }
-}
-
 fn rebound(facing: Orientation) -> Orientation {
     let ahead = facing.forward();
     let turned = Quat::from_rotation_arc(ahead, ahead * Vec3::new(1.0, -1.0, 1.0));
@@ -117,7 +101,7 @@ fn plan(
     key: u64,
 ) -> Decision {
     let command = choice.command;
-    let length = organism.genome.body().length();
+    let length = organism.life.length;
     let facing = organism
         .facing
         .steer(command.yaw / length, command.pitch / length);

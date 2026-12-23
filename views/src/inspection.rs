@@ -90,7 +90,7 @@ fn organism_json(ctx: &ReadCtx, o: &OrganismState) -> Value {
             "motors": rec.motors,
             "moved": rec.moved,
             "mouth_succeeded": rec.mouth_succeeded,
-            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost * o.genome.body().length().powi(2),
+            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost * o.life.length.powi(2),
             "reproduction_available": rec.reproduction_available,
             "food_in_reach": rec.food_in_reach,
             "prey_in_reach": rec.prey_in_reach,
@@ -369,7 +369,6 @@ fn brain_synapses(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) ->
                     "post": neuron_label(e.post_neuron_id),
                     "weight": round3(e.weight),
                     "eligibility": round3(e.eligibility),
-                    "pending": round3(e.pending_coactivation),
                 })
             })
             .collect();
@@ -381,12 +380,11 @@ fn brain_synapses(id: u64, b: &BrainState, fmt: Format, out: &mut impl Write) ->
     for e in &edges {
         writeln!(
             out,
-            "  {:<20} -> {:<14} weight={:>7.3} elig={:>7.3} pending={:>7.3}",
+            "  {:<20} -> {:<14} weight={:>7.3} elig={:>7.3}",
             neuron_label(e.pre_neuron_id),
             neuron_label(e.post_neuron_id),
             e.weight,
-            e.eligibility,
-            e.pending_coactivation
+            e.eligibility
         )?;
     }
     Ok(())

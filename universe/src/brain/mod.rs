@@ -85,10 +85,7 @@ impl parts::Brain for BrainState {
         if !settings.runtime_plasticity_enabled {
             return;
         }
-        let genes = &genome.plasticity;
-        let eta = settings.effective_eta(genes.hebb_eta_gain, age);
-        plasticity::compute_pending_coactivations(self, eta, scratch);
-        plasticity::apply_runtime_weight_updates(self, genes, age, settings);
+        plasticity::learn(self, &genome.plasticity, age, settings, scratch);
     }
 
     fn upkeep(&self) -> f32 {
@@ -131,7 +128,7 @@ pub(crate) fn fast_tanh(x: f32) -> f32 {
 pub struct BrainScratch {
     pub(crate) inter_inputs: Vec<f32>,
     pub(crate) prev_inter: Vec<f32>,
-    pub(crate) inter_activations: Vec<f32>,
+    pub(crate) inter_deviations: Vec<f32>,
 }
 
 impl BrainScratch {
@@ -139,7 +136,7 @@ impl BrainScratch {
         Self {
             inter_inputs: Vec::with_capacity(32),
             prev_inter: Vec::with_capacity(32),
-            inter_activations: Vec::with_capacity(32),
+            inter_deviations: Vec::with_capacity(32),
         }
     }
 

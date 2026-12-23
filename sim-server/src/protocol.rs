@@ -83,7 +83,7 @@ impl From<&universe::OrganismState> for WorldOrganismState {
             reproductions_count: organism.reproductions_count,
             color: organism.color,
             diet: organism.genome.body().diet,
-            length: organism.genome.body().length(),
+            length: organism.life.length,
             act: organism.into(),
         }
     }

@@ -1,6 +1,6 @@
-use crate::vicinity::Vicinity;
+pub use crate::sensing::Traces;
 use crate::{Brain as Mind, OrganismState, Settings, World};
-use kernel::{Data, EntityId, Item, ItemId, OrganismId, RgbColor, Space, Vec3};
+use kernel::{Data, EntityId, Item, OrganismId, RgbColor, Space, Vec3};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
@@ -75,6 +75,7 @@ pub trait Organism: Sized {
     fn decide(
         &mut self,
         around: &Surroundings,
+        traces: &Traces,
         settings: &Settings,
         scratch: &mut Self::Scratch,
         key: u64,
@@ -129,56 +130,35 @@ impl Sunlight {
 
 pub struct Surroundings<'a> {
     pub sunlight: Sunlight,
-    pub space: &'a Space,
     pub bodies: &'a [Presence],
     pub foods: &'a [Food],
-    pub near_bodies: &'a Vicinity<{ Presence::TRAITS }>,
-    pub near_foods: &'a Vicinity<{ FoodKind::COUNT }>,
 }
 
-impl Surroundings<'_> {
-    pub fn body(&self, id: OrganismId) -> Option<&Presence> {
-        let index = self.bodies.binary_search_by_key(&id, |body| body.id);
-        index.ok().map(|index| &self.bodies[index])
-    }
+pub enum Thing<'a> {
+    Body(&'a Presence),
+    Food(&'a Food),
+}
 
-    pub fn food(&self, id: ItemId) -> Option<&Food> {
-        let index = self.foods.binary_search_by_key(&id, |food| food.id);
-        index.ok().map(|index| &self.foods[index])
+impl<'a> Surroundings<'a> {
+    pub fn touched(&self, traces: &Traces) -> Option<Thing<'a>> {
+        let index = traces.touched? as usize;
+        let body = self.bodies.get(index).map(Thing::Body);
+        body.or_else(|| self.foods.get(index - self.bodies.len()).map(Thing::Food))
     }
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct Presence {
-    pub id: OrganismId,
     pub position: Vec3,
+    pub reach: f32,
     pub mass: f32,
+    pub grazing: f32,
     pub appetite: f32,
     pub scent: Vec3,
     pub wake: f32,
     pub blood: f32,
     pub heading: Vec3,
-}
-
-impl Presence {
-    pub const TRAITS: usize = 10;
-
-    pub fn traits(&self) -> [f32; Self::TRAITS] {
-        let [red, green, blue] = self.scent.to_array();
-        let [x, y, z] = self.heading.to_array();
-        [
-            self.mass,
-            self.appetite,
-            red,
-            green,
-            blue,
-            self.wake,
-            self.blood,
-            x,
-            y,
-            z,
-        ]
-    }
+    pub sociable: bool,
 }
 
 pub type Senses = [f32; SensoryReceptor::ALL.len()];
@@ -252,6 +232,7 @@ pub const REFERENCE_MASS: f32 = 300.0;
 pub struct Life {
     pub health: f32,
     pub max_health: f32,
+    pub length: f32,
     pub gut: f32,
     pub damage_taken_last_turn: f32,
     pub plant_consumptions_count: u64,
@@ -272,6 +253,7 @@ impl Life {
         Self {
             health: max_health,
             max_health,
+            length: genome.body().length(),
             gut: 0.0,
             damage_taken_last_turn: 0.0,
             plant_consumptions_count: 0,
@@ -305,9 +287,12 @@ pub struct Limits {
 
 impl Limits {
     pub(crate) fn touched(&self, organism: &OrganismState, space: &Space) -> Option<EntityId> {
-        let reach = self.reach * organism.genome.body().length();
-        let cos_squared = self.half_angle_deg.to_radians().cos().powi(2);
-        space.nearest_ahead(organism, reach, cos_squared)
+        let reach = self.reach * organism.life.length;
+        space.nearest_ahead(organism, reach, self.cos_squared())
+    }
+
+    pub(crate) fn cos_squared(&self) -> f32 {
+        self.half_angle_deg.to_radians().cos().powi(2)
     }
 }
 
@@ -373,13 +358,13 @@ pub struct MotorCommand {
     pub reproduce: bool,
 }
 
-const DRAG: f32 = 3.0;
+const DRAG: i32 = 3;
 const TWIST: f32 = 0.05;
 const CHEW: f32 = 0.1;
 
 impl MotorCommand {
     pub fn effort(self) -> f32 {
-        self.thrust.powf(DRAG)
+        self.thrust.powi(DRAG)
             + TWIST * (self.yaw * self.yaw + self.pitch * self.pitch)
             + CHEW * f32::from(self.mouth.is_some())
             + f32::from(self.reproduce)

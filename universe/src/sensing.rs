@@ -1,11 +1,13 @@
-use crate::organism::{blend, grip};
+use crate::organism::{blend, GAPE};
 use crate::parts::{
-    lure, ActionType, FoodKind, Genome as _, Presence, Senses, SensoryReceptor, Signal, Smell,
-    Smells, Surroundings,
+    lure, ActionType, Food, FoodKind, Genome as _, Limits, Presence, Senses, SensoryReceptor,
+    Signal, Smell, Smells, Surroundings, Thing,
 };
-use crate::vicinity::{Sensor, Trace};
+use crate::vicinity::{Near, Sensor, Trace, Tracer, Vicinity};
 use crate::OrganismState;
-use kernel::{vectorized, EntityId, Vec3, Vec4};
+use kernel::{vectorized, Vec3, Vec4};
+use rayon::prelude::*;
+use std::iter::chain;
 
 const RANGE: f32 = 9.0;
 const STRONG_SCENT: f32 = 30.0;
@@ -13,17 +15,22 @@ const STRONG_WAKE: f32 = 0.05;
 const STRANGENESS: f32 = 4.0;
 const ELBOW_ROOM: f32 = 3.0;
 const COHESION: f32 = 0.5;
+const BODIES_PER_TASK: usize = 16;
+const TRAITS: usize = 13;
 
-pub(crate) fn sense(
-    o: &OrganismState,
-    around: &Surroundings,
-    touched: Option<EntityId>,
-) -> (Senses, Smells) {
+pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -> (Senses, Smells) {
     #[cfg(feature = "profiling")]
     let started = std::time::Instant::now();
     let mut smells = Smells::default();
     let inward = o.facing.0.inverse();
-    let (forage, prey, flock, threat) = trace(o, around);
+    let Traces {
+        forage,
+        prey,
+        kin,
+        company,
+        threat,
+        ..
+    } = traces;
     let mut smell = |signal: Signal, total: f32, strength: f32, way: Vec3| {
         let pull = inward * way * saturate(strength);
         smells[signal as usize] = Smell {
@@ -33,20 +40,23 @@ pub(crate) fn sense(
             up: pull.y,
         };
     };
-    let (still, moving) = (forage.strongest(), prey.strongest());
-    let food = if moving.0 > still.0 { moving } else { still };
-    let (strength, source) = food;
-    let amount = forage.total() + prey.total();
-    smell(Signal::Food, amount, strength, source.normalize_or_zero());
-    let sociable = o.life.drives[ActionType::WantKin.index()] > 0.0;
-    let (strength, way) = flock.company(sociable);
-    smell(Signal::Kin, flock.nearest.total(), strength, way);
-    let (strength, source) = threat.strongest();
+    let food = if prey.strongest > forage.strongest {
+        prey
+    } else {
+        forage
+    };
+    smell(
+        Signal::Food,
+        forage.total + prey.total,
+        food.strongest,
+        food.source.normalize_or_zero(),
+    );
+    smell(Signal::Kin, kin.total, kin.strongest, *company);
     smell(
         Signal::Threat,
-        threat.total(),
-        strength,
-        source.normalize_or_zero(),
+        threat.total,
+        threat.strongest,
+        threat.source.normalize_or_zero(),
     );
     let light = around.sunlight.at(o.position);
     let shy = o.life.drives[ActionType::WantLight.index()] < 0.0;
@@ -76,13 +86,9 @@ pub(crate) fn sense(
     feel(SensoryReceptor::Health, health_signal(o));
     feel(SensoryReceptor::Pain, pain_signal(o));
     let genes = o.genome.body();
-    match touched {
-        Some(EntityId::Item(id)) => {
-            let kind = around.food(id).expect("touched food is there").kind;
-            feel(SensoryReceptor::Taste, genes.digests(kind));
-        }
-        Some(EntityId::Organism(id)) => {
-            let other = around.body(id).expect("touched body is alive");
+    match around.touched(traces) {
+        Some(Thing::Food(food)) => feel(SensoryReceptor::Taste, genes.digests(food.kind)),
+        Some(Thing::Body(other)) => {
             let mass = genes.body_mass as f32;
             let likeness = likeness(blend(genes.scent), other.scent);
             let appetite = genes.digests(FoodKind::Corpse) * (1.0 - likeness);
@@ -100,107 +106,221 @@ pub(crate) fn sense(
     (senses, smells)
 }
 
-struct Nose {
-    plankton: f32,
-    flesh: f32,
-    food: Trace,
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Traces {
+    forage: Trace,
+    prey: Trace,
+    kin: Trace,
+    company: Vec3,
+    threat: Trace,
+    nearest: f32,
+    pub touched: Option<u32>,
 }
 
-impl Sensor<{ FoodKind::COUNT }> for Nose {
-    #[inline(always)]
-    fn feel(&mut self, offset: [Vec4; 3], near: Vec4, [plants, corpses]: [Vec4; 2]) {
-        let scent = self.plankton * plants + self.flesh * corpses;
-        self.food.add(scent * near, offset);
+impl Traces {
+    pub fn alone_within(&self, distance: f32) -> bool {
+        self.nearest > distance * distance
     }
 }
 
-struct Whiskers {
-    scent: Vec3,
-    mass: f32,
-    appetite: f32,
-    prey: Trace,
-    flock: Flock,
-    threat: Trace,
+#[derive(Debug, Default)]
+pub(crate) struct Nerves {
+    vicinity: Vicinity<TRAITS>,
+    traces: Vec<Traces>,
 }
 
-#[derive(Default)]
-struct Flock {
-    nearest: Trace,
+impl Nerves {
+    pub fn traces(&self) -> &[Traces] {
+        &self.traces
+    }
+
+    pub fn trace(
+        &mut self,
+        width: f32,
+        bodies: &[Presence],
+        foods: &[Food],
+        limits: &Limits,
+    ) -> &[Traces] {
+        let bodies_here = bodies.iter().map(|body| (body.position, traits(body)));
+        let foods_here = foods.iter().map(|food| (food.position, scents(food)));
+        self.vicinity
+            .chart(width, RANGE, bodies.len() + foods.len(), || {
+                chain(bodies_here.clone(), foods_here.clone())
+            });
+        let (vicinity, aim) = (&self.vicinity, limits.cos_squared());
+        bodies
+            .par_iter()
+            .with_min_len(BODIES_PER_TASK)
+            .map(|body| trace(body, vicinity, aim))
+            .collect_into_vec(&mut self.traces);
+        &self.traces
+    }
+}
+
+fn traits(body: &Presence) -> [f32; TRAITS] {
+    let [red, green, blue] = body.scent.to_array();
+    let [x, y, z] = body.heading.to_array();
+    let lightness = 1.0 / body.mass;
+    [
+        body.mass,
+        lightness,
+        body.appetite,
+        red,
+        green,
+        blue,
+        body.wake,
+        body.blood,
+        x,
+        y,
+        z,
+        0.0,
+        0.0,
+    ]
+}
+
+fn scents(food: &Food) -> [f32; TRAITS] {
+    let mut scents = [0.0; TRAITS];
+    let kind = match food.kind {
+        FoodKind::Plant => TRAITS - 2,
+        FoodKind::Corpse => TRAITS - 1,
+    };
+    scents[kind] = food.energy;
+    scents
+}
+
+#[inline(always)]
+fn dot(a: [Vec4; 3], b: [Vec4; 3]) -> Vec4 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline(always)]
+fn fade(d2: Vec4) -> Vec4 {
+    const SHRINK: f32 = 1.0 / (RANGE * RANGE);
+    let near = (Vec4::ONE - d2 * SHRINK).max(Vec4::ZERO);
+    near * near
+}
+
+struct Feelers<'a> {
+    me: &'a Presence,
+    aim: f32,
+    lightness: f32,
+    forage: Tracer,
+    prey: Tracer,
+    threat: Tracer,
+    kin: Tracer,
     center: [Vec4; 3],
     course: [Vec4; 3],
+    nearest: Vec4,
+    touched: Option<(f32, u32)>,
 }
 
-impl Flock {
+impl Sensor<TRAITS> for Feelers<'_> {
     #[inline(always)]
-    fn add(&mut self, strength: Vec4, offset: [Vec4; 3], heading: [Vec4; 3]) {
-        self.nearest.add(strength, offset);
-        for axis in 0..3 {
-            self.center[axis] += strength * offset[axis];
-            self.course[axis] += strength * heading[axis];
-        }
-    }
-
-    fn company(&self, sociable: bool) -> (f32, Vec3) {
-        let (strength, nearest) = self.nearest.strongest();
-        let (toward, distance) = nearest.normalize_and_length();
-        if !sociable || strength <= 0.0 {
-            return (strength, toward);
-        }
-        let sum = |axes: [Vec4; 3]| Vec3::from_array(axes.map(Vec4::element_sum));
-        let center = sum(self.center).normalize_or_zero();
-        let course = sum(self.course) / self.nearest.total();
-        let apart = (1.0 - distance / ELBOW_ROOM).max(0.0);
-        let together = COHESION * center + (1.0 - COHESION) * course;
-        (strength, (1.0 - apart) * together - apart * toward)
-    }
-}
-
-impl Sensor<{ Presence::TRAITS }> for Whiskers {
-    #[inline(always)]
-    fn feel(&mut self, offset: [Vec4; 3], near: Vec4, body: [Vec4; Presence::TRAITS]) {
-        let [mass, appetite, red, green, blue, wake, blood, x, y, z] = body;
-        let heading = [x, y, z];
-        let Vec3 { x, y, z } = self.scent;
-        let differences = (red - x).abs() + (green - y).abs() + (blue - z).abs();
+    fn feel(&mut self, near: Near<TRAITS>) {
+        const LOUDNESS: f32 = 1.0 / STRONG_WAKE;
+        const RICHNESS: f32 = 1.0 / STRONG_SCENT;
+        let Near { offset, d2, .. } = near;
+        let [mass, lightness, appetite, red, green, blue, wake, blood, x, y, z, plants, corpses] =
+            near.traits;
+        let (me, heading) = (self.me, [x, y, z]);
+        let scent = me.scent;
+        let differences = (red - scent.x).abs() + (green - scent.y).abs() + (blue - scent.z).abs();
         let kin = (Vec4::ONE - STRANGENESS * differences).max(Vec4::ZERO);
         let strange = Vec4::ONE - kin;
-        let wake = wake * near / STRONG_WAKE;
-        let flesh = grip(mass / self.mass) * wake + blood * near / STRONG_SCENT;
-        self.prey.add(strange * flesh * self.appetite, offset);
-        self.flock.add(kin * wake, offset, heading);
-        let danger = appetite * grip(self.mass / mass);
-        let looming = facing_us(offset, heading);
-        self.threat.add(strange * danger * looming * wake, offset);
+        let edible = strain(mass * self.lightness);
+        let deadly = strain(lightness * me.mass);
+        let [edible, deadly, thin, close] = inverses([edible, deadly, Vec4::ONE + d2, d2]);
+        let faded = fade(d2) * thin;
+        let wake = wake * faded * LOUDNESS;
+        let forage = me.grazing * plants + me.appetite * corpses;
+        self.forage.add(forage * faded * RICHNESS, offset);
+        let flesh = edible * wake + blood * faded * RICHNESS;
+        self.prey.add(strange * flesh * me.appetite, offset);
+        let toward = (-dot(offset, heading)).max(Vec4::ZERO);
+        let aim = toward * toward * close;
+        self.threat
+            .add(strange * appetite * deadly * aim * aim * wake, offset);
+        let company = kin * wake;
+        self.kin.add(company, offset);
+        if me.sociable {
+            for axis in 0..3 {
+                self.center[axis] += company * offset[axis];
+                self.course[axis] += company * heading[axis];
+            }
+        }
+        self.nearest = self.nearest.min(d2);
+        let ahead = offset[0] * me.heading.x + offset[1] * me.heading.y + offset[2] * me.heading.z;
+        let facing = ahead.cmpgt(Vec4::ZERO) & (ahead * ahead).cmpge(self.aim * d2);
+        let mut reached = (facing & d2.cmple(Vec4::splat(me.reach * me.reach))).bitmask();
+        while reached != 0 {
+            let lane = reached.trailing_zeros() as usize;
+            reached &= reached - 1;
+            if self.touched.is_none_or(|(best, _)| d2[lane] < best) {
+                self.touched = Some((d2[lane], near.index[lane]));
+            }
+        }
     }
 }
 
 #[inline(always)]
-fn facing_us(offset: [Vec4; 3], heading: [Vec4; 3]) -> Vec4 {
-    let dot = |a: [Vec4; 3], b: [Vec4; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let toward = (-dot(offset, heading)).max(Vec4::ZERO);
-    let aim = toward * toward / dot(offset, offset).max(Vec4::splat(f32::EPSILON));
-    aim * aim
+fn strain(relative_mass: Vec4) -> Vec4 {
+    let squared = relative_mass * relative_mass * (1.0 / (GAPE * GAPE));
+    Vec4::ONE + squared * squared
+}
+
+#[inline(always)]
+fn inverses([a, b, c, d]: [Vec4; 4]) -> [Vec4; 4] {
+    let (ab, cd) = (a * b, c * d);
+    let inverse = Vec4::ONE / (ab * cd);
+    let (ab, cd) = (inverse * cd, inverse * ab);
+    [ab * b, ab * a, cd * d, cd * c]
 }
 
 vectorized! {
-    fn trace(o: &OrganismState, around: &Surroundings) -> (Trace, Trace, Flock, Trace) {
-        let genes = o.genome.body();
-        let mut nose = Nose {
-            plankton: genes.digests(FoodKind::Plant) / STRONG_SCENT,
-            flesh: genes.digests(FoodKind::Corpse) / STRONG_SCENT,
-            food: Trace::default(),
+    fn trace(me: &Presence, vicinity: &Vicinity<TRAITS>, aim: f32) -> Traces {
+        let mut feelers = Feelers {
+            me,
+            aim,
+            lightness: 1.0 / me.mass,
+            forage: Tracer::default(),
+            prey: Tracer::default(),
+            threat: Tracer::default(),
+            kin: Tracer::default(),
+            center: Default::default(),
+            course: Default::default(),
+            nearest: Vec4::splat(RANGE * RANGE),
+            touched: None,
         };
-        around.near_foods.near(o.position, RANGE, &mut nose);
-        let mut whiskers = Whiskers {
-            scent: blend(genes.scent),
-            mass: genes.body_mass as f32,
-            appetite: genes.digests(FoodKind::Corpse),
-            prey: Trace::default(),
-            flock: Flock::default(),
-            threat: Trace::default(),
-        };
-        around.near_bodies.near(o.position, RANGE, &mut whiskers);
-        (nose.food, whiskers.prey, whiskers.flock, whiskers.threat)
+        vicinity.feel(me.position, RANGE, &mut feelers);
+        feelers.traces()
+    }
+}
+
+impl Feelers<'_> {
+    fn traces(&self) -> Traces {
+        let kin = self.kin.trace();
+        Traces {
+            forage: self.forage.trace(),
+            prey: self.prey.trace(),
+            kin,
+            company: self.company(&kin),
+            threat: self.threat.trace(),
+            nearest: self.nearest.min_element(),
+            touched: self.touched.map(|(_, index)| index),
+        }
+    }
+
+    fn company(&self, nearest: &Trace) -> Vec3 {
+        let (toward, distance) = nearest.source.normalize_and_length();
+        if !self.me.sociable || nearest.strongest <= 0.0 {
+            return toward;
+        }
+        let sum = |axes: [Vec4; 3]| Vec3::from_array(axes.map(Vec4::element_sum));
+        let center = sum(self.center).normalize_or_zero();
+        let course = sum(self.course) / nearest.total;
+        let apart = (1.0 - distance / ELBOW_ROOM).max(0.0);
+        let together = COHESION * center + (1.0 - COHESION) * course;
+        (1.0 - apart) * together - apart * toward
     }
 }
 

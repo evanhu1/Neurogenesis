@@ -51,7 +51,6 @@ export type SynapseEdge = {
   post_neuron_id: NeuronId;
   weight: number;
   eligibility: number;
-  pending_coactivation: number;
 };
 
 export type NeuronState = {

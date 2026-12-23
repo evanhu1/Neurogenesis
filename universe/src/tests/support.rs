@@ -104,7 +104,6 @@ fn forced_brain_with_action(
                 _ => 0.0,
             },
             eligibility: 0.0,
-            pending_coactivation: 0.0,
         })
         .collect();
     let synapse_count = inter_synapses.len() as u32;
