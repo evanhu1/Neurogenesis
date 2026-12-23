@@ -1,5 +1,11 @@
 use super::*;
 
+const FOUNDER_URGE: f32 = 0.5;
+const FEEDING_REFLEX: [(ActionType, f32); 2] =
+    [(ActionType::Mouth, 1.0), (ActionType::Thrust, -1.0)];
+const FOUNDER_LOG_MASS_STDDEV: f32 = 1.2;
+const FOUNDER_DIET_SKEW: i32 = 3;
+
 pub(super) fn generate<R: Rng + ?Sized>(config: &GenomeSettings, rng: &mut R) -> OrganismGenome {
     let num_neurons = config.num_neurons.min(MAX_INTER_NEURONS);
     let inter = (0..num_neurons)
@@ -8,16 +14,36 @@ pub(super) fn generate<R: Rng + ?Sized>(config: &GenomeSettings, rng: &mut R) ->
             log_time_constant: sample_initial_log_time_constant(rng),
         })
         .collect();
-    let action_biases = std::array::from_fn(|_| sample_initial_bias(rng));
+    let action_biases = std::array::from_fn(|i| match ActionType::ALL[i] {
+        ActionType::Yaw | ActionType::Pitch => 0.0,
+        ActionType::Thrust | ActionType::Reproduce => {
+            (FOUNDER_URGE + sample_initial_bias(rng)).min(BIAS_MAX)
+        }
+        _ => sample_initial_bias(rng),
+    });
+    let mut edges = synapses::sample_seed_edges(num_neurons, config.num_synapses, rng);
+    for (motor, weight) in FEEDING_REFLEX {
+        let reflex = SynapseGene {
+            pre_neuron_id: NeuronId(SensoryReceptor::Taste as u32),
+            post_neuron_id: action_neuron_id(motor.index()),
+            weight,
+        };
+        match edges.binary_search_by_key(&reflex.key(), SynapseGene::key) {
+            Ok(at) => edges[at] = reflex,
+            Err(at) => edges.insert(at, reflex),
+        }
+    }
+    let size = (FOUNDER_LOG_MASS_STDDEV * standard_normal(rng)).exp();
+    let body_mass = (config.body_mass as f32 * size) as u32;
 
     let genome = OrganismGenome {
         topology: TopologyGenes {
-            visual_receptors: vec![VisualReceptor::default()],
             recurrent_inputs: config.recurrent_inputs,
         },
         lifecycle: LifecycleGenes {
-            body_color: sample_body_color(rng),
-            body_mass: config.body_mass,
+            scent: sample_scent(rng),
+            diet: rng.random::<f32>().powi(FOUNDER_DIET_SKEW),
+            body_mass: body_mass.clamp(MIN_BODY_MASS, MAX_BODY_MASS),
             max_organism_age: config.max_organism_age,
         },
         plasticity: PlasticityGenes {
@@ -27,7 +53,7 @@ pub(super) fn generate<R: Rng + ?Sized>(config: &GenomeSettings, rng: &mut R) ->
         brain: BrainTopology {
             inter,
             action_biases,
-            edges: synapses::sample_seed_edges(1, num_neurons, config.num_synapses, rng),
+            edges,
         },
     };
     debug_assert!(validation::valid(&genome));

@@ -51,11 +51,12 @@ The layer toggles share one immutable default with the renderer. The brain
 renderer computes its node positions and outgoing connections once for
 each new set of inputs. Pan, zoom and resize reuse that layout.
 
-The interface and the space around the organisms are neutral. Color carries
-information only: body color, sensed channels, the followed or primary item,
-and one contrast hue for deaths, attacks and inhibition. Distant bodies fade into
-the background. The renderer softens body colors for display. The simulation
-and the vision readings keep the true values.
+The interface is neutral. Color carries information only: diet and scent,
+what an organism is doing, sensed signals, the followed or primary item,
+and one contrast hue for deaths, attacks and inhibition. The world is water:
+sunlight fades with depth and distant bodies fade into the blue. Body shape
+and hue show diet, and scent varies the hue. The simulation keeps the true
+values.
 
 The browser once tracked founder lineages: who descends from which founder.
 Founder lines always merge into one, so the chart ended as a single band while

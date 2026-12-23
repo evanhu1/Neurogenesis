@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { ACTIONS, type OrganismState } from '../../types';
+import { MOTORS, type OrganismState } from '../../types';
 import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
 import { int, num, percent, traitLabel } from '../../ui/format';
+import { INTENTS, intentOf, isHunter } from '../../ui/intent';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
-import { Sight } from './Sight';
+import { Senses } from './Senses';
 
 function Meter({ label, value, max, color, note }: {
   label: string; value: number; max: number; color: string; note?: ReactNode;
@@ -43,18 +44,31 @@ export function OrganismPanel({ world }: { world: WorldController }) {
     <div className="flex h-full flex-col">
       <header className="shrink-0 pb-4 pl-5 pr-3 pt-4">
         <div className="flex items-center gap-2">
-          <h2 className="mr-auto text-lg font-semibold tabular-nums">Organism {focusedOrganismId}</h2>
+          <h2 className="mr-auto text-lg font-semibold tabular-nums">
+            {!ready ? 'Organism' : isHunter(organism) ? 'Hunter' : 'Grazer'} {focusedOrganismId}
+          </h2>
           {ready && <SaveGenome world={world} organism={organism} />}
           <Button kind="bare" className="!px-2" aria-label="Stop following" title="Stop following (Esc)" onClick={world.defocusOrganism}><CloseIcon /></Button>
         </div>
         {ready && (
-          <p className="mt-1 tabular-nums text-mist">Generation {organism.generation}</p>
+          <p className="mt-1 flex items-center gap-2 tabular-nums text-mist">
+            <Doing organism={organism} /> Generation {organism.generation}
+          </p>
         )}
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">
         {ready ? <Details organism={organism} snapshot={snapshot} /> : <p className="text-mist">Reading the organism…</p>}
       </div>
     </div>
+  );
+}
+
+function Doing({ organism }: { organism: OrganismState }) {
+  const { label, color } = INTENTS[intentOf(organism)];
+  return (
+    <span className="flex items-center gap-2 text-foam">
+      <span className="h-2 w-2 rounded-full" style={{ background: color }} />{label}
+    </span>
   );
 }
 
@@ -66,7 +80,7 @@ function Motors({ organism }: { organism: OrganismState }) {
   return (
     <Section title="Motor outputs" aside={status}>
       <div className="space-y-1.5 tabular-nums">
-        {ACTIONS.map((motor, index) => {
+        {MOTORS.map((motor, index) => {
           const drive = organism.drives[index];
           const signed = motor === 'Yaw' || motor === 'Pitch' || motor === 'Mouth';
           const direction = motor === 'Yaw' ? (drive > 0 ? 'right' : 'left')
@@ -96,25 +110,25 @@ function Details({ organism, snapshot }: {
   snapshot: NonNullable<WorldController['snapshot']>;
 }) {
   const { lifecycle, network } = organism;
-  const mass = lifecycle.body_mass, cost = snapshot.motor_energy_cost;
-  const lowEnergy = Math.fround(organism.energy - cost) < mass;
+  const cost = snapshot.motor_energy_cost, reserve = 2 * lifecycle.body_mass;
+  const lowEnergy = Math.fround(organism.energy - cost) < reserve;
   return (
     <>
       <div className="space-y-3.5">
-        <Meter label="Energy" value={organism.energy} max={mass + cost} color="bg-foam"
-          note={organism.reproduction_ready ? 'Ready to reproduce' : lowEnergy ? 'Can reproduce when full' : 'Has the energy to reproduce, but no room'} />
+        <Meter label="Energy" value={organism.energy} max={reserve + cost} color="bg-foam"
+          note={organism.reproduction_ready ? 'Ready to split' : lowEnergy ? 'Can split when full' : 'Has the energy to split, but no room'} />
         <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-foam" />
+        <Meter label="Food in the gut" value={organism.gut} max={organism.max_health} color="bg-foam" />
         <Meter label="Age" value={organism.age_turns} max={lifecycle.max_organism_age} color="bg-foam" />
       </div>
       <Facts rows={[
         ['Offspring', int(organism.reproductions_count)],
-        ['Plants eaten', int(organism.plant_consumptions_count)],
-        ['Animals eaten', int(organism.prey_consumptions_count)],
+        ['Bites of plankton', int(organism.plant_consumptions_count)],
+        ['Bites of flesh', int(organism.prey_consumptions_count)],
       ]} />
+      <Senses organism={organism} />
       <Motors organism={organism} />
       {network && <BrainView id={organism.id} network={network} />}
-      <Sight key={organism.id} sight={organism.sight} receptors={organism.visual_receptors}
-        range={snapshot.vision_distance} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
           Genome <span className="text-mist transition-transform group-open:rotate-180"><Chevron /></span>

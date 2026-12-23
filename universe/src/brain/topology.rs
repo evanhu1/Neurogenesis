@@ -1,6 +1,5 @@
 use super::*;
 
-const MAX_SENSORY: usize = SensoryReceptor::count(MAX_VISUAL_RECEPTORS) as usize;
 pub const ACTION_COUNT: usize = ActionType::ALL.len();
 pub const ACTION_COUNT_U32: u32 = ACTION_COUNT as u32;
 
@@ -28,7 +27,7 @@ pub(crate) fn refresh_action_synapse_starts_and_count(brain: &mut BrainState) {
 pub(super) fn valid_layout(brain: &BrainState) -> bool {
     let count = brain.inter.len();
     if count > MAX_INTER_NEURONS as usize
-        || brain.sensory.len() > MAX_SENSORY
+        || brain.sensory.len() > SensoryReceptor::ALL.len()
         || brain.action.len() != ACTION_COUNT
         || brain.sensory_mean_activation.len() != brain.sensory.len()
         || brain.inter_mean_activation.len() != count

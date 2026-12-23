@@ -3,6 +3,7 @@ import type {
   FounderEntry,
   OrganismDetail,
   OrganismId,
+  OrganismState,
   WorldResponse,
   WorldSnapshot,
 } from '../../types';
@@ -19,6 +20,7 @@ type WorldDisplay = {
   setWorld: (world: WorldSnapshot) => void;
   showTick: (world: WorldSnapshot) => void;
   setFocusedOrganismId: (id: number | null) => void;
+  showMind: (organism: OrganismState | null) => void;
   resetCamera: () => void;
 };
 
@@ -102,6 +104,7 @@ export function createWorldSession() {
 
   function update(changes: Partial<State>) {
     state = { ...state, ...changes };
+    if ('focus' in changes) display?.showMind(state.focus?.detail?.organism ?? null);
     current = controller();
     for (const listener of listeners) listener();
   }

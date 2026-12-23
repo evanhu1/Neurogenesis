@@ -12,7 +12,7 @@ pub enum TurnPhase {
 
 #[derive(Clone, Copy, Debug)]
 pub enum BrainStage {
-    ScanAhead,
+    Sensing,
     SensoryEncoding,
     InterSetup,
     InterAccumulation,
@@ -100,7 +100,7 @@ profiling_counters!(
     commit,
     brain_eval_total,
     brain_plasticity_total,
-    brain_scan_ahead,
+    brain_sensing,
     brain_sensory_encoding,
     brain_inter_setup,
     brain_inter_accumulation,
@@ -141,7 +141,7 @@ pub fn record_brain_plasticity_total(elapsed: Duration) {
 
 pub fn record_brain_stage(stage: BrainStage, elapsed: Duration) {
     match stage {
-        BrainStage::ScanAhead => PROFILING_STATE.brain_scan_ahead.record(elapsed),
+        BrainStage::Sensing => PROFILING_STATE.brain_sensing.record(elapsed),
         BrainStage::SensoryEncoding => PROFILING_STATE.brain_sensory_encoding.record(elapsed),
         BrainStage::InterSetup => PROFILING_STATE.brain_inter_setup.record(elapsed),
         BrainStage::InterAccumulation => PROFILING_STATE.brain_inter_accumulation.record(elapsed),

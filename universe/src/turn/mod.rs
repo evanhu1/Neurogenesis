@@ -9,14 +9,15 @@ use crate::organism::{mix_u64, motor_sample};
 #[cfg(feature = "instrumentation")]
 use crate::parts::ActionRecord;
 use crate::parts::{
-    ActionType, Choice, Environment as _, FoodKind, Genome as _, Hit, Limits, MetricsSnapshot,
-    MouthAction, Organism as _, Reproduction as _,
+    ActionType, Choice, Environment as _, Food, FoodKind, Genome as _, Limits, MetricsSnapshot,
+    MouthAction, Organism as _, Presence, Reproduction as _, Surroundings,
 };
+use crate::vicinity::Vicinity;
 #[cfg(feature = "profiling")]
 use crate::{profiling, profiling::TurnPhase};
 use crate::{Environment, Neurogenesis, OrganismState, Reproduction, World};
 use kernel::{
-    swept_distance_squared, wrap, EntityId, ItemId, OrganismId, Orientation, RgbColor, Space, Vec3,
+    swept_distance_squared, EntityId, ItemId, OrganismId, Orientation, Quat, RgbColor, Space, Vec3,
     ORGANISM_RADIUS,
 };
 use rayon::prelude::*;
@@ -49,6 +50,9 @@ struct Course {
 #[derive(Debug, Default)]
 pub(crate) struct TurnScratch {
     ids: Vec<OrganismId>,
+    bodies: Vec<Presence>,
+    near_bodies: Vicinity<{ Presence::TRAITS }>,
+    near_foods: Vicinity<{ FoodKind::COUNT }>,
     courses: Vec<Course>,
     move_candidates: Vec<(f32, usize)>,
     accepted: Vec<bool>,
@@ -77,9 +81,6 @@ impl Neurogenesis {
             total_consumptions: world.metrics.total_consumptions,
             ..MetricsSnapshot::default()
         };
-        for organism in world.organisms_mut() {
-            organism.life.damage_taken_last_turn = 0.0;
-        }
         profile_turn_phase!(TurnPhase::Lifecycle, { self.lifecycle_phase(world) });
         let decisions =
             profile_turn_phase!(TurnPhase::Intents, { self.evaluate_controllers(world) });

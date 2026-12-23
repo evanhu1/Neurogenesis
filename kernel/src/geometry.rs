@@ -1,4 +1,4 @@
-pub use glam::{Quat, Vec3};
+pub use glam::{Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 pub const ORGANISM_RADIUS: f32 = 0.32;

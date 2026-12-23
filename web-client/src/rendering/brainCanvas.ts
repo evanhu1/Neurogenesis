@@ -1,5 +1,6 @@
 import type { BrainState, NeuronId, SynapseEdge } from '../types';
 import { words } from '../ui/format';
+import { SIGNAL_COLORS } from '../ui/intent';
 
 export type BrainTransform = { x: number; y: number; scale: number };
 
@@ -7,7 +8,6 @@ const NODE_RADIUS = 10;
 const FONT = '"Hanken Grotesk Variable", sans-serif';
 const HULL = '#1c1b1e', FOAM = '#f1efec', MIST = '#aea9ae', LAMP = '#f5e0a6';
 const EXCITE = '#d5d1ce', INHIBIT = '#d9743f';
-const CHANNELS = { Red: '#e8685f', Green: '#4fae6c', Blue: '#5b8cf0' };
 
 type BrainNode = {
   id: NeuronId;
@@ -36,11 +36,9 @@ export function computeBrainLayout(brain: BrainState): BrainLayout {
     (Math.min(9, brain.inter.length) - 1) * 84);
   const y = (index: number, count: number) => count === 1 ? height / 2 : height * index / (count - 1);
   brain.sensory.forEach((s, i) => {
-    const label = s.receptor_type === 'Vision'
-      ? `Receptor ${s.receptor + 1}, ${s.channel.toLowerCase()}`
-      : s.receptor_type;
+    const color = SIGNAL_COLORS[s.receptor_type as keyof typeof SIGNAL_COLORS] ?? MIST;
     positions.set(s.neuron.neuron_id, {
-      id: s.neuron.neuron_id, type: 'sensory', label, color: s.receptor_type === 'Vision' ? CHANNELS[s.channel] : MIST, value: s.neuron.activation, synapses: s.synapses,
+      id: s.neuron.neuron_id, type: 'sensory', label: s.receptor_type, color, value: s.neuron.activation, synapses: s.synapses,
       x: 0, y: y(i, brain.sensory.length), isActive: false,
     });
   });

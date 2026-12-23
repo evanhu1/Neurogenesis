@@ -18,12 +18,9 @@ impl ActionRecord {
             moved: false,
             mouth_succeeded: false,
             reproduction_available: false,
-            prey_in_reach: matches!(
-                space.nearest_ahead(organism, limits.reach, limits.cos_squared()),
-                Some(EntityId::Organism(_))
-            ),
+            prey_in_reach: matches!(limits.touched(organism, space), Some(EntityId::Organism(_))),
             meal: None,
-            food_in_range: choice.food_in_range,
+            food_in_reach: choice.food_in_reach,
             age_turns: organism.age_turns,
             utilization: utilization(&mut organism.life),
             consumptions_count: organism.life.consumptions_count(),

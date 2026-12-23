@@ -1,5 +1,9 @@
 use super::lifecycle::leave_corpse;
 use super::*;
+use crate::organism::grip;
+use kernel::Vec4;
+
+const CLEAN_BITE: f32 = 0.9;
 
 impl Neurogenesis {
     pub(super) fn commit_phase(&mut self, world: &mut World, decisions: &[Decision]) {
@@ -27,7 +31,6 @@ impl Neurogenesis {
 
     fn resolve_interactions(&mut self, world: &mut World, actors: usize) {
         let limits = self.limits();
-        let (reach, cos_squared) = (limits.reach, limits.cos_squared());
         let mut targets = std::mem::take(&mut self.scratch.targets);
         let space = world.space();
         world.organisms()[..actors]
@@ -37,7 +40,7 @@ impl Neurogenesis {
                 o.life
                     .last_motors
                     .mouth
-                    .and_then(|_| space.nearest_ahead(o, reach, cos_squared))
+                    .and_then(|_| limits.touched(o, space))
             })
             .collect_into_vec(&mut targets);
         let mut corpses_added = false;
@@ -51,7 +54,7 @@ impl Neurogenesis {
             }
             let stale = corpses_added || target.is_some_and(|id| !world.is_present(id));
             let target = if stale {
-                world.space().nearest_ahead(organism, reach, cos_squared)
+                limits.touched(organism, world.space())
             } else {
                 target
             };
@@ -70,15 +73,21 @@ impl Neurogenesis {
     }
 
     fn consume_food(&mut self, world: &mut World, eater: usize, id: ItemId) {
-        let food = world.take(id);
-        let settings = &self.settings.environment;
-        self.environment.eaten(settings, world.turn(), &food);
-        self.feed(world, eater, food.kind, food.energy);
-    }
-
-    fn feed(&mut self, world: &mut World, eater: usize, kind: FoodKind, energy: f32) {
+        let mouthful = world.organisms()[eater].mouthful();
+        if mouthful <= 0.0 {
+            return;
+        }
+        let food = &world.items()[world.item_index(id).expect("indexed food")];
+        let (kind, mouthful) = (food.kind, mouthful.min(food.energy));
+        if mouthful < food.energy {
+            world.nibble(id, mouthful);
+        } else {
+            let food = world.take(id);
+            let settings = &self.settings.environment;
+            self.environment.eaten(settings, world.turn(), &food);
+        }
         let organism = &mut world.organisms_mut()[eater];
-        organism.eat(kind, energy);
+        organism.eat(kind, mouthful);
         #[cfg(feature = "instrumentation")]
         self.action_records[eater].ate(kind, &organism.life);
         world.metrics.consumptions_last_turn += 1;
@@ -88,25 +97,28 @@ impl Neurogenesis {
     fn attack(&mut self, world: &mut World, predator: usize, prey: usize) -> bool {
         let organisms = world.organisms();
         let (hunter, victim) = (&organisms[predator], &organisms[prey]);
-        let strength = hunter.life.max_health;
         let luck = deterministic_predation_sample(world.seed(), world.turn(), hunter.id, victim.id);
-        let victim = &mut world.organisms_mut()[prey];
-        let hit = victim.hit(strength, luck);
-        let (position, energy, color) = (victim.position, victim.energy, victim.color);
-        #[cfg(feature = "instrumentation")]
-        if hit != Hit::Missed {
-            self.action_records[predator].mouth_succeeded = true;
-        }
-        if hit != Hit::Killed {
+        let grip = grip(Vec4::splat(victim.life.health / hunter.life.max_health)).x;
+        let lunge = hunter.lunge();
+        if luck >= grip * lunge / (lunge + victim.dodge()) {
             return false;
         }
-        let direct = self.settings.organism.consume_on_kill;
-        if direct {
-            let retained = Environment::remains(energy.max(0.0));
-            self.feed(world, predator, FoodKind::Corpse, retained);
+        let bite = hunter.bite();
+        let victim = &mut world.organisms_mut()[prey];
+        let torn = victim.hit(bite);
+        let killed = victim.life.health <= 0.0;
+        let flesh = if killed { torn + victim.flesh() } else { torn };
+        let (position, color) = (victim.position, victim.color);
+        let hunter = &mut world.organisms_mut()[predator];
+        let meal = (CLEAN_BITE * flesh).min(hunter.room());
+        hunter.eat(FoodKind::Corpse, meal);
+        #[cfg(feature = "instrumentation")]
+        self.action_records[predator].ate(FoodKind::Corpse, &hunter.life);
+        if !killed {
+            return false;
         }
         world.kill(prey);
         world.metrics.predations_last_turn += 1;
-        !direct && leave_corpse(world, position, energy, color)
+        leave_corpse(world, position, flesh - meal, color)
     }
 }

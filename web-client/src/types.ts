@@ -11,7 +11,16 @@ export type RgbColor = {
   b: number;
 };
 
-export type ActionType = 'Thrust' | 'Yaw' | 'Pitch' | 'Mouth' | 'Reproduce';
+export type ActionType =
+  | 'Thrust' | 'Yaw' | 'Pitch' | 'Mouth' | 'Reproduce'
+  | 'WantFood' | 'WantKin' | 'WantThreat' | 'WantLight';
+export type Signal = 'Food' | 'Kin' | 'Threat' | 'Light';
+export type Smell = {
+  level: number;
+  ahead: number;
+  right: number;
+  up: number;
+};
 export type MouthAction = 'Eat' | 'Attack';
 export type MotorCommand = {
   thrust: number;
@@ -24,22 +33,18 @@ export type MotorCommand = {
 export type FoodKind = 'Plant' | 'Corpse';
 export type Genome = unknown;
 export type TraitValue = { name: string; value: number };
-export type VisionChannel = 'Red' | 'Green' | 'Blue';
 
 export type NeuronType = 'Sensory' | 'Inter' | 'Action';
 
-export type VisualReceptor = {
-  axis: Position;
-  focus: number;
-};
-
 export type LifecycleGenes = {
-  body_color: RgbColor;
+  scent: RgbColor;
+  diet: number;
   body_mass: number;
   max_organism_age: number;
 };
 
-export const ACTIONS = ['Thrust', 'Yaw', 'Pitch', 'Mouth', 'Reproduce'] as const;
+export const MOTORS = ['Thrust', 'Yaw', 'Pitch', 'Mouth', 'Reproduce'] as const;
+export const SIGNALS = ['Food', 'Kin', 'Threat', 'Light'] as const;
 
 export type SynapseEdge = {
   pre_neuron_id: NeuronId;
@@ -57,9 +62,18 @@ export type NeuronState = {
 };
 
 export type SensoryReceptor =
-  | { receptor_type: 'Vision'; receptor: number; channel: VisionChannel }
+  | { receptor_type: 'Food' }
+  | { receptor_type: 'Kin' }
+  | { receptor_type: 'Threat' }
+  | { receptor_type: 'Light' }
+  | { receptor_type: 'Course' }
+  | { receptor_type: 'Taste' }
+  | { receptor_type: 'Likeness' }
+  | { receptor_type: 'Size' }
   | { receptor_type: 'Energy' }
-  | { receptor_type: 'Health' };
+  | { receptor_type: 'Fullness' }
+  | { receptor_type: 'Health' }
+  | { receptor_type: 'Pain' };
 
 export type SensoryNeuronState = {
   neuron: NeuronState;
@@ -93,7 +107,14 @@ export type BrainState = {
   means_initialized: boolean;
 };
 
-export type WorldOrganismState = {
+export type Act = {
+  thrust: number;
+  mouth: MouthAction | null;
+  lure: Signal | null;
+  pull: number;
+};
+
+export type WorldOrganismState = Act & {
   id: OrganismId;
   position: Position;
   generation: number;
@@ -108,15 +129,17 @@ export type WorldOrganismState = {
   prey_consumptions_count: number;
   reproductions_count: number;
   color: RgbColor;
+  diet: number;
+  length: number;
 };
 
 export type ApiOrganismState = WorldOrganismState & {
   last_motors: MotorCommand;
-  sight: Position[];
-  drives: [number, number, number, number, number];
+  smells: [Smell, Smell, Smell, Smell];
+  drives: [number, number, number, number, number, number, number, number, number];
   base_metabolic_cost: number;
   lifecycle: LifecycleGenes;
-  visual_receptors: VisualReceptor[];
+  gut: number;
   traits: TraitValue[];
   network: BrainState | null;
   genome: Genome;
@@ -146,6 +169,8 @@ export type MetricsSnapshot = {
   age_deaths_last_turn: number;
 };
 
+export type Sunlight = { hour: number; brightness: number; surface: number; clarity: number };
+
 export type WorldSnapshot = {
   turn: number;
   rng_seed: number;
@@ -155,8 +180,9 @@ export type WorldSnapshot = {
   food_radius: number;
   interaction_half_angle_deg: number;
   interaction_reach: number;
-  vision_distance: number;
   motor_energy_cost: number;
+  sunlight: Sunlight;
+  vents: Position[];
   organisms: WorldOrganismState[];
   foods: FoodState[];
   metrics: MetricsSnapshot;
@@ -208,6 +234,7 @@ export type RemovedEntityPosition = {
 
 export type OrganismMove = { id: OrganismId; from: Position; to: Position };
 export type OrganismFacing = { id: OrganismId; facing: Orientation };
+export type ItemDrift = { id: ItemId; to: Position };
 
 export type ApiVitals = [
   id: OrganismId,
@@ -217,6 +244,10 @@ export type ApiVitals = [
   plant_consumptions_count: number,
   prey_consumptions_count: number,
   reproductions_count: number,
+  thrust: number,
+  mouth: MouthAction | null,
+  lure: Signal | null,
+  pull: number,
 ];
 
 export type ApiTickDelta = {
@@ -228,10 +259,13 @@ export type ApiTickDelta = {
   spawned: WorldOrganismState[];
   reproduction_events: ReproductionEvent[];
   food_spawned: FoodState[];
+  food_drifts: ItemDrift[];
+  food_energies: number[];
+  sunlight: Sunlight;
   metrics: MetricsSnapshot;
 };
 
-export type Vitals = Pick<WorldOrganismState,
+export type Vitals = Act & Pick<WorldOrganismState,
   'id' | 'energy' | 'health' | 'damage_taken_last_turn' |
   'consumptions_count' | 'plant_consumptions_count' | 'prey_consumptions_count' |
   'reproductions_count'>;
@@ -416,7 +450,7 @@ export const DEFAULT_SERIES: readonly SeriesColumn[] = [
 
 export const FIND_FIELDS = [
   'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation',
-  'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'receptors',
+  'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'diet',
   'body_mass', 'reproduction_ready', 'hue',
 ] as const;
 export type FindField = (typeof FIND_FIELDS)[number];

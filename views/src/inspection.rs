@@ -90,9 +90,9 @@ fn organism_json(ctx: &ReadCtx, o: &OrganismState) -> Value {
             "motors": rec.motors,
             "moved": rec.moved,
             "mouth_succeeded": rec.mouth_succeeded,
-            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost,
+            "motor_energy_cost": rec.motors.effort() * limits.motor_energy_cost * o.genome.body().length().powi(2),
             "reproduction_available": rec.reproduction_available,
-            "food_in_range": rec.food_in_range,
+            "food_in_reach": rec.food_in_reach,
             "prey_in_reach": rec.prey_in_reach,
             "meal": rec.meal,
         })
@@ -138,7 +138,7 @@ fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Res
         let inputs: Vec<_> = active
             .map(|s| {
                 let value = num(s.neuron.activation.into());
-                format!("{} {value}", receptor_label(&s.receptor))
+                format!("{:?} {value}", s.receptor)
             })
             .collect();
         writeln!(out, "inputs, zeros left out: {}", inputs.join(", "))?;
@@ -158,7 +158,7 @@ fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Res
             rec.moved,
             rec.meal
                 .map_or("nothing".into(), |meal| format!("{meal:?}")),
-            rec.food_in_range,
+            rec.food_in_reach,
             rec.prey_in_reach
         )?;
     }
@@ -218,7 +218,7 @@ fn sensory_rows(brain: &BrainState) -> Vec<Value> {
         .iter()
         .map(|sensor| {
             json!({
-                "receptor": receptor_label(&sensor.receptor),
+                "receptor": format!("{:?}", sensor.receptor),
                 "activation": round3(sensor.neuron.activation),
             })
         })
@@ -229,7 +229,7 @@ fn write_sensor(out: &mut impl Write, sensor: &SensoryNeuronState) -> std::io::R
     writeln!(
         out,
         "    {:<22} {:>7.3}",
-        receptor_label(&sensor.receptor),
+        format!("{:?}", sensor.receptor),
         sensor.neuron.activation
     )
 }
@@ -247,27 +247,9 @@ fn neuron_label(id: NeuronId) -> String {
         return format!("i{index}");
     }
     if let Some(r) = SensoryReceptor::from_neuron_id(id) {
-        return format!("s:{}", receptor_label(&r));
+        return format!("s:{r:?}");
     }
     format!("s#{}", id.0)
-}
-
-fn receptor_label(r: &SensoryReceptor) -> String {
-    match r {
-        SensoryReceptor::Vision { receptor, channel } => {
-            format!("vis{receptor}:{}", channel_label(*channel))
-        }
-        SensoryReceptor::Energy => "Energy".into(),
-        SensoryReceptor::Health => "Health".into(),
-    }
-}
-
-fn channel_label(c: VisionChannel) -> &'static str {
-    match c {
-        VisionChannel::Red => "R",
-        VisionChannel::Green => "G",
-        VisionChannel::Blue => "B",
-    }
 }
 
 fn all_edges(network: &BrainState) -> Vec<&SynapseEdge> {

@@ -1,9 +1,11 @@
 use super::*;
 
-pub(super) fn mutate_remove_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
+pub(super) fn mutate_remove_synapse(genome: &mut OrganismGenome) {
     let edges = &mut genome.brain.edges;
-    if !edges.is_empty() {
-        edges.remove(rng.random_range(0..edges.len()));
+    let strength = |&at: &usize| edges[at].weight.abs();
+    let weakest = (0..edges.len()).min_by(|a, b| strength(a).total_cmp(&strength(b)));
+    if let Some(at) = weakest {
+        edges.remove(at);
     }
 }
 

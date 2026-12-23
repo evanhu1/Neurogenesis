@@ -27,7 +27,7 @@ enum Field {
     Reproductions,
     Neurons,
     Synapses,
-    Receptors,
+    Diet,
     BodyMass,
     ReproductionReady,
     Hue,
@@ -51,7 +51,7 @@ impl Field {
             Self::Reproductions => o.reproductions_count as f64,
             Self::Neurons => o.life.brain.network().map_or(0.0, |n| n.inter.len() as f64),
             Self::Synapses => (o.life.brain.network()).map_or(0.0, |n| f64::from(n.synapse_count)),
-            Self::Receptors => o.genome.receptors().len() as f64,
+            Self::Diet => o.genome.body().diet as f64,
             Self::BodyMass => o.genome.body().body_mass as f64,
             Self::ReproductionReady => {
                 f64::from(ctx.sim.universe().reproduction_ready(ctx.sim.world(), o))
@@ -63,7 +63,7 @@ impl Field {
     fn decimals(self) -> usize {
         match self {
             Self::X | Self::Y | Self::Z | Self::Energy | Self::Health | Self::MaxHealth => 2,
-            Self::Hue => 4,
+            Self::Hue | Self::Diet => 4,
             Self::Id
             | Self::Age
             | Self::Generation
@@ -73,7 +73,6 @@ impl Field {
             | Self::Reproductions
             | Self::Neurons
             | Self::Synapses
-            | Self::Receptors
             | Self::BodyMass
             | Self::ReproductionReady => 0,
         }

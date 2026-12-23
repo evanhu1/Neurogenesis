@@ -92,17 +92,12 @@ impl parts::Brain for BrainState {
     }
 
     fn upkeep(&self) -> f32 {
-        self.inter.len() as f32 + self.sensory.len() as f32
+        let sensing = self.sensory.iter().filter(|s| !s.synapses.is_empty());
+        (self.inter.len() + sensing.count()) as f32
     }
 
     fn valid(&self, genome: &OrganismGenome, settings: &LearningSettings) -> bool {
-        let receptors = genome.topology.visual_receptors.len() as u32;
-        let sighted = self.sensory.iter().all(|n| match n.receptor {
-            SensoryReceptor::Vision { receptor, .. } => receptor < receptors,
-            _ => true,
-        });
-        sighted
-            && topology::valid_layout(self)
+        topology::valid_layout(self)
             && (genome.plasticity.hebb_eta_gain * settings.juvenile_eta_scale).is_finite()
     }
 

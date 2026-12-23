@@ -11,9 +11,8 @@ mod validation;
 
 pub(crate) use synapses::{add_synapse, sample_synapse_weight};
 
-pub const MAX_RECEPTOR_FOCUS: f32 = 32.0;
 pub const MIN_BODY_MASS: u32 = 100;
-pub const MAX_BODY_MASS: u32 = 1100;
+pub const MAX_BODY_MASS: u32 = 12_000;
 
 pub(crate) const SYNAPSE_STRENGTH_MAX: f32 = 1.5;
 pub(crate) const SYNAPSE_STRENGTH_MIN: f32 = 0.001;
@@ -36,7 +35,6 @@ pub(crate) const INITIAL_SYNAPSE_EXCITATORY_PROBABILITY: f32 = 0.8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TopologyGenes {
-    pub visual_receptors: Vec<VisualReceptor>,
     pub recurrent_inputs: bool,
 }
 
@@ -91,11 +89,11 @@ impl OrganismGenome {
     pub fn test_fixture() -> Self {
         Self {
             topology: TopologyGenes {
-                visual_receptors: vec![VisualReceptor::default()],
                 recurrent_inputs: false,
             },
             lifecycle: LifecycleGenes {
-                body_color: kernel::RgbColor::default(),
+                scent: kernel::RgbColor::default(),
+                diet: 0.0,
                 body_mass: 300,
                 max_organism_age: 500,
             },
@@ -133,8 +131,8 @@ impl Default for GenomeSettings {
             num_neurons: 0,
             num_synapses: 10,
             recurrent_inputs: false,
-            body_mass: 300,
-            max_organism_age: 1000,
+            body_mass: 150,
+            max_organism_age: 500,
             hebb_eta_gain: 0.02,
             eligibility_retention: 0.95,
         }
@@ -176,23 +174,14 @@ impl parts::Genome for OrganismGenome {
             read: |g| g.brain.edges.len() as f64,
         },
         Trait {
-            name: "num_receptors",
-            group: "topology",
-            read: |g| g.topology.visual_receptors.len() as f64,
-        },
-        Trait {
-            name: "receptor_focus",
-            group: "topology",
-            read: |g| {
-                let receptors = &g.topology.visual_receptors;
-                let total: f64 = receptors.iter().map(|r| f64::from(r.focus)).sum();
-                total.max(0.0) / receptors.len().max(1) as f64
-            },
-        },
-        Trait {
             name: "recurrent_inputs",
             group: "topology",
             read: |g| f64::from(g.topology.recurrent_inputs),
+        },
+        Trait {
+            name: "diet",
+            group: "lifecycle",
+            read: |g| f64::from(g.lifecycle.diet),
         },
         Trait {
             name: "body_mass",
@@ -227,10 +216,6 @@ impl parts::Genome for OrganismGenome {
     fn body(&self) -> &LifecycleGenes {
         &self.lifecycle
     }
-
-    fn receptors(&self) -> &[VisualReceptor] {
-        &self.topology.visual_receptors
-    }
 }
 
 pub(crate) fn constrain_weight(weight: f32) -> f32 {
@@ -253,7 +238,7 @@ fn sample_initial_log_time_constant<R: Rng + ?Sized>(rng: &mut R) -> f32 {
     )
 }
 
-fn sample_body_color<R: Rng + ?Sized>(rng: &mut R) -> kernel::RgbColor {
+fn sample_scent<R: Rng + ?Sized>(rng: &mut R) -> kernel::RgbColor {
     kernel::RgbColor {
         r: rng.random::<f32>(),
         g: rng.random::<f32>(),

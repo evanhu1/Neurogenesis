@@ -60,7 +60,7 @@ pub struct Organism<G, L> {
     pub life: L,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Item<K> {
     pub id: ItemId,
     pub position: Vec3,
@@ -93,6 +93,12 @@ pub struct OrganismFacing {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct ItemDrift {
+    pub id: ItemId,
+    pub to: Vec3,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct RemovedEntityPosition {
     pub entity_id: EntityId,
     pub position: Vec3,
@@ -105,6 +111,7 @@ pub(crate) struct Changes {
     pub removed_positions: Vec<RemovedEntityPosition>,
     pub reproduction_events: Vec<ReproductionEvent>,
     pub novel_births: Vec<OrganismId>,
+    pub drifts: Vec<ItemDrift>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,6 +123,7 @@ pub struct TickDelta<K, M> {
     pub removed_positions: Vec<RemovedEntityPosition>,
     pub reproduction_events: Vec<ReproductionEvent>,
     pub novel_births: Vec<OrganismId>,
+    pub drifts: Vec<ItemDrift>,
     pub items_added: Vec<Item<K>>,
     pub metrics: M,
 }

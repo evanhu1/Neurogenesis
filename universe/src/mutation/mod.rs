@@ -4,24 +4,24 @@ use kernel::RgbColor;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 
-mod receptors;
 mod scalar;
 mod topology;
 
-use receptors::{mutate_add_receptor, mutate_receptor, mutate_remove_receptor};
 use scalar::{
     mutate_action_biases, mutate_inter_biases, mutate_inter_update_rates, mutate_synapse_weight,
 };
 use topology::{mutate_add_neuron_split_edge, mutate_remove_neuron, mutate_remove_synapse};
 
 const MAX_MUTATED_LIFESPAN: u32 = 100_000;
-const BODY_LOG_STDDEV: f32 = 0.1;
+const BODY_LOG_STDDEV: f32 = 0.2;
 const INTER_LOG_TIME_CONSTANT_PERTURBATION_STDDEV: f32 = 0.05;
 const HEBB_ETA_GAIN_PERTURBATION_STDDEV: f32 = 0.005;
 const ELIGIBILITY_RETENTION_PERTURBATION_STDDEV: f32 = 0.05;
 const SYNAPSE_WEIGHT_PERTURBATION_STDDEV: f32 = 0.15;
 const SYNAPSE_WEIGHT_REPLACEMENT_RATE: f32 = 0.1;
-const BODY_COLOR_PERTURBATION_STDDEV: f32 = 0.12;
+const SCENT_PERTURBATION_STDDEV: f32 = 0.12;
+const DIET_PERTURBATION_STDDEV: f32 = 0.12;
+const DIET_REPLACEMENT_RATE: f32 = 0.1;
 const NEW_NEURON_PERTURBATION_SCALE: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -38,9 +38,6 @@ pub struct MutationRates {
     pub mutation_rate_remove_synapse: f32,
     pub mutation_rate_add_neuron_split_edge: f32,
     pub mutation_rate_remove_neuron: f32,
-    pub mutation_rate_receptor: f32,
-    pub mutation_rate_add_receptor: f32,
-    pub mutation_rate_remove_receptor: f32,
 }
 
 impl Default for MutationRates {
@@ -57,9 +54,6 @@ impl Default for MutationRates {
             mutation_rate_remove_synapse: 0.1,
             mutation_rate_add_neuron_split_edge: 0.1,
             mutation_rate_remove_neuron: 0.05,
-            mutation_rate_receptor: 0.1,
-            mutation_rate_add_receptor: 0.05,
-            mutation_rate_remove_receptor: 0.05,
         }
     }
 }
@@ -94,9 +88,6 @@ impl Constants for MutationRates {
                 self.mutation_rate_add_neuron_split_edge,
             ),
             ("remove_neuron", self.mutation_rate_remove_neuron),
-            ("receptor", self.mutation_rate_receptor),
-            ("add_receptor", self.mutation_rate_add_receptor),
-            ("remove_receptor", self.mutation_rate_remove_receptor),
         ] {
             if !(0.0..=1.0).contains(&value) {
                 return Err(format!("mutation_rate_{name} must be in [0, 1]"));
@@ -147,7 +138,15 @@ impl Mutation for MutationRates {
             );
         }
         if rng.random::<f32>() < body_rate {
-            genome.lifecycle.body_color = mutate_body_color(genome.lifecycle.body_color, rng);
+            genome.lifecycle.scent = mutate_scent(genome.lifecycle.scent, rng);
+        }
+        if rng.random::<f32>() < body_rate {
+            let diet = genome.lifecycle.diet;
+            genome.lifecycle.diet = if rng.random::<f32>() < DIET_REPLACEMENT_RATE {
+                rng.random()
+            } else {
+                perturb_clamped(diet, DIET_PERTURBATION_STDDEV, 0.0, 1.0, rng)
+            };
         }
         if rng.random::<f32>() < neuron_rate {
             mutate_inter_biases(genome, rng);
@@ -174,22 +173,13 @@ impl Mutation for MutationRates {
             add_synapse(genome, rng);
         }
         if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_remove_synapse) {
-            mutate_remove_synapse(genome, rng);
+            mutate_remove_synapse(genome);
         }
         if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_remove_neuron) {
             mutate_remove_neuron(genome, rng);
         }
         if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_add_neuron_split_edge) {
             mutate_add_neuron_split_edge(genome, rng);
-        }
-        if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_receptor) {
-            mutate_receptor(genome, rng);
-        }
-        if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_add_receptor) {
-            mutate_add_receptor(genome, rng);
-        }
-        if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_remove_receptor) {
-            mutate_remove_receptor(genome, rng);
         }
         debug_assert!(genome.valid());
     }
@@ -233,11 +223,11 @@ fn perturb_multiplicative_u32<R: Rng + ?Sized>(
     step_u32(value, min, max, rng)
 }
 
-fn mutate_body_color<R: Rng + ?Sized>(color: RgbColor, rng: &mut R) -> RgbColor {
+fn mutate_scent<R: Rng + ?Sized>(scent: RgbColor, rng: &mut R) -> RgbColor {
     RgbColor {
-        r: color.r + BODY_COLOR_PERTURBATION_STDDEV * standard_normal(rng),
-        g: color.g + BODY_COLOR_PERTURBATION_STDDEV * standard_normal(rng),
-        b: color.b + BODY_COLOR_PERTURBATION_STDDEV * standard_normal(rng),
+        r: scent.r + SCENT_PERTURBATION_STDDEV * standard_normal(rng),
+        g: scent.g + SCENT_PERTURBATION_STDDEV * standard_normal(rng),
+        b: scent.b + SCENT_PERTURBATION_STDDEV * standard_normal(rng),
     }
     .clamped()
 }

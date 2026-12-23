@@ -5,7 +5,6 @@ use strum::VariantArray;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NeuronId(pub u32);
 
-pub const MAX_VISUAL_RECEPTORS: usize = 32;
 pub const INTER_NEURON_ID_BASE: u32 = 1000;
 pub const ACTION_NEURON_ID_BASE: u32 = 2000;
 pub const MAX_INTER_NEURONS: u32 = ACTION_NEURON_ID_BASE - INTER_NEURON_ID_BASE;
@@ -24,52 +23,40 @@ pub enum NeuronType {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
-pub enum VisionChannel {
-    Red,
-    Green,
-    Blue,
+pub enum Signal {
+    Food,
+    Kin,
+    Threat,
+    Light,
 }
 
-impl VisionChannel {
+impl Signal {
     pub const ALL: &'static [Self] = Self::VARIANTS;
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
 #[serde(tag = "receptor_type")]
 pub enum SensoryReceptor {
-    Vision {
-        receptor: u32,
-        channel: VisionChannel,
-    },
+    Food,
+    Kin,
+    Threat,
+    Light,
+    Course,
+    Taste,
+    Likeness,
+    Size,
     Energy,
+    Fullness,
     Health,
+    Pain,
 }
 
 impl SensoryReceptor {
-    const SCALARS: &'static [Self] = &[Self::Energy, Self::Health];
-    pub const SCALAR_COUNT: u32 = Self::SCALARS.len() as u32;
-    pub const CHANNEL_COUNT: u32 = VisionChannel::ALL.len() as u32;
-
-    pub const fn count(receptors: usize) -> u32 {
-        Self::SCALAR_COUNT + receptors as u32 * Self::CHANNEL_COUNT
-    }
-
-    pub fn ordered(receptors: usize) -> impl Iterator<Item = Self> {
-        (0..Self::count(receptors)).map(Self::from_index)
-    }
+    pub const ALL: &'static [Self] = Self::VARIANTS;
+    pub const COUNT: u32 = Self::ALL.len() as u32;
 
     pub fn from_neuron_id(id: NeuronId) -> Option<Self> {
-        (id.0 < Self::count(MAX_VISUAL_RECEPTORS)).then(|| Self::from_index(id.0))
-    }
-
-    fn from_index(index: u32) -> Self {
-        match index.checked_sub(Self::SCALAR_COUNT) {
-            None => Self::SCALARS[index as usize],
-            Some(input) => Self::Vision {
-                receptor: input / Self::CHANNEL_COUNT,
-                channel: VisionChannel::ALL[(input % Self::CHANNEL_COUNT) as usize],
-            },
-        }
+        Self::ALL.get(id.0 as usize).copied()
     }
 }
 
@@ -150,27 +137,18 @@ pub struct BrainState {
 
 #[cfg(test)]
 mod tests {
-    use super::{NeuronId, SensoryReceptor, VisionChannel};
+    use super::{NeuronId, SensoryReceptor, Signal};
 
     #[test]
-    fn sensory_receptors_include_scalars_plus_rgb_per_visual_receptor() {
-        let receptors = SensoryReceptor::ordered(2).collect::<Vec<_>>();
-        let mut expected = vec![SensoryReceptor::Energy, SensoryReceptor::Health];
-        for receptor in 0..2 {
-            for channel in [
-                VisionChannel::Red,
-                VisionChannel::Green,
-                VisionChannel::Blue,
-            ] {
-                expected.push(SensoryReceptor::Vision { receptor, channel });
-            }
-        }
-        assert_eq!(receptors, expected);
-        for (id, receptor) in receptors.into_iter().enumerate() {
+    fn sensory_receptors_start_with_every_signal() {
+        for (id, receptor) in SensoryReceptor::ALL.iter().enumerate() {
             assert_eq!(
                 SensoryReceptor::from_neuron_id(NeuronId(id as u32)),
-                Some(receptor)
+                Some(*receptor)
             );
+        }
+        for (signal, receptor) in Signal::ALL.iter().zip(SensoryReceptor::ALL) {
+            assert_eq!(format!("{signal:?}"), format!("{receptor:?}"));
         }
     }
 }

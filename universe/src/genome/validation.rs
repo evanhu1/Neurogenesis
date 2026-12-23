@@ -2,21 +2,15 @@ use super::*;
 
 pub(super) fn valid(genome: &OrganismGenome) -> bool {
     let brain = &genome.brain;
-    let color = genome.lifecycle.body_color;
+    let scent = genome.lifecycle.scent;
     let plasticity = &genome.plasticity;
     let n = brain.inter.len();
-    let receptors = &genome.topology.visual_receptors;
-    let sensory = SensoryReceptor::count(receptors.len());
     brain.inter.len() <= MAX_INTER_NEURONS as usize
-        && receptors.len() <= MAX_VISUAL_RECEPTORS
-        && receptors
-            .iter()
-            .all(|r| r.axis.is_normalized() && (0.0..=MAX_RECEPTOR_FOCUS).contains(&r.focus))
         && (MIN_BODY_MASS..=MAX_BODY_MASS).contains(&genome.lifecycle.body_mass)
         && genome.lifecycle.max_organism_age > 0
-        && [color.r, color.g, color.b]
+        && [scent.r, scent.g, scent.b, genome.lifecycle.diet]
             .iter()
-            .all(|c| (0.0..=1.0).contains(c))
+            .all(|gene| (0.0..=1.0).contains(gene))
         && (0.0..=1.0).contains(&plasticity.eligibility_retention)
         && plasticity.hebb_eta_gain.is_finite()
         && plasticity.hebb_eta_gain >= 0.0
@@ -31,7 +25,7 @@ pub(super) fn valid(genome: &OrganismGenome) -> bool {
             .all(|pair| pair[0].key() < pair[1].key())
         && brain.edges.iter().all(|edge| {
             let (pre, post) = edge.key();
-            (pre.0 < sensory || pre.inter_index(n).is_some())
+            (pre.0 < SensoryReceptor::COUNT || pre.inter_index(n).is_some())
                 && (post.inter_index(n).is_some() || post.action_index().is_some())
                 && (SYNAPSE_STRENGTH_MIN..=SYNAPSE_STRENGTH_MAX).contains(&edge.weight.abs())
         })

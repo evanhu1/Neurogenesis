@@ -7,8 +7,28 @@ impl Neurogenesis {
         let mut decisions = std::mem::take(&mut self.scratch.decisions);
         let limits = self.limits();
         let settings = &self.settings;
-        let tick_key = world.seed() ^ world.turn().wrapping_mul(RNG_TURN_MIX);
-        let (organisms, space) = world.organisms_in_space();
+        let TurnScratch {
+            bodies,
+            near_bodies,
+            near_foods,
+            ..
+        } = &mut self.scratch;
+        bodies.clear();
+        bodies.extend(world.organisms().iter().map(|o| o.presence()));
+        let (body, food) = (Presence::traits, scents);
+        near_bodies.chart(world.width(), bodies, |body| body.position, body);
+        near_foods.chart(world.width(), world.items(), |food| food.position, food);
+        let turn = world.turn();
+        let tick_key = world.seed() ^ turn.wrapping_mul(RNG_TURN_MIX);
+        let (organisms, foods, space) = world.organisms_in_space();
+        let around = Surroundings {
+            sunlight: Environment::sunlight(&settings.environment, turn),
+            space,
+            bodies,
+            foods,
+            near_bodies,
+            near_foods,
+        };
         #[cfg(feature = "profiling")]
         let brain_eval_started = Instant::now();
 
@@ -17,7 +37,8 @@ impl Neurogenesis {
             .with_min_len(INTENT_PARALLEL_MIN_LEN)
             .map_init(Scratch::default, |scratch, organism| {
                 let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
-                let choice = organism.decide(space, settings, scratch, key);
+                let choice = organism.decide(&around, settings, scratch, key);
+                organism.life.damage_taken_last_turn = 0.0;
                 plan(organism, space, &limits, &choice, key)
             })
             .collect_into_vec(&mut decisions);
@@ -42,7 +63,7 @@ impl Neurogenesis {
             if !decision.splits && cfg!(not(feature = "instrumentation")) {
                 continue;
             }
-            let (organisms, space) = world.organisms_in_space();
+            let (organisms, _, space) = world.organisms_in_space();
             let organism = &mut organisms[idx];
             let crowded = space.blocked(position, ORGANISM_RADIUS);
             let site = if crowded {
@@ -62,7 +83,7 @@ impl Neurogenesis {
                 continue;
             };
             organism.life.last_motors.reproduce = true;
-            organism.energy -= fee;
+            organism.energy -= fee + organism.genome.body().body_mass as f32;
             #[cfg(feature = "instrumentation")]
             {
                 self.action_records[idx].motors = organism.life.last_motors;
@@ -75,6 +96,19 @@ impl Neurogenesis {
     }
 }
 
+fn scents(food: &Food) -> [f32; FoodKind::COUNT] {
+    match food.kind {
+        FoodKind::Plant => [food.energy, 0.0],
+        FoodKind::Corpse => [0.0, food.energy],
+    }
+}
+
+fn rebound(facing: Orientation) -> Orientation {
+    let ahead = facing.forward();
+    let turned = Quat::from_rotation_arc(ahead, ahead * Vec3::new(1.0, -1.0, 1.0));
+    Orientation((turned * facing.0).normalize())
+}
+
 fn plan(
     organism: &mut OrganismState,
     space: &Space,
@@ -83,13 +117,22 @@ fn plan(
     key: u64,
 ) -> Decision {
     let command = choice.command;
-    let facing = organism.facing.steer(command.yaw, command.pitch);
+    let length = organism.genome.body().length();
+    let facing = organism
+        .facing
+        .steer(command.yaw / length, command.pitch / length);
     let fee = limits.motor_energy_cost;
-    organism.energy -= fee * command.effort();
+    organism.energy -= fee * length * length * command.effort();
     let birth_site = Reproduction::site(organism, space, fee);
     organism.life.last_motors = command;
-    let desired = facing.forward() * command.thrust;
-    let to = wrap(organism.position + desired, space.width);
+    let desired = facing.forward() * organism.swim(command.thrust);
+    let ahead = organism.position + desired;
+    let to = Environment::confine(ahead, space.width);
+    let facing = if to.y == ahead.y {
+        facing
+    } else {
+        rebound(facing)
+    };
     let travel = (command.thrust > 0.0 && to != organism.position)
         .then(|| moves::travel(organism.position, to, desired, space.width));
     let urge = organism.life.drives[ActionType::Reproduce.index()];
