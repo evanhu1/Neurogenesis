@@ -57,7 +57,7 @@ export function OrganismPanel({ world }: { world: WorldController }) {
         )}
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">
-        {ready ? <Details organism={organism} snapshot={snapshot} /> : <p className="text-mist">Reading the organism…</p>}
+        {ready ? <Details organism={organism} /> : <p className="text-mist">Reading the organism…</p>}
       </div>
     </div>
   );
@@ -74,7 +74,7 @@ function Doing({ organism }: { organism: OrganismState }) {
 
 function Motors({ organism }: { organism: OrganismState }) {
   const command = organism.last_motors;
-  const actions = [command.mouth, command.reproduce && 'Split'].filter(Boolean);
+  const actions = [command.mouth, command.reproduce && 'Breed'].filter(Boolean);
   const resting = !(command.thrust || command.yaw || command.pitch || actions.length);
   const status = !organism.age_turns ? 'No turns yet' : resting ? 'Resting' : actions.join(' · ');
   return (
@@ -100,24 +100,21 @@ function Motors({ organism }: { organism: OrganismState }) {
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-mist">Mouth and reproduction show the chance of an attempt this turn. A split also needs energy and space.</p>
+      <p className="mt-2 text-xs text-mist">Mouth and reproduction show the chance of an attempt this turn. Breeding also needs energy and a willing partner close by.</p>
     </Section>
   );
 }
 
-function Details({ organism, snapshot }: {
-  organism: OrganismState;
-  snapshot: NonNullable<WorldController['snapshot']>;
-}) {
+function Details({ organism }: { organism: OrganismState }) {
   const { lifecycle, network } = organism;
-  const cost = snapshot.motor_energy_cost, reserve = 2 * lifecycle.body_mass;
-  const lowEnergy = Math.fround(organism.energy - cost) < reserve;
+  const reserve = 2 * lifecycle.body_mass;
   return (
     <>
       <div className="space-y-3.5">
-        <Meter label="Energy" value={organism.energy} max={reserve + cost} color="bg-foam"
-          note={organism.reproduction_ready ? 'Ready to split' : lowEnergy ? 'Can split when full' : 'Has the energy to split, but no room'} />
+        <Meter label="Energy" value={organism.energy} max={reserve} color="bg-foam"
+          note={organism.reproduction_ready ? 'Beside a willing partner' : organism.energy < reserve ? 'Can breed when full' : 'Calling for a partner'} />
         <Meter label="Health" value={organism.health} max={organism.max_health} color="bg-foam" />
+        <Meter label="Stamina" value={100 * organism.stamina} max={100} color="bg-foam" />
         <Meter label="Food in the gut" value={organism.gut} max={organism.max_health} color="bg-foam" />
         <Meter label="Age" value={organism.age_turns} max={lifecycle.max_organism_age} color="bg-foam" />
       </div>

@@ -156,9 +156,9 @@ export class WorldRenderer {
     this.newestFood = world.foods.at(-1)?.id ?? 0;
     this.pickCount = 0;
     this.setHover(null);
-    const width = world.width;
-    this.bounds.scale.setScalar(width);
-    this.bounds.position.setScalar(width / 2);
+    const { width, sunlight: { surface } } = world;
+    this.bounds.scale.set(width, surface, width);
+    this.bounds.position.copy(this.bounds.scale).divideScalar(2);
     this.controls.maxDistance = width * 4;
     this.camera.far = width * 9;
     this.camera.updateProjectionMatrix();
@@ -245,7 +245,7 @@ export class WorldRenderer {
     }
     let best = null;
     for (const place of places.values()) if (!best || place.score > best.score) best = place;
-    return best ? best.sum.divideScalar(best.count) : new THREE.Vector3().setScalar(world.width / 2);
+    return best ? best.sum.divideScalar(best.count) : this.bounds.position;
   }
 
   resetCamera(overview = false) {
@@ -257,7 +257,7 @@ export class WorldRenderer {
     if (overview) {
       const halfAngle = THREE.MathUtils.degToRad(this.camera.fov / 2);
       const limiting = Math.atan(Math.tan(halfAngle) * Math.min(1, this.camera.aspect));
-      target.setScalar(width / 2);
+      target.copy(this.bounds.position);
       this.camera.position.copy(OUTSIDE).multiplyScalar((width * 0.8) / Math.sin(limiting)).add(target);
     } else {
       target.copy(this.liveliest(this.snapshot));
@@ -328,7 +328,7 @@ export class WorldRenderer {
     const { h, s } = this.color.setRGB(o.color.r, o.color.g, o.color.b).getHSL({ h: 0, s: 0, l: 0 });
     const meat = THREE.MathUtils.smoothstep(o.diet, 0.3, 0.7);
     const shade = Math.sin(TAU * h) * Math.min(1, 2 * s);
-    const hue = THREE.MathUtils.lerp(0.55 + 0.09 * shade, 1.01 + 0.06 * shade, meat);
+    const hue = THREE.MathUtils.lerp(0.58 + 0.15 * shade, 1.02 + 0.09 * shade, meat);
     return this.color.setHSL(hue % 1, 0.72 + 0.16 * meat, 0.6 + 0.09 * Math.cos(TAU * h));
   }
 

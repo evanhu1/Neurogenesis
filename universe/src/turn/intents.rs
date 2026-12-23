@@ -1,5 +1,7 @@
 use super::*;
 
+const TURN_DRAG: f32 = 0.5;
+
 type Scratch = <OrganismState as crate::parts::Organism>::Scratch;
 
 impl Neurogenesis {
@@ -16,6 +18,8 @@ impl Neurogenesis {
         let (organisms, foods, space) = world.organisms_in_space();
         let around = Surroundings {
             sunlight: Environment::sunlight(&settings.environment, turn),
+            patches: self.environment.patches(),
+            width: space.width,
             bodies,
             foods,
         };
@@ -30,7 +34,7 @@ impl Neurogenesis {
                 let key = tick_key ^ organism.id.0.wrapping_mul(RNG_ORGANISM_MIX);
                 let choice = organism.decide(&around, traces, settings, scratch, key);
                 organism.life.damage_taken_last_turn = 0.0;
-                plan(organism, space, &limits, &choice, key)
+                plan(organism, space, traces, &limits, &choice, key)
             })
             .collect_into_vec(&mut decisions);
 
@@ -54,33 +58,42 @@ impl Neurogenesis {
             if !decision.splits && cfg!(not(feature = "instrumentation")) {
                 continue;
             }
-            let (organisms, _, space) = world.organisms_in_space();
-            let organism = &mut organisms[idx];
-            let crowded = space.blocked(position, ORGANISM_RADIUS);
-            let site = if crowded {
-                Reproduction::site(organism, space, fee)
+            let (parent, space) = (&world.organisms()[idx], world.space());
+            let site = if space.blocked(position, ORGANISM_RADIUS) || !Reproduction::ripe(parent) {
+                Reproduction::site(parent, space)
             } else {
                 Some(position)
             };
+            let mate = || Reproduction::mate(parent, world);
+            let pair = site.and_then(|site| Some((site, mate()?)));
             #[cfg(feature = "instrumentation")]
             {
-                self.action_records[idx].reproduction_available = site.is_some();
+                self.action_records[idx].reproduction_available = pair.is_some();
             }
             if !decision.splits {
                 continue;
             }
-            let Some(position) = site else {
-                organism.rest();
+            let (organisms, ..) = world.organisms_in_space();
+            let Some((position, mate)) = pair else {
+                organisms[idx].rest();
                 continue;
             };
-            organism.life.last_motors.reproduce = true;
-            organism.energy -= fee + organism.genome.body().body_mass as f32;
-            #[cfg(feature = "instrumentation")]
-            {
-                self.action_records[idx].motors = organism.life.last_motors;
+            let cost = 0.5 * (fee + organisms[idx].genome.body().body_mass as f32);
+            let mut dowry = 0.0;
+            for one in [idx, mate] {
+                let organism = &mut organisms[one];
+                organism.life.last_motors.reproduce = true;
+                organism.energy -= cost;
+                let gift = Reproduction::investment(organism.energy);
+                organism.energy -= gift;
+                dowry += gift;
+                #[cfg(feature = "instrumentation")]
+                {
+                    self.action_records[one].motors = organism.life.last_motors;
+                }
             }
-            let investment = Reproduction::investment(organism.energy);
-            self.spawn_offspring(world, idx, position, investment)
+            organisms[idx].energy += dowry;
+            self.spawn_offspring(world, idx, Some(mate), position, dowry)
                 .expect("birth site was just checked");
             world.metrics.reproductions_last_turn += 1;
         }
@@ -93,9 +106,30 @@ fn rebound(facing: Orientation) -> Orientation {
     Orientation((turned * facing.0).normalize())
 }
 
+fn slide(organism: &OrganismState, space: &Space, travel: Vec3) -> Vec3 {
+    let range = moves::sweep(travel, space.width);
+    let mut nearest = (f32::INFINITY, Vec3::ZERO);
+    space.any_near(organism.position, range, |body, offset, d2| {
+        let clearance = (body.radius + ORGANISM_RADIUS).powi(2);
+        if d2 < nearest.0
+            && body.kind != EntityId::Organism(organism.id)
+            && swept_distance_squared(offset, travel, space.width) < clearance
+        {
+            nearest = (d2, offset);
+        }
+        false
+    });
+    if nearest.0.is_finite() {
+        travel.reject_from(nearest.1)
+    } else {
+        travel
+    }
+}
+
 fn plan(
     organism: &mut OrganismState,
     space: &Space,
+    traces: &Traces,
     limits: &Limits,
     choice: &Choice,
     key: u64,
@@ -107,9 +141,13 @@ fn plan(
         .steer(command.yaw / length, command.pitch / length);
     let fee = limits.motor_energy_cost;
     organism.energy -= fee * length * length * command.effort();
-    let birth_site = Reproduction::site(organism, space, fee);
+    let birth_site = Reproduction::site(organism, space);
     organism.life.last_motors = command;
-    let desired = facing.forward() * organism.swim(command.thrust);
+    let glide = 1.0 - TURN_DRAG * command.yaw.hypot(command.pitch).min(1.0);
+    let mut desired = facing.forward() * organism.swim(command.thrust) * glide;
+    if command.thrust > 0.0 && !traces.alone_within(moves::sweep(desired, space.width)) {
+        desired = slide(organism, space, desired);
+    }
     let ahead = organism.position + desired;
     let to = Environment::confine(ahead, space.width);
     let facing = if to.y == ahead.y {

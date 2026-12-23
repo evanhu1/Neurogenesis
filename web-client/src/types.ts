@@ -13,8 +13,8 @@ export type RgbColor = {
 
 export type ActionType =
   | 'Thrust' | 'Yaw' | 'Pitch' | 'Mouth' | 'Reproduce'
-  | 'WantFood' | 'WantKin' | 'WantThreat' | 'WantLight';
-export type Signal = 'Food' | 'Kin' | 'Threat' | 'Light';
+  | 'WantFood' | 'WantMate' | 'WantKin' | 'WantThreat' | 'WantLight';
+export type Signal = 'Food' | 'Mate' | 'Kin' | 'Threat' | 'Light';
 export type Smell = {
   level: number;
   ahead: number;
@@ -44,7 +44,7 @@ export type LifecycleGenes = {
 };
 
 export const MOTORS = ['Thrust', 'Yaw', 'Pitch', 'Mouth', 'Reproduce'] as const;
-export const SIGNALS = ['Food', 'Kin', 'Threat', 'Light'] as const;
+export const SIGNALS = ['Food', 'Mate', 'Kin', 'Threat', 'Light'] as const;
 
 export type SynapseEdge = {
   pre_neuron_id: NeuronId;
@@ -62,6 +62,7 @@ export type NeuronState = {
 
 export type SensoryReceptor =
   | { receptor_type: 'Food' }
+  | { receptor_type: 'Mate' }
   | { receptor_type: 'Kin' }
   | { receptor_type: 'Threat' }
   | { receptor_type: 'Light' }
@@ -134,11 +135,12 @@ export type WorldOrganismState = Act & {
 
 export type ApiOrganismState = WorldOrganismState & {
   last_motors: MotorCommand;
-  smells: [Smell, Smell, Smell, Smell];
-  drives: [number, number, number, number, number, number, number, number, number];
+  smells: [Smell, Smell, Smell, Smell, Smell];
+  drives: [number, number, number, number, number, number, number, number, number, number];
   base_metabolic_cost: number;
   lifecycle: LifecycleGenes;
   gut: number;
+  stamina: number;
   traits: TraitValue[];
   network: BrainState | null;
   genome: Genome;
@@ -165,6 +167,7 @@ export type MetricsSnapshot = {
   total_consumptions: number;
   reproductions_last_turn: number;
   starvations_last_turn: number;
+  sunburns_last_turn: number;
   age_deaths_last_turn: number;
 };
 
@@ -368,6 +371,7 @@ export type ScorecardView = RecordedScorecard & {
 type Deaths = {
   total: number;
   starvation: number;
+  sunburn: number;
   age: number;
   predation: number;
   other: number;
@@ -426,6 +430,7 @@ export const SERIES_COLUMNS = [
   'births',
   'deaths',
   'starvations',
+  'sunburns',
   'age_deaths',
   'consumptions',
   'predations',

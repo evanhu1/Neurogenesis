@@ -9,8 +9,8 @@ use crate::organism::{mix_u64, motor_sample};
 #[cfg(feature = "instrumentation")]
 use crate::parts::ActionRecord;
 use crate::parts::{
-    ActionType, Choice, Environment as _, FoodKind, Genome as _, Limits, MetricsSnapshot,
-    MouthAction, Organism as _, Presence, Reproduction as _, Surroundings,
+    shortest, ActionType, Choice, Environment as _, FoodKind, Genome as _, Limits, MetricsSnapshot,
+    MouthAction, Organism as _, Presence, Reproduction as _, Surroundings, Traces,
 };
 use crate::sensing::Nerves;
 #[cfg(feature = "profiling")]

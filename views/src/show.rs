@@ -111,10 +111,11 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         let share = |count: u64| num((100.0 * count as f64 / deaths.total.max(1) as f64).round());
         writeln!(
             out,
-            "\n{} deaths: {}% killed, {}% starved, {}% of age",
+            "\n{} deaths: {}% killed, {}% starved, {}% burned, {}% of age",
             deaths.total,
             share(deaths.predation),
             share(deaths.starvation),
+            share(deaths.sunburn),
             share(deaths.age)
         )?;
         let card = &scorecard.report.scorecard;

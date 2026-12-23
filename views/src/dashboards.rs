@@ -50,6 +50,7 @@ const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
     ("births", |x| x.births),
     ("deaths", |x| x.deaths),
     ("starvations", |x| x.starvations),
+    ("sunburns", |x| x.sunburns),
     ("age_deaths", |x| x.age_deaths),
     ("consumptions", |x| x.consumptions),
     ("predations", |x| x.predations),
@@ -122,9 +123,10 @@ pub fn timeseries(
 }
 
 const HISTORY_COLUMNS: &str =
-    "population,food,births,deaths,starvations,age_deaths,predations,plant_meals,prey_meals";
-const SHORT_NAMES: [(&str, &str); 8] = [
+    "population,food,births,deaths,starvations,sunburns,age_deaths,predations,plant_meals,prey_meals";
+const SHORT_NAMES: [(&str, &str); 9] = [
     ("starvations", "starved"),
+    ("sunburns", "burned"),
     ("age_deaths", "aged"),
     ("predations", "killed"),
     ("plant_consumption_rate", "plant_rate"),

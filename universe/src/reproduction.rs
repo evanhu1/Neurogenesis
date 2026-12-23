@@ -1,20 +1,21 @@
-use crate::organism::{blend, mix_u64};
-use crate::parts::{self, inter_neuron_id, Environment as _, Genome as _, Mutation};
+use crate::organism::blend;
+use crate::parts::{self, inter_neuron_id, ActionType, Environment as _, Genome as _, Mutation};
 use crate::sensing::likeness;
 use crate::{Environment, Genome, OrganismState, World};
 use kernel::{EntityId, Space, Vec3, ORGANISM_RADIUS};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-const MATING_REACH: f32 = 9.0;
+const MATING_REACH: f32 = 3.0;
 
 pub struct Splitting;
 
 impl parts::Reproduction for Splitting {
-    fn site(parent: &OrganismState, space: &Space, fee: f32) -> Option<Vec3> {
-        if parent.energy - fee < 2.0 * parent.genome.body().body_mass as f32 {
-            return None;
-        }
+    fn ripe(parent: &OrganismState) -> bool {
+        parent.energy >= 2.0 * parent.genome.body().body_mass as f32
+    }
+
+    fn site(parent: &OrganismState, space: &Space) -> Option<Vec3> {
         [
             Vec3::NEG_X,
             Vec3::Z,
@@ -24,37 +25,40 @@ impl parts::Reproduction for Splitting {
             Vec3::X,
         ]
         .into_iter()
+        .filter(|_| Self::ripe(parent))
         .map(|local| parent.position + parent.facing.0 * local)
         .map(|position| Environment::confine(position, space.width))
         .find(|&position| !space.blocked(position, ORGANISM_RADIUS))
     }
 
-    fn investment(energy: f32) -> f32 {
-        energy * 0.5
-    }
-
-    fn mate<'a>(parent: &OrganismState, world: &'a World) -> Option<&'a OrganismState> {
-        let scent = blend(parent.color);
-        let key = mix_u64(parent.id.0 ^ parent.reproductions_count.rotate_left(32));
-        let mut chosen = None;
+    fn mate(parent: &OrganismState, world: &World) -> Option<usize> {
+        let scent = blend(parent.genome.body());
+        let mut nearest: Option<(f32, usize)> = None;
         world
             .space()
-            .any_near(parent.position, MATING_REACH, |body, _, _| {
+            .any_near(parent.position, MATING_REACH, |body, _, d2| {
                 let EntityId::Organism(id) = body.kind else {
                     return false;
                 };
-                let lot = (mix_u64(key ^ id.0), id);
-                if id == parent.id || chosen.is_some_and(|(best, _)| best <= lot) {
-                    return false;
-                }
                 let index = world.organism_index(id).expect("indexed body");
                 let other = &world.organisms()[index];
-                if likeness(scent, blend(other.color)) > 0.0 {
-                    chosen = Some((lot, index));
+                let closer = nearest.is_none_or(|best| (d2, index) < best);
+                let willing = other.life.drives[ActionType::Reproduce.index()] > 0.0;
+                if id != parent.id
+                    && closer
+                    && willing
+                    && Self::ripe(other)
+                    && likeness(scent, blend(other.genome.body())) > 0.0
+                {
+                    nearest = Some((d2, index));
                 }
                 false
             });
-        chosen.map(|(_, index)| &world.organisms()[index])
+        nearest.map(|(_, index)| index)
+    }
+
+    fn investment(energy: f32) -> f32 {
+        energy * 0.25
     }
 
     fn genome(

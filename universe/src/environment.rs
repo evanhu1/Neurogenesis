@@ -1,4 +1,4 @@
-use crate::parts::{self, Constants, Environment as _, Food, FoodKind, Sunlight};
+use crate::parts::{self, shortest, Constants, Environment as _, Food, FoodKind, Sunlight};
 use crate::World;
 use kernel::{wrap, RgbColor, Vec3, ITEM_RADIUS};
 use rand::{Rng, SeedableRng};
@@ -6,6 +6,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_distr::{Distribution, StandardNormal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::f32::consts::TAU;
 
 pub const PLANT_COLOR: RgbColor = RgbColor {
     r: 0.0,
@@ -13,16 +14,15 @@ pub const PLANT_COLOR: RgbColor = RgbColor {
     b: 0.0,
 };
 const REMAINS_ENERGY_RETENTION: f32 = 0.80;
-const FERTILITY_SEED_MIX: u64 = 0x6A09_E667_F3BC_C909;
-const FERTILITY_JITTER_SEED_MIX: u64 = 0x510E_527F_9B05_688C;
-const FERTILITY_NOISE_SCALE: f32 = 0.05;
-const SITES_PER_UNIT: f32 = 0.06;
-const SPROUTING_ATTEMPTS: usize = 64;
+const DEPTH: f32 = 48.0;
 const SHORE: f32 = 1.5;
 const SINKING: f32 = 0.15;
-const VENT_COLONY: usize = 20;
+const BLOOM_DEPTH: f32 = 6.0;
+const BLOOM_SPREAD: Vec3 = Vec3::new(8.0, 2.8, 8.0);
 const VENT_SPREAD: f32 = 2.5;
 const VENT_REACH: f32 = 4.0 * VENT_SPREAD;
+const VENT_COLONY: usize = 20;
+const HOME_RANGE: f32 = 10.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -32,8 +32,9 @@ pub struct EnvironmentSettings {
     pub food_energy: f32,
     pub food_regrowth_interval: u32,
     pub food_regrowth_jitter: u32,
-    pub food_fertility_threshold: f32,
-    pub food_fertility_jitter_strength: f32,
+    pub blooms: u32,
+    pub bloom_size: u32,
+    pub bloom_life: u32,
     pub corpse_rot_rate: f32,
     pub water_clarity: f32,
     pub day_length: u32,
@@ -46,45 +47,41 @@ impl Default for EnvironmentSettings {
             world_width: 128,
             num_organisms: 4000,
             food_energy: 300.0,
-            food_regrowth_interval: 70,
-            food_regrowth_jitter: 20,
-            food_fertility_threshold: 0.5,
-            food_fertility_jitter_strength: 3.0,
+            food_regrowth_interval: 50,
+            food_regrowth_jitter: 14,
+            blooms: 12,
+            bloom_size: 200,
+            bloom_life: 700,
             corpse_rot_rate: 0.015,
-            water_clarity: 30.0,
-            day_length: 120,
-            vents: 8,
+            water_clarity: 12.0,
+            day_length: 240,
+            vents: 6,
         }
     }
 }
 
 impl Constants for EnvironmentSettings {
     fn validate(&self) -> Result<(), String> {
-        if self.num_organisms == 0 {
-            return Err("num_organisms must be greater than zero".to_owned());
+        for (name, value) in [
+            ("num_organisms", self.num_organisms),
+            ("food_regrowth_interval", self.food_regrowth_interval),
+            ("bloom_life", self.bloom_life),
+            ("day_length", self.day_length),
+        ] {
+            if value == 0 {
+                return Err(format!("{name} must be greater than zero"));
+            }
         }
-        if !self.food_energy.is_finite() || self.food_energy <= 0.0 {
-            return Err("food_energy must be greater than zero".to_owned());
-        }
-        if self.food_regrowth_interval == 0 {
-            return Err("food_regrowth_interval must be greater than zero".to_owned());
-        }
-        if !(0.0..=1.0).contains(&self.food_fertility_threshold) {
-            return Err("food_fertility_threshold must be in [0.0, 1.0]".to_owned());
-        }
-        if !self.food_fertility_jitter_strength.is_finite()
-            || self.food_fertility_jitter_strength < 1.0
-        {
-            return Err("food_fertility_jitter_strength must be finite and >= 1".to_owned());
+        for (name, value) in [
+            ("food_energy", self.food_energy),
+            ("water_clarity", self.water_clarity),
+        ] {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(format!("{name} must be finite and greater than zero"));
+            }
         }
         if !(0.0..=1.0).contains(&self.corpse_rot_rate) {
             return Err("corpse_rot_rate must be in [0, 1]".to_owned());
-        }
-        if !self.water_clarity.is_finite() || self.water_clarity <= 0.0 {
-            return Err("water_clarity must be finite and greater than zero".to_owned());
-        }
-        if self.day_length == 0 {
-            return Err("day_length must be greater than zero".to_owned());
         }
         Ok(())
     }
@@ -93,7 +90,8 @@ impl Constants for EnvironmentSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Sea {
     rng: ChaCha8Rng,
-    vents: Vec<Vec3>,
+    vents: usize,
+    patches: Vec<Vec3>,
     pub(crate) regrowth: BTreeMap<u64, Vec<Vec3>>,
 }
 
@@ -109,23 +107,28 @@ impl parts::Environment for Sea {
     }
 
     fn begin(settings: &EnvironmentSettings, world: &mut World) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(world.seed());
         let width = world.width();
+        let vents = (0..settings.vents).map(|_| somewhere(width, 0.0, &mut rng));
+        let mut patches: Vec<_> = vents.collect();
+        patches.extend((0..settings.blooms).map(|_| fresh_bloom(width, &mut rng)));
         let mut sea = Self {
-            rng: ChaCha8Rng::seed_from_u64(world.seed()),
-            vents: Vec::new(),
+            rng,
+            vents: settings.vents as usize,
+            patches,
             regrowth: BTreeMap::new(),
         };
-        sea.open_vents(settings, world);
-        let mut sites = ChaCha8Rng::seed_from_u64(world.seed() ^ FERTILITY_SEED_MIX);
-        let mut jitter = ChaCha8Rng::seed_from_u64(world.seed() ^ FERTILITY_JITTER_SEED_MIX);
-        let fertility = Noise::new(world.seed(), width, FERTILITY_NOISE_SCALE);
-        let lit_depth = settings.water_clarity.min(width);
-        for _ in 0..(width * width * lit_depth * SITES_PER_UNIT) as u32 {
-            let position = sunlit_place(settings, width, &mut sites);
-            if fertility.sprouts(settings, position, jitter.random())
-                && !world.space().blocked(position, ITEM_RADIUS)
-            {
-                sea.grow_plant(settings, world, position);
+        for index in 0..sea.patches.len() {
+            let colony = if index < sea.vents {
+                VENT_COLONY
+            } else {
+                settings.bloom_size as usize
+            };
+            for _ in 0..colony {
+                let position = sea.beside(index, width);
+                if !sea.grow_plant(settings, world, position) {
+                    sea.regrowth.entry(1).or_default().push(position);
+                }
             }
         }
         sea
@@ -135,27 +138,25 @@ impl parts::Environment for Sea {
         self.rot(settings, world);
         sink(world);
         let next_turn = world.turn().saturating_add(1);
+        self.drift(settings, world.width(), next_turn);
         let mut blocked = Vec::new();
-        while self
-            .regrowth
-            .first_key_value()
-            .is_some_and(|(&due, _)| due <= next_turn)
-        {
-            let (_, positions) = self.regrowth.pop_first().unwrap();
-            for eaten in positions {
-                let position = self.sprouting_site(settings, world, eaten);
-                if world.space().blocked(position, ITEM_RADIUS) {
+        while let Some(due) = self.regrowth.first_entry() {
+            if *due.key() > next_turn {
+                break;
+            }
+            for eaten in due.remove() {
+                let position = match self.patch_of(eaten, world.width()) {
+                    Some(patch) => self.beside(patch, world.width()),
+                    None => eaten,
+                };
+                if !self.grow_plant(settings, world, position) {
                     blocked.push(eaten);
-                } else {
-                    self.grow_plant(settings, world, position);
                 }
             }
         }
         if !blocked.is_empty() {
-            self.regrowth
-                .entry(next_turn.saturating_add(1))
-                .or_default()
-                .append(&mut blocked);
+            let next = self.regrowth.entry(next_turn.saturating_add(1));
+            next.or_default().append(&mut blocked);
         }
     }
 
@@ -163,16 +164,10 @@ impl parts::Environment for Sea {
         if food.kind != FoodKind::Plant {
             return;
         }
-        let interval = i64::from(settings.food_regrowth_interval);
         let jitter = i64::from(settings.food_regrowth_jitter);
-        let offset = if jitter > 0 {
-            self.rng.random_range(-jitter..=jitter)
-        } else {
-            0
-        };
-        let due = turn
-            .saturating_add(1)
-            .saturating_add((interval + offset).max(1) as u64);
+        let offset = self.rng.random_range(-jitter..=jitter);
+        let wait = (i64::from(settings.food_regrowth_interval) + offset).max(1) as u64;
+        let due = turn.saturating_add(1).saturating_add(wait);
         self.regrowth.entry(due).or_default().push(food.position);
     }
 
@@ -184,30 +179,37 @@ impl parts::Environment for Sea {
         self.regrowth.values().map(Vec::len).sum()
     }
 
-    fn vents(&self) -> &[Vec3] {
-        &self.vents
+    fn patches(&self) -> &[Vec3] {
+        &self.patches
     }
 
-    fn fertility(&self, settings: &EnvironmentSettings, position: Vec3) -> f32 {
-        match self.vent_near(position, settings.world_width as f32) {
-            Some(_) => 1.0,
-            None => Self::sunlight(settings, 0).at(position),
+    fn vents(&self) -> &[Vec3] {
+        &self.patches[..self.vents]
+    }
+
+    fn habitat(&self, stock: u32, width: f32, rng: &mut impl Rng) -> Vec3 {
+        if self.patches.is_empty() {
+            let height = rng.random_range(0.0..width);
+            return somewhere(width, height, rng);
         }
+        let home = self.patches[stock as usize % self.patches.len()];
+        Self::confine(home + HOME_RANGE * scatter(rng), width)
     }
 
     fn sunlight(settings: &EnvironmentSettings, turn: u64) -> Sunlight {
         let hour = (turn % u64::from(settings.day_length)) as f32 / settings.day_length as f32;
         Sunlight {
             hour,
-            brightness: 0.5 + 0.5 * (hour * std::f32::consts::TAU).cos(),
-            surface: settings.world_width as f32,
+            brightness: 0.5 - 0.5 * (hour * TAU).cos(),
+            surface: surface(settings.world_width as f32),
             clarity: settings.water_clarity,
         }
     }
 
     fn confine(position: Vec3, width: f32) -> Vec3 {
-        let shore = SHORE.min(width / 6.0);
-        let (floor, surface) = (shore, width - shore);
+        let surface = surface(width);
+        let shore = SHORE.min(surface / 6.0);
+        let (floor, surface) = (shore, surface - shore);
         let y = if position.y > surface {
             2.0 * surface - position.y
         } else if position.y < floor {
@@ -229,61 +231,47 @@ impl Sea {
         world.clear_removed();
     }
 
-    fn open_vents(&mut self, settings: &EnvironmentSettings, world: &mut World) {
-        let width = world.width();
-        for _ in 0..settings.vents {
-            let [x, z] = std::array::from_fn(|_| self.rng.random_range(0.0..width));
-            let vent = Self::confine(Vec3::new(x, 0.0, z), width);
-            self.vents.push(vent);
-            for _ in 0..VENT_COLONY {
-                let position = self.beside(vent, width);
-                if !world.space().blocked(position, ITEM_RADIUS) {
-                    self.grow_plant(settings, world, position);
-                }
+    fn drift(&mut self, settings: &EnvironmentSettings, width: f32, turn: u64) {
+        let (blooms, life) = (&mut self.patches[self.vents..], settings.bloom_life);
+        let count = blooms.len() as u64;
+        for (index, bloom) in blooms.iter_mut().enumerate() {
+            let head_start = index as u64 * u64::from(life) / count;
+            if (turn + head_start).is_multiple_of(u64::from(life)) {
+                *bloom = fresh_bloom(width, &mut self.rng);
             }
         }
     }
 
-    fn vent_near(&self, position: Vec3, width: f32) -> Option<Vec3> {
-        let near = |vent: &Vec3| {
-            let apart = position - vent;
-            let around = width * (apart / width).round().with_y(0.0);
-            (apart - around).length() < VENT_REACH
+    fn patch_of(&self, position: Vec3, width: f32) -> Option<usize> {
+        let distance = |patch: &Vec3| shortest(patch - position, width).length();
+        let vent = |patch: &Vec3| distance(patch) < VENT_REACH;
+        self.vents().iter().position(vent).or_else(|| {
+            let blooms = self.vents..self.patches.len();
+            let distance = |&index: &usize| distance(&self.patches[index]);
+            blooms.min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        })
+    }
+
+    fn beside(&mut self, patch: usize, width: f32) -> Vec3 {
+        let scatter = scatter(&mut self.rng);
+        let drift = if patch < self.vents {
+            VENT_SPREAD * scatter.with_y(scatter.y.abs())
+        } else {
+            BLOOM_SPREAD * scatter
         };
-        self.vents.iter().copied().find(near)
+        Self::confine(self.patches[patch] + drift, width)
     }
 
-    fn beside(&mut self, vent: Vec3, width: f32) -> Vec3 {
-        let drift = std::array::from_fn(|_| StandardNormal.sample(&mut self.rng));
-        let drift = VENT_SPREAD * Vec3::from_array(drift);
-        Self::confine(vent + drift.with_y(drift.y.abs()), width)
-    }
-
-    fn sprouting_site(
+    fn grow_plant(
         &mut self,
         settings: &EnvironmentSettings,
-        world: &World,
-        eaten: Vec3,
-    ) -> Vec3 {
-        let width = world.width();
-        if let Some(vent) = self.vent_near(eaten, width) {
-            return self.beside(vent, width);
-        }
-        if world.items().is_empty() {
-            return eaten;
-        }
-        let fertility = Noise::new(world.seed(), width, FERTILITY_NOISE_SCALE);
-        for _ in 0..SPROUTING_ATTEMPTS {
-            let place = sunlit_place(settings, width, &mut self.rng);
-            if fertility.sprouts(settings, place, self.rng.random()) {
-                return place;
-            }
-        }
-        eaten
-    }
-
-    fn grow_plant(&mut self, settings: &EnvironmentSettings, world: &mut World, position: Vec3) {
+        world: &mut World,
+        position: Vec3,
+    ) -> bool {
         const JITTER: f32 = 0.15;
+        if world.space().blocked(position, ITEM_RADIUS) {
+            return false;
+        }
         let mut jitter = |c: f32| c + self.rng.random_range(-JITTER..=JITTER);
         let color = RgbColor {
             r: jitter(PLANT_COLOR.r),
@@ -296,80 +284,36 @@ impl Sea {
             FoodKind::Plant,
             color.clamped(),
         );
+        true
     }
 }
 
-fn sunlit_place(settings: &EnvironmentSettings, width: f32, rng: &mut ChaCha8Rng) -> Vec3 {
-    let [x, z, luck] = std::array::from_fn(|_| rng.random::<f32>());
-    let depth = (-settings.water_clarity * (1.0 - luck).ln()).min(width);
-    Sea::confine(Vec3::new(x * width, width - depth, z * width), width)
+fn surface(width: f32) -> f32 {
+    DEPTH.min(width)
+}
+
+fn scatter(rng: &mut impl Rng) -> Vec3 {
+    Vec3::from_array(std::array::from_fn(|_| StandardNormal.sample(rng)))
+}
+
+fn somewhere(width: f32, height: f32, rng: &mut impl Rng) -> Vec3 {
+    let [x, z] = std::array::from_fn(|_| rng.random_range(0.0..width));
+    Sea::confine(Vec3::new(x, height, z), width)
+}
+
+fn fresh_bloom(width: f32, rng: &mut impl Rng) -> Vec3 {
+    somewhere(width, surface(width) - BLOOM_DEPTH, rng)
 }
 
 fn sink(world: &mut World) {
     for index in 0..world.items().len() {
         let corpse = &world.items()[index];
         if corpse.kind == FoodKind::Corpse {
-            let to = Sea::confine(corpse.position - SINKING * Vec3::Y, world.width());
+            let to = corpse.position - SINKING * Vec3::Y;
+            let to = Sea::confine(to, world.width());
             if to.y < corpse.position.y && !world.space().blocked(to, ITEM_RADIUS) {
                 world.drift(index, to);
             }
         }
-    }
-}
-
-struct Noise {
-    seed: u64,
-    period: u32,
-    scale: f32,
-}
-
-impl Noise {
-    fn new(world_seed: u64, width: f32, frequency: f32) -> Self {
-        let seed = world_seed ^ FERTILITY_SEED_MIX;
-        let period = (width * frequency).round().max(1.0) as u32;
-        Self {
-            seed,
-            period,
-            scale: period as f32 / width,
-        }
-    }
-
-    fn sprouts(&self, settings: &EnvironmentSettings, position: Vec3, luck: f32) -> bool {
-        let patchiness = settings.food_fertility_jitter_strength - 1.0;
-        let value = self.at(position) * (0.5 + luck) * luck.powf(patchiness);
-        value >= settings.food_fertility_threshold
-    }
-
-    fn at(&self, position: Vec3) -> f32 {
-        let v = position * self.scale;
-        let base = v.floor();
-        let d = v - base;
-        let fade = d * d * d * (d * (d * 6.0 - Vec3::splat(15.0)) + Vec3::splat(10.0));
-        let corner = |x: u32, y: u32, z: u32| {
-            let i = (base.x as u32).wrapping_add(x) % self.period;
-            let j = (base.y as u32).wrapping_add(y) % self.period;
-            let k = (base.z as u32).wrapping_add(z) % self.period;
-            let mut h = self.seed
-                ^ u64::from(i).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                ^ u64::from(j).wrapping_mul(0xBF58_476D_1CE4_E5B9)
-                ^ u64::from(k).wrapping_mul(0x94D0_49BB_1331_11EB);
-            h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            let g = (h ^ (h >> 31)) & 15;
-            let p = d - Vec3::new(x as f32, y as f32, z as f32);
-            let a = if g < 8 { p.x } else { p.y };
-            let b = if g < 4 {
-                p.y
-            } else if g == 12 || g == 14 {
-                p.x
-            } else {
-                p.z
-            };
-            (if g & 1 == 0 { a } else { -a }) + (if g & 2 == 0 { b } else { -b })
-        };
-        let lerp = |a: f32, b: f32, t: f32| a + t * (b - a);
-        let line = |y, z| lerp(corner(0, y, z), corner(1, y, z), fade.x);
-        let plane = |z| lerp(line(0, z), line(1, z), fade.y);
-        (0.5 + 0.5 * lerp(plane(0), plane(1), fade.z)).clamp(0.0, 1.0)
     }
 }

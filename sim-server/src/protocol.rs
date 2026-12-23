@@ -264,6 +264,7 @@ pub struct OrganismState {
     pub base_metabolic_cost: f32,
     pub lifecycle: LifecycleGenes,
     pub gut: f32,
+    pub stamina: f32,
     pub traits: Vec<TraitValue>,
     pub network: Option<BrainState>,
     pub genome: Genome,
@@ -281,6 +282,7 @@ impl From<&universe::OrganismState> for OrganismState {
             base_metabolic_cost: life.base_metabolic_cost,
             lifecycle: genome.body().clone(),
             gut: life.gut,
+            stamina: life.stamina,
             traits: <Genome as parts::Genome>::TRAITS
                 .iter()
                 .map(|t| TraitValue {

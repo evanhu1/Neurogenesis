@@ -199,17 +199,17 @@ export class Water {
   }
 
   look(camera: THREE.PerspectiveCamera, center: THREE.Vector3, distance: number, enclosed: boolean, height: number) {
-    const width = water.width.value;
+    const width = water.width.value, depth = water.surface.value;
     water.center.value.copy(center);
     water.focal.value = distance;
     water.enclosed.value = Number(enclosed);
     water.pixels.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     this.backdrop.visible = this.snow.visible = !enclosed;
     this.tank.visible = enclosed;
-    this.tank.scale.setScalar(width);
-    this.tank.position.setScalar(width / 2);
+    this.tank.scale.set(width, depth, width);
+    this.tank.position.set(width, depth, width).divideScalar(2);
     const place = enclosed ? this.tank.position : camera.position;
-    this.surface.position.set(place.x, water.surface.value, place.z);
+    this.surface.position.set(place.x, depth, place.z);
     this.surface.scale.setScalar(enclosed ? width : width * 5);
   }
 

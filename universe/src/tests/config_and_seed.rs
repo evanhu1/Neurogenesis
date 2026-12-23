@@ -118,14 +118,15 @@ fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
 }
 
 #[test]
-fn higher_food_fertility_threshold_reduces_initial_plant_supply() {
+fn fewer_blooms_reduce_initial_plant_supply() {
     let mut dense_cfg = stable_test_config();
     dense_cfg.environment.world_width = 48;
     dense_cfg.environment.num_organisms = 1;
-    dense_cfg.environment.food_fertility_threshold = 0.6;
+    dense_cfg.environment.blooms = 6;
+    dense_cfg.environment.bloom_size = 100;
 
     let mut sparse_cfg = dense_cfg.clone();
-    sparse_cfg.environment.food_fertility_threshold = 0.9;
+    sparse_cfg.environment.blooms = 3;
 
     let dense = Simulation::new(dense_cfg, 2026).expect("simulation should initialize");
     let sparse = Simulation::new(sparse_cfg, 2026).expect("simulation should initialize");
@@ -135,29 +136,29 @@ fn higher_food_fertility_threshold_reduces_initial_plant_supply() {
 
     assert!(
         sparse_food < dense_food,
-        "raising the fertility threshold should reduce initial plant supply: dense={dense_food} sparse={sparse_food}"
+        "having fewer blooms should reduce initial plant supply: dense={dense_food} sparse={sparse_food}"
     );
 }
 
 #[test]
-fn stronger_food_fertility_jitter_reduces_initial_plant_supply() {
+fn smaller_blooms_reduce_initial_plant_supply() {
     let mut baseline_cfg = stable_test_config();
     baseline_cfg.environment.world_width = 48;
     baseline_cfg.environment.num_organisms = 1;
-    baseline_cfg.environment.food_fertility_threshold = 0.6;
-    baseline_cfg.environment.food_fertility_jitter_strength = 1.0;
+    baseline_cfg.environment.blooms = 6;
+    baseline_cfg.environment.bloom_size = 100;
 
-    let mut patchy_cfg = baseline_cfg.clone();
-    patchy_cfg.environment.food_fertility_jitter_strength = 2.0;
+    let mut small_cfg = baseline_cfg.clone();
+    small_cfg.environment.bloom_size = 50;
 
     let baseline = Simulation::new(baseline_cfg, 2026).expect("simulation should initialize");
-    let patchy = Simulation::new(patchy_cfg, 2026).expect("simulation should initialize");
+    let small = Simulation::new(small_cfg, 2026).expect("simulation should initialize");
 
     let baseline_food = baseline.items().len();
-    let patchy_food = patchy.items().len();
+    let small_food = small.items().len();
 
     assert!(
-        patchy_food < baseline_food,
-        "raising fertility jitter strength should reduce initial plant supply: baseline={baseline_food} patchy={patchy_food}"
+        small_food < baseline_food,
+        "making blooms smaller should reduce initial plant supply: baseline={baseline_food} small={small_food}"
     );
 }

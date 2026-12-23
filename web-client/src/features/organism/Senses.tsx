@@ -4,7 +4,7 @@ import { SIGNAL_COLORS } from '../../ui/intent';
 
 const RADIUS = 44;
 const names: Record<Signal, string> = {
-  Food: 'Food', Kin: 'Own kind', Threat: 'Threats', Light: 'Light',
+  Food: 'Food', Mate: 'Mates', Kin: 'Own kind', Threat: 'Threats', Light: 'Light',
 };
 
 function Compass({ smells }: Pick<OrganismState, 'smells'>) {

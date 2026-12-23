@@ -47,6 +47,7 @@ use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 const FOUNDER_PLACEMENT_ATTEMPTS: usize = 64;
+const STOCKS: u32 = 24;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Neurogenesis {
@@ -135,31 +136,27 @@ impl Neurogenesis {
     }
 
     pub fn reproduction_ready(&self, world: &World, organism: &OrganismState) -> bool {
-        Reproduction::site(organism, world.space(), self.limits().motor_energy_cost).is_some()
+        Reproduction::site(organism, world.space()).is_some()
+            && Reproduction::mate(organism, world).is_some()
     }
 
     fn settle_founders(&self, world: &mut World, founders: &[Genome]) {
-        let mut placement = ChaCha8Rng::seed_from_u64(world.seed());
-        placement.set_stream(u64::from_le_bytes(*b"position"));
-        let mut light = placement.clone();
-        light.set_stream(u64::from_le_bytes(*b"sunlight"));
-        let mut genetics = ChaCha8Rng::seed_from_u64(world.seed());
-        genetics.set_stream(u64::from_le_bytes(*b"founders"));
-        let width = world.width();
-        let fertility = |p| self.environment.fertility(&self.settings.environment, p);
-        for _ in 0..Environment::founders(&self.settings.environment) {
-            let Some(position) = (0..FOUNDER_PLACEMENT_ATTEMPTS)
+        let (mut placement, mut genetics) =
+            (stream(world, *b"position"), stream(world, *b"founders"));
+        for index in 0..Environment::founders(&self.settings.environment) {
+            let stock = index % STOCKS;
+            let spot = (0..FOUNDER_PLACEMENT_ATTEMPTS)
                 .map(|_| {
-                    Vec3::from_array(std::array::from_fn(|_| placement.random_range(0.0..width)))
+                    self.environment
+                        .habitat(stock, world.width(), &mut placement)
                 })
-                .map(|p| Environment::confine(p, width))
-                .filter(|&p| light.random::<f32>() < fertility(p))
-                .find(|&p| !world.space().blocked(p, ORGANISM_RADIUS))
-            else {
+                .find(|&p| !world.space().blocked(p, ORGANISM_RADIUS));
+            let Some(position) = spot else {
                 continue;
             };
             let genome = if founders.is_empty() {
-                Genome::founder(&self.settings.genome, &mut genetics)
+                let mut shared = ChaCha8Rng::seed_from_u64(world.seed() ^ u64::from(stock));
+                Genome::founder(&self.settings.genome, &mut shared, &mut genetics)
             } else {
                 founders[genetics.random_range(0..founders.len())].clone()
             };
@@ -174,6 +171,7 @@ impl Neurogenesis {
         &self,
         world: &mut World,
         parent_idx: usize,
+        mate_idx: Option<usize>,
         position: Vec3,
         energy: f32,
     ) -> Option<OrganismId> {
@@ -181,7 +179,7 @@ impl Neurogenesis {
             return None;
         }
         let parent = &world.organisms()[parent_idx];
-        let mate = Reproduction::mate(parent, world);
+        let mate = mate_idx.map(|index| &world.organisms()[index]);
         let genome = Reproduction::genome(parent, mate, world.seed(), &self.settings.mutation);
         let facing = parent.facing.opposite();
         let child = self.newborn(genome, position, facing, energy);
@@ -217,6 +215,12 @@ impl Neurogenesis {
             .ok()
             .map(|index| &self.action_records[index])
     }
+}
+
+fn stream(world: &World, name: [u8; 8]) -> ChaCha8Rng {
+    let mut rng = ChaCha8Rng::seed_from_u64(world.seed());
+    rng.set_stream(u64::from_le_bytes(name));
+    rng
 }
 
 fn random_facing(rng: &mut impl Rng) -> Orientation {

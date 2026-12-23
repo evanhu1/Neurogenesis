@@ -66,6 +66,7 @@ function History({ history, turn, intervals }: {
   const causes = [
     ['Killed', deaths.predation],
     ['Starved', deaths.starvation],
+    ['Burned by the sun', deaths.sunburn],
     ['Old age', deaths.age],
     ['Other', deaths.other],
   ].filter(([, n]) => n) as [string, number][];

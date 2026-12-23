@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { byIntent, type Intent } from '../../ui/intent';
 import type { WorldController } from '../sim/hooks/useWorld';
 
-const STOPS: Intent[] = ['hunt', 'flee', 'graze', 'gather', 'light', 'spread'];
+const STOPS: Intent[] = ['hunt', 'flee', 'court', 'graze', 'gather', 'light', 'spread'];
 const STAY_MS = 12_000;
 
 export function useTour({ snapshot, focusedOrganismId, focusOrganism }: WorldController) {

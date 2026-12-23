@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use std::time::Instant;
 use topology::refresh_action_synapse_starts_and_count;
 
+const NEURON_COST: f32 = 0.1;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LearningSettings {
@@ -29,7 +31,7 @@ pub struct LearningSettings {
 impl Default for LearningSettings {
     fn default() -> Self {
         Self {
-            runtime_plasticity_enabled: true,
+            runtime_plasticity_enabled: false,
             age_of_maturity: 50,
             juvenile_eta_scale: 2.0,
             max_weight_delta_per_tick: 0.05,
@@ -90,7 +92,7 @@ impl parts::Brain for BrainState {
 
     fn upkeep(&self) -> f32 {
         let sensing = self.sensory.iter().filter(|s| !s.synapses.is_empty());
-        (self.inter.len() + sensing.count()) as f32
+        NEURON_COST * (self.inter.len() + sensing.count()) as f32
     }
 
     fn valid(&self, genome: &OrganismGenome, settings: &LearningSettings) -> bool {

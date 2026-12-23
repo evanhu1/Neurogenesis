@@ -1,12 +1,13 @@
 use crate::parts::{
     self, bounded, turn, ActionType, Brain as _, Choice, Constants, Drives, FoodKind, Genome as _,
-    Life, Limits, MotorCommand, MouthAction, Presence, Surroundings, Thing, REFERENCE_MASS,
+    Life, LifecycleGenes, Limits, MotorCommand, MouthAction, Presence, Reproduction as _,
+    Surroundings, Thing, REFERENCE_MASS,
 };
 #[cfg(feature = "profiling")]
 use crate::profiling;
 use crate::sensing::{sense, Traces};
-use crate::{Brain, Genome, OrganismState, Settings};
-use kernel::{RgbColor, Vec3};
+use crate::{Brain, Genome, OrganismState, Reproduction, Settings};
+use kernel::{Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "profiling")]
 use std::time::Instant;
@@ -19,10 +20,15 @@ const PLANT_DIGESTION: f32 = 10.0;
 const FLESH_DIGESTION: f32 = 14.0;
 const STANDING: f32 = 0.2;
 const HEALTH_REGEN_FRACTION: f32 = 0.10;
-const STEERING_GAIN: f32 = 4.0;
-const STILL_WAKE: f32 = 0.4;
+const STEERING_GAIN: f32 = 8.0;
+const STILL_WAKE: f32 = 0.1;
 pub(crate) const GAPE: f32 = 0.7;
 const EVASION: f32 = 10.0;
+const EXERTION: f32 = 0.15;
+const BREATH: f32 = 0.05;
+const TIRED: f32 = 0.4;
+const SUNBURN: f32 = 0.08;
+const FLAVOR: f32 = 0.5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -156,16 +162,24 @@ impl parts::Organism for OrganismState {
             mass,
             grazing: genes.digests(FoodKind::Plant),
             appetite: genes.digests(FoodKind::Corpse),
-            scent: blend(genes.scent),
+            scent: blend(genes),
             wake: stir * mass / REFERENCE_MASS,
             blood: self.life.max_health - self.life.health,
             heading: self.facing.forward(),
             sociable: self.life.drives[ActionType::WantKin.index()] > 0.0,
+            call: if Reproduction::ripe(self) {
+                self.life.drives[ActionType::Reproduce.index()]
+            } else {
+                0.0
+            },
         }
     }
 
-    fn swim(&self, thrust: f32) -> f32 {
-        thrust * self.life.length.min(1.0)
+    fn swim(&mut self, thrust: f32) -> f32 {
+        let vigor = vigor(self);
+        let breath = self.life.stamina + BREATH - EXERTION * thrust.powi(3);
+        self.life.stamina = breath.clamp(0.0, 1.0);
+        thrust * vigor * self.life.length.min(1.0)
     }
 
     fn rest(&mut self) {
@@ -188,6 +202,10 @@ impl parts::Organism for OrganismState {
         self.energy += digested;
     }
 
+    fn burn(&mut self, light: f32) {
+        self.hit(SUNBURN * light * light * self.life.max_health);
+    }
+
     fn eat(&mut self, kind: FoodKind, energy: f32) {
         self.life.gut += energy * self.genome.body().digests(kind);
         match kind {
@@ -207,11 +225,11 @@ impl parts::Organism for OrganismState {
     }
 
     fn lunge(&self) -> f32 {
-        (STANDING + (1.0 - STANDING) * self.life.last_motors.thrust).powi(2)
+        (STANDING + (1.0 - STANDING) * self.life.last_motors.thrust * vigor(self)).powi(2)
     }
 
     fn dodge(&self) -> f32 {
-        EVASION * self.life.last_motors.thrust.powi(2)
+        EVASION * (self.life.last_motors.thrust * vigor(self)).powi(6)
     }
 
     fn bite(&self) -> f32 {
@@ -251,13 +269,17 @@ impl parts::Organism for OrganismState {
     }
 }
 
+fn vigor(o: &OrganismState) -> f32 {
+    TIRED + (1.0 - TIRED) * o.life.stamina
+}
+
 pub(crate) fn grip(relative_mass: f32) -> f32 {
     1.0 / (1.0 + (relative_mass / GAPE).powi(4))
 }
 
-pub(crate) fn blend(scent: RgbColor) -> Vec3 {
-    let odors = Vec3::new(scent.r, scent.g, scent.b) + f32::EPSILON;
-    odors / odors.element_sum()
+pub(crate) fn blend(genes: &LifecycleGenes) -> Vec4 {
+    let odors = Vec3::new(genes.scent.r, genes.scent.g, genes.scent.b) + f32::EPSILON;
+    (odors / odors.element_sum()).extend(FLAVOR * genes.digests(FoodKind::Corpse))
 }
 
 pub(crate) fn refresh_base_metabolic_cost(life: &mut Life, coeff: f32) {

@@ -44,8 +44,8 @@ fn spawn_order_is_deterministic_under_limited_space() {
 
     let (universe, world) = sim.parts_mut();
     let spawned = [
-        universe.spawn_offspring(world, 0, Vec3::X + Vec3::Y, 100.0),
-        universe.spawn_offspring(world, 1, Vec3::X + Vec3::Y, 100.0),
+        universe.spawn_offspring(world, 0, None, Vec3::X + Vec3::Y, 100.0),
+        universe.spawn_offspring(world, 1, None, Vec3::X + Vec3::Y, 100.0),
     ];
 
     assert_eq!(spawned.len(), 2);
@@ -83,7 +83,7 @@ fn reproduction_offspring_behavior_starts_from_genome_not_parent_runtime_state()
 
     let (universe, world) = sim.parts_mut();
     let child_id = universe
-        .spawn_offspring(world, 0, Vec3::new(2.0, 3.0, 0.0), 250.0)
+        .spawn_offspring(world, 0, None, Vec3::new(2.0, 3.0, 0.0), 250.0)
         .expect("reproduction spawn should succeed");
     assert_eq!(sim.organisms().len(), 2);
     let child_state = sim.organisms().last().unwrap();

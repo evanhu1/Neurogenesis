@@ -31,7 +31,6 @@ pub(crate) const DEFAULT_INTER_LOG_TIME_CONSTANT: f32 = -1.203_972_8;
 
 pub(crate) const SYNAPSE_WEIGHT_LOG_NORMAL_MU: f32 = -0.5;
 pub(crate) const SYNAPSE_WEIGHT_LOG_NORMAL_SIGMA: f32 = 0.8;
-pub(crate) const INITIAL_SYNAPSE_EXCITATORY_PROBABILITY: f32 = 0.8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TopologyGenes {
@@ -205,8 +204,8 @@ impl parts::Genome for OrganismGenome {
         },
     ];
 
-    fn founder(settings: &GenomeSettings, rng: &mut impl Rng) -> Self {
-        founder::generate(settings, rng)
+    fn founder(settings: &GenomeSettings, stock: &mut impl Rng, rng: &mut impl Rng) -> Self {
+        founder::generate(settings, stock, rng)
     }
 
     fn valid(&self) -> bool {

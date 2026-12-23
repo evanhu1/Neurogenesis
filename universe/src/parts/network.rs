@@ -25,6 +25,7 @@ pub enum NeuronType {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
 pub enum Signal {
     Food,
+    Mate,
     Kin,
     Threat,
     Light,
@@ -38,6 +39,7 @@ impl Signal {
 #[serde(tag = "receptor_type")]
 pub enum SensoryReceptor {
     Food,
+    Mate,
     Kin,
     Threat,
     Light,

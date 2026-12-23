@@ -35,7 +35,7 @@ fn new_edge<R: Rng + ?Sized>(index: u32, hidden: u32, rng: &mut R) -> SynapseGen
         } else {
             action_neuron_id((col - hidden) as usize)
         },
-        weight: sample_synapse_weight(INITIAL_SYNAPSE_EXCITATORY_PROBABILITY, rng),
+        weight: sample_synapse_weight(rng),
     }
 }
 
@@ -74,15 +74,12 @@ pub(crate) fn add_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mu
     edges.insert(position, new_edge(index, hidden, rng));
 }
 
-pub(crate) fn sample_synapse_weight<R: Rng + ?Sized>(
-    excitatory_probability: f32,
-    rng: &mut R,
-) -> f32 {
+pub(crate) fn sample_synapse_weight<R: Rng + ?Sized>(rng: &mut R) -> f32 {
     let z = standard_normal(rng);
     let magnitude = (SYNAPSE_WEIGHT_LOG_NORMAL_MU + SYNAPSE_WEIGHT_LOG_NORMAL_SIGMA * z)
         .exp()
         .clamp(SYNAPSE_STRENGTH_MIN, SYNAPSE_STRENGTH_MAX);
-    if rng.random::<f32>() < excitatory_probability {
+    if rng.random() {
         magnitude
     } else {
         -magnitude

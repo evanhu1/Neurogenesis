@@ -64,6 +64,7 @@ fn food_summary(sim: &Simulation) -> Food {
 pub(super) struct Deaths {
     pub(super) total: u64,
     pub(super) starvation: u64,
+    pub(super) sunburn: u64,
     pub(super) age: u64,
     pub(super) predation: u64,
     pub(super) other: u64,
@@ -96,14 +97,14 @@ fn trajectory(samples: &[EcoSample]) -> Option<Trajectory> {
         births += u64::from(sample.births);
         deaths.total += u64::from(sample.deaths);
         deaths.starvation += u64::from(sample.starvations);
+        deaths.sunburn += u64::from(sample.sunburns);
         deaths.age += u64::from(sample.age_deaths);
         deaths.predation += u64::from(sample.predations);
         consumptions += f64::from(sample.consumptions);
         predations += f64::from(sample.predations);
     }
-    deaths.other = deaths
-        .total
-        .saturating_sub(deaths.starvation + deaths.age + deaths.predation);
+    let known = deaths.starvation + deaths.sunburn + deaths.age + deaths.predation;
+    deaths.other = deaths.total.saturating_sub(known);
     let tail = &samples[ticks - (ticks / 5).max(1)..];
     Some(Trajectory {
         ticks,

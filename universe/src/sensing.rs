@@ -1,7 +1,7 @@
 use crate::organism::{blend, GAPE};
 use crate::parts::{
-    lure, ActionType, Food, FoodKind, Genome as _, Limits, Presence, Senses, SensoryReceptor,
-    Signal, Smell, Smells, Surroundings, Thing,
+    lure, shortest, ActionType, Food, FoodKind, Genome as _, Limits, Presence, Senses,
+    SensoryReceptor, Signal, Smell, Smells, Surroundings, Thing,
 };
 use crate::vicinity::{Near, Sensor, Trace, Tracer, Vicinity};
 use crate::OrganismState;
@@ -10,13 +10,17 @@ use rayon::prelude::*;
 use std::iter::chain;
 
 const RANGE: f32 = 9.0;
+const CALL_RANGE: f32 = 25.0;
+const PLUME: f32 = 0.1;
+const PLUME_REACH: f32 = 25.0;
 const STRONG_SCENT: f32 = 30.0;
 const STRONG_WAKE: f32 = 0.05;
 const STRANGENESS: f32 = 4.0;
 const ELBOW_ROOM: f32 = 3.0;
 const COHESION: f32 = 0.5;
 const BODIES_PER_TASK: usize = 16;
-const TRAITS: usize = 13;
+const TRAITS: usize = 14;
+const CALL_TRAITS: usize = 5;
 
 pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -> (Senses, Smells) {
     #[cfg(feature = "profiling")]
@@ -26,6 +30,7 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
     let Traces {
         forage,
         prey,
+        mate,
         kin,
         company,
         threat,
@@ -40,16 +45,30 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
             up: pull.y,
         };
     };
-    let food = if prey.strongest > forage.strongest {
-        prey
+    let mut food = if prey.strongest > forage.strongest {
+        *prey
     } else {
-        forage
+        *forage
     };
+    for patch in around.patches {
+        let source = shortest(patch - o.position, around.width);
+        let strongest = PLUME * (-source.length() / PLUME_REACH).exp();
+        if strongest > food.strongest {
+            food.source = source;
+            food.strongest = strongest;
+        }
+    }
     smell(
         Signal::Food,
         forage.total + prey.total,
         food.strongest,
         food.source.normalize_or_zero(),
+    );
+    smell(
+        Signal::Mate,
+        mate.total,
+        mate.strongest,
+        mate.source.normalize_or_zero(),
     );
     smell(Signal::Kin, kin.total, kin.strongest, *company);
     smell(
@@ -90,7 +109,7 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
         Some(Thing::Food(food)) => feel(SensoryReceptor::Taste, genes.digests(food.kind)),
         Some(Thing::Body(other)) => {
             let mass = genes.body_mass as f32;
-            let likeness = likeness(blend(genes.scent), other.scent);
+            let likeness = likeness(blend(genes), other.scent);
             let appetite = genes.digests(FoodKind::Corpse) * (1.0 - likeness);
             feel(SensoryReceptor::Taste, -appetite);
             feel(SensoryReceptor::Likeness, likeness);
@@ -110,6 +129,7 @@ pub(crate) fn sense(o: &OrganismState, around: &Surroundings, traces: &Traces) -
 pub struct Traces {
     forage: Trace,
     prey: Trace,
+    mate: Trace,
     kin: Trace,
     company: Vec3,
     threat: Trace,
@@ -126,6 +146,7 @@ impl Traces {
 #[derive(Debug, Default)]
 pub(crate) struct Nerves {
     vicinity: Vicinity<TRAITS>,
+    callers: Vicinity<CALL_TRAITS>,
     traces: Vec<Traces>,
 }
 
@@ -147,18 +168,27 @@ impl Nerves {
             .chart(width, RANGE, bodies.len() + foods.len(), || {
                 chain(bodies_here.clone(), foods_here.clone())
             });
-        let (vicinity, aim) = (&self.vicinity, limits.cos_squared());
+        let calls = bodies.iter().filter(|body| body.call > 0.0).map(|body| {
+            let [red, green, blue, flavor] = body.scent.to_array();
+            (body.position, [red, green, blue, flavor, body.call])
+        });
+        self.callers
+            .chart(width, CALL_RANGE, calls.clone().count(), || calls.clone());
+        let (vicinity, callers, aim) = (&self.vicinity, &self.callers, limits.cos_squared());
         bodies
             .par_iter()
             .with_min_len(BODIES_PER_TASK)
-            .map(|body| trace(body, vicinity, aim))
+            .map(|body| Traces {
+                mate: hear(body, callers),
+                ..trace(body, vicinity, aim)
+            })
             .collect_into_vec(&mut self.traces);
         &self.traces
     }
 }
 
 fn traits(body: &Presence) -> [f32; TRAITS] {
-    let [red, green, blue] = body.scent.to_array();
+    let [red, green, blue, flavor] = body.scent.to_array();
     let [x, y, z] = body.heading.to_array();
     let lightness = 1.0 / body.mass;
     [
@@ -168,6 +198,7 @@ fn traits(body: &Presence) -> [f32; TRAITS] {
         red,
         green,
         blue,
+        flavor,
         body.wake,
         body.blood,
         x,
@@ -220,12 +251,10 @@ impl Sensor<TRAITS> for Feelers<'_> {
         const LOUDNESS: f32 = 1.0 / STRONG_WAKE;
         const RICHNESS: f32 = 1.0 / STRONG_SCENT;
         let Near { offset, d2, .. } = near;
-        let [mass, lightness, appetite, red, green, blue, wake, blood, x, y, z, plants, corpses] =
+        let [mass, lightness, appetite, red, green, blue, flavor, wake, blood, x, y, z, plants, corpses] =
             near.traits;
         let (me, heading) = (self.me, [x, y, z]);
-        let scent = me.scent;
-        let differences = (red - scent.x).abs() + (green - scent.y).abs() + (blue - scent.z).abs();
-        let kin = (Vec4::ONE - STRANGENESS * differences).max(Vec4::ZERO);
+        let kin = affinity([red, green, blue, flavor], me.scent);
         let strange = Vec4::ONE - kin;
         let edible = strain(mass * self.lightness);
         let deadly = strain(lightness * me.mass);
@@ -296,12 +325,40 @@ vectorized! {
     }
 }
 
+struct Ears {
+    scent: Vec4,
+    mate: Tracer,
+}
+
+impl Sensor<CALL_TRAITS> for Ears {
+    #[inline(always)]
+    fn feel(&mut self, near: Near<CALL_TRAITS>) {
+        const SHRINK: f32 = 1.0 / (CALL_RANGE * CALL_RANGE);
+        let [red, green, blue, flavor, call] = near.traits;
+        let kin = affinity([red, green, blue, flavor], self.scent);
+        let faded = (Vec4::ONE - near.d2 * SHRINK).max(Vec4::ZERO);
+        self.mate.add(kin * call * faded * faded, near.offset);
+    }
+}
+
+vectorized! {
+    fn hear(me: &Presence, callers: &Vicinity<CALL_TRAITS>) -> Trace {
+        let mut ears = Ears {
+            scent: me.scent,
+            mate: Tracer::default(),
+        };
+        callers.feel(me.position, CALL_RANGE, &mut ears);
+        ears.mate.trace()
+    }
+}
+
 impl Feelers<'_> {
     fn traces(&self) -> Traces {
         let kin = self.kin.trace();
         Traces {
             forage: self.forage.trace(),
             prey: self.prey.trace(),
+            mate: Trace::default(),
             kin,
             company: self.company(&kin),
             threat: self.threat.trace(),
@@ -324,13 +381,22 @@ impl Feelers<'_> {
     }
 }
 
+#[inline(always)]
+fn affinity(scents: [Vec4; 4], mine: Vec4) -> Vec4 {
+    let [red, green, blue, flavor] = scents;
+    let differences = (red - mine.x).abs()
+        + (green - mine.y).abs()
+        + (blue - mine.z).abs()
+        + (flavor - mine.w).abs();
+    (Vec4::ONE - STRANGENESS * differences).max(Vec4::ZERO)
+}
+
 fn saturate(strength: f32) -> f32 {
     strength / (strength + 1.0)
 }
 
-pub(crate) fn likeness(a: Vec3, b: Vec3) -> f32 {
-    let differences = (a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs();
-    (1.0 - STRANGENESS * differences).max(0.0)
+pub(crate) fn likeness(a: Vec4, b: Vec4) -> f32 {
+    (1.0 - STRANGENESS * (a - b).abs().element_sum()).max(0.0)
 }
 
 pub(crate) fn energy_signal(o: &OrganismState) -> f32 {
@@ -339,7 +405,7 @@ pub(crate) fn energy_signal(o: &OrganismState) -> f32 {
 }
 
 pub(crate) fn health_signal(o: &OrganismState) -> f32 {
-    (o.life.health / o.life.max_health.max(1.0)).clamp(0.0, 1.0)
+    (o.life.stamina * o.life.health / o.life.max_health.max(1.0)).clamp(0.0, 1.0)
 }
 
 fn pain_signal(o: &OrganismState) -> f32 {

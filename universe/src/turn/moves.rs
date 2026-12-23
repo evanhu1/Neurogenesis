@@ -7,14 +7,9 @@ pub(super) fn travel(from: Vec3, to: Vec3, desired: Vec3, width: f32) -> Vec3 {
     direct + ((desired - direct) / period).round() * period
 }
 
-fn sweep(travel: Vec3, width: f32) -> f32 {
+pub(super) fn sweep(travel: Vec3, width: f32) -> f32 {
     let slack = 2.0 * f32::EPSILON * width;
     (travel.length() + 1.001).min(2.0) + 2.0 * ORGANISM_RADIUS + slack
-}
-
-fn apart(from: Vec3, to: Vec3, width: f32) -> f32 {
-    let direct = to - from;
-    (direct - (direct / width).round() * width).length()
 }
 
 impl Neurogenesis {
@@ -68,7 +63,7 @@ impl Neurogenesis {
                 };
                 let from = organisms[idx].position;
                 let range = sweep(travel, space.width);
-                let beside = |position| apart(from, position, space.width) <= range;
+                let beside = |to| shortest(to - from, space.width).length() <= range;
                 if traces.alone_within(range) && !newborns.iter().any(|n| beside(n.position)) {
                     return Course {
                         clear: true,

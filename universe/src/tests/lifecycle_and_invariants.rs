@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
-    let mut cfg = test_config(8, 5);
+    let mut cfg = test_config(8, 6);
     cfg.environment.food_regrowth_interval = 2;
     cfg.environment.food_regrowth_jitter = 0;
 
@@ -51,6 +51,14 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
             make_single_action_organism(
                 4,
                 Vec3::new(4.0, 5.0, 0.0),
+                FORWARD,
+                Some((ActionType::Reproduce, 1.0)),
+                0.9,
+                900.0,
+            ),
+            make_single_action_organism(
+                5,
+                Vec3::new(4.0, 6.5, 0.0),
                 FORWARD,
                 Some((ActionType::Reproduce, 1.0)),
                 0.9,

@@ -6,7 +6,11 @@ const FEEDING_REFLEX: [(ActionType, f32); 2] =
 const FOUNDER_LOG_MASS_STDDEV: f32 = 1.2;
 const FOUNDER_DIET_SKEW: i32 = 3;
 
-pub(super) fn generate<R: Rng + ?Sized>(config: &GenomeSettings, rng: &mut R) -> OrganismGenome {
+pub(super) fn generate(
+    config: &GenomeSettings,
+    stock: &mut impl Rng,
+    rng: &mut impl Rng,
+) -> OrganismGenome {
     let num_neurons = config.num_neurons.min(MAX_INTER_NEURONS);
     let inter = (0..num_neurons)
         .map(|_| HiddenGene {
@@ -41,8 +45,8 @@ pub(super) fn generate<R: Rng + ?Sized>(config: &GenomeSettings, rng: &mut R) ->
             recurrent_inputs: config.recurrent_inputs,
         },
         lifecycle: LifecycleGenes {
-            scent: sample_scent(rng),
-            diet: rng.random::<f32>().powi(FOUNDER_DIET_SKEW),
+            scent: sample_scent(stock),
+            diet: stock.random::<f32>().powi(FOUNDER_DIET_SKEW),
             body_mass: body_mass.clamp(MIN_BODY_MASS, MAX_BODY_MASS),
             max_organism_age: config.max_organism_age,
         },

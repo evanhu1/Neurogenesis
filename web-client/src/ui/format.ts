@@ -19,7 +19,7 @@ export function percent(fraction: number | null | undefined): string {
 }
 
 export function clockTime(hour: number): string {
-  const minutes = Math.floor((((hour + 0.5) % 1) * 24 * 60) / 10) * 10;
+  const minutes = Math.floor((hour * 24 * 60) / 10) * 10;
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 

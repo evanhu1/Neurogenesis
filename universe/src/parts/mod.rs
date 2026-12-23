@@ -1,6 +1,6 @@
 pub use crate::sensing::Traces;
 use crate::{Brain as Mind, OrganismState, Settings, World};
-use kernel::{Data, EntityId, Item, OrganismId, RgbColor, Space, Vec3};
+use kernel::{Data, EntityId, Item, OrganismId, RgbColor, Space, Vec3, Vec4};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
@@ -23,8 +23,9 @@ pub trait Environment: Data {
     fn eaten(&mut self, settings: &Self::Settings, turn: u64, food: &Food);
     fn remains(energy: f32) -> f32;
     fn regrowing(&self) -> usize;
+    fn patches(&self) -> &[Vec3];
     fn vents(&self) -> &[Vec3];
-    fn fertility(&self, settings: &Self::Settings, position: Vec3) -> f32;
+    fn habitat(&self, stock: u32, width: f32, rng: &mut impl Rng) -> Vec3;
     fn sunlight(settings: &Self::Settings, turn: u64) -> Sunlight;
     fn confine(position: Vec3, width: f32) -> Vec3;
 }
@@ -33,7 +34,7 @@ pub trait Genome: Data + 'static {
     type Settings: Constants;
     const TRAITS: &'static [Trait<Self>];
 
-    fn founder(settings: &Self::Settings, rng: &mut impl Rng) -> Self;
+    fn founder(settings: &Self::Settings, stock: &mut impl Rng, rng: &mut impl Rng) -> Self;
     fn valid(&self) -> bool;
     fn body(&self) -> &LifecycleGenes;
 }
@@ -81,9 +82,10 @@ pub trait Organism: Sized {
         key: u64,
     ) -> Choice;
     fn presence(&self) -> Presence;
-    fn swim(&self, thrust: f32) -> f32;
+    fn swim(&mut self, thrust: f32) -> f32;
     fn rest(&mut self);
     fn digest(&mut self);
+    fn burn(&mut self, light: f32);
     fn eat(&mut self, kind: FoodKind, energy: f32);
     fn mouthful(&self) -> f32;
     fn room(&self) -> f32;
@@ -97,9 +99,10 @@ pub trait Organism: Sized {
 }
 
 pub trait Reproduction {
-    fn site(parent: &OrganismState, space: &Space, fee: f32) -> Option<Vec3>;
+    fn ripe(parent: &OrganismState) -> bool;
+    fn site(parent: &OrganismState, space: &Space) -> Option<Vec3>;
+    fn mate(parent: &OrganismState, world: &World) -> Option<usize>;
     fn investment(energy: f32) -> f32;
-    fn mate<'a>(parent: &OrganismState, world: &'a World) -> Option<&'a OrganismState>;
     fn genome(
         parent: &OrganismState,
         mate: Option<&OrganismState>,
@@ -128,8 +131,14 @@ impl Sunlight {
     }
 }
 
+pub(crate) fn shortest(apart: Vec3, width: f32) -> Vec3 {
+    apart - width * (apart / width).round()
+}
+
 pub struct Surroundings<'a> {
     pub sunlight: Sunlight,
+    pub patches: &'a [Vec3],
+    pub width: f32,
     pub bodies: &'a [Presence],
     pub foods: &'a [Food],
 }
@@ -154,11 +163,12 @@ pub struct Presence {
     pub mass: f32,
     pub grazing: f32,
     pub appetite: f32,
-    pub scent: Vec3,
+    pub scent: Vec4,
     pub wake: f32,
     pub blood: f32,
     pub heading: Vec3,
     pub sociable: bool,
+    pub call: f32,
 }
 
 pub type Senses = [f32; SensoryReceptor::ALL.len()];
@@ -234,6 +244,7 @@ pub struct Life {
     pub max_health: f32,
     pub length: f32,
     pub gut: f32,
+    pub stamina: f32,
     pub damage_taken_last_turn: f32,
     pub plant_consumptions_count: u64,
     pub prey_consumptions_count: u64,
@@ -255,6 +266,7 @@ impl Life {
             max_health,
             length: genome.body().length(),
             gut: 0.0,
+            stamina: 1.0,
             damage_taken_last_turn: 0.0,
             plant_consumptions_count: 0,
             prey_consumptions_count: 0,
@@ -318,6 +330,7 @@ pub struct MetricsSnapshot {
     pub total_consumptions: u64,
     pub reproductions_last_turn: u64,
     pub starvations_last_turn: u64,
+    pub sunburns_last_turn: u64,
     pub age_deaths_last_turn: u64,
 }
 
@@ -329,6 +342,7 @@ pub enum ActionType {
     Mouth,
     Reproduce,
     WantFood,
+    WantMate,
     WantKin,
     WantThreat,
     WantLight,

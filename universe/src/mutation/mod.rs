@@ -8,7 +8,7 @@ mod scalar;
 mod topology;
 
 use scalar::{
-    mutate_action_biases, mutate_inter_biases, mutate_inter_update_rates, mutate_synapse_weight,
+    mutate_action_bias, mutate_inter_bias, mutate_inter_update_rate, mutate_synapse_weight,
 };
 use topology::{mutate_add_neuron_split_edge, mutate_remove_neuron, mutate_remove_synapse};
 
@@ -18,7 +18,7 @@ const INTER_LOG_TIME_CONSTANT_PERTURBATION_STDDEV: f32 = 0.05;
 const HEBB_ETA_GAIN_PERTURBATION_STDDEV: f32 = 0.005;
 const ELIGIBILITY_RETENTION_PERTURBATION_STDDEV: f32 = 0.05;
 const SYNAPSE_WEIGHT_PERTURBATION_STDDEV: f32 = 0.15;
-const SYNAPSE_WEIGHT_REPLACEMENT_RATE: f32 = 0.1;
+const SYNAPSE_WEIGHT_REPLACEMENT_RATE: f32 = 0.01;
 const SCENT_PERTURBATION_STDDEV: f32 = 0.12;
 const DIET_PERTURBATION_STDDEV: f32 = 0.12;
 const DIET_REPLACEMENT_RATE: f32 = 0.1;
@@ -149,13 +149,13 @@ impl Mutation for MutationRates {
             };
         }
         if rng.random::<f32>() < neuron_rate {
-            mutate_inter_biases(genome, rng);
+            mutate_inter_bias(genome, rng);
         }
         if rng.random::<f32>() < neuron_rate {
-            mutate_action_biases(genome, rng);
+            mutate_action_bias(genome, rng);
         }
         if rng.random::<f32>() < neuron_rate {
-            mutate_inter_update_rates(genome, rng);
+            mutate_inter_update_rate(genome, rng);
         }
         if rng.random::<f32>() < rates.effective_rate(rates.mutation_rate_eligibility_retention) {
             genome.plasticity.eligibility_retention = perturb_clamped(
