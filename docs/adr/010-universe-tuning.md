@@ -138,3 +138,6 @@ gain that comes with a boom as unproven. A score can be negative.
 | Early ocean, longer run | 1–16 | 6,000 | 1.4 | 140,739 | 4,017 alive. The ocean as first merged, before blooms, courtship, leaps, strains and layers |
 | Layered blooms, longer run | 1–16 | 6,000 | 13.5 | 146,677 | 6,330 alive. Every seed scored 5 or more, and seeds 9–16 alone 17.5. Births are fewer than in the starting universe, about 104,000, so this is not a boom |
 | Layered blooms, learning on | 1–16 | 6,000 | 7.6 | 146,677 | `--set brain.runtime_plasticity_enabled=true`: 5.9 ± 3.1 below the row above on the same seeds, down on 11 of 16, with 3,774 alive. Learning stays off |
+| Starting universe, twice as long | 1–8 | 12,000 | -1.0 | 114,698 | 9.4 new kinds a run, but 10.4 in the shuffled twin: they were luck |
+| Early ocean, twice as long | 1–8 | 12,000 | 1.9 | 140,739 | 14.1 new kinds, 12.3 by luck |
+| Layered blooms, twice as long | 1–8 | 12,000 | 27.6 | 146,677 | 28.9 new kinds, 1.3 by luck. These seeds scored 9.5 at 6,000, so new kinds keep coming |
