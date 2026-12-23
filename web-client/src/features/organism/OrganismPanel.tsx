@@ -58,7 +58,7 @@ export function OrganismPanel({ world }: { world: WorldController }) {
         )}
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">
-        {ready ? <Details organism={organism} diary={world.diary} /> : <p className="text-mist">Reading the organism…</p>}
+        {ready ? <Details organism={organism} diary={world.diary} running={world.isRunning} /> : <p className="text-mist">Reading the organism…</p>}
       </div>
     </div>
   );
@@ -106,7 +106,7 @@ function Motors({ organism }: { organism: OrganismState }) {
   );
 }
 
-function Diary({ deeds }: { deeds: Deed[] }) {
+function Diary({ deeds, running }: { deeds: Deed[]; running: boolean }) {
   return (
     <Section title="Diary" aside="Newest first">
       <ol className="h-44 space-y-1.5 overflow-y-auto tabular-nums">
@@ -117,13 +117,13 @@ function Diary({ deeds }: { deeds: Deed[] }) {
             {times > 1 && <span className="ml-auto text-mist">{times} times</span>}
           </li>
         ))}
-        {!deeds.length && <li className="text-mist">Run the world to see what it does.</li>}
+        {!deeds.length && <li className="text-mist">{running ? 'Nothing to tell yet.' : 'Run the world to see what it does.'}</li>}
       </ol>
     </Section>
   );
 }
 
-function Details({ organism, diary }: { organism: OrganismState; diary: Deed[] }) {
+function Details({ organism, diary, running }: { organism: OrganismState; diary: Deed[]; running: boolean }) {
   const { lifecycle, network, reserve, instincts } = organism;
   return (
     <>
@@ -140,7 +140,7 @@ function Details({ organism, diary }: { organism: OrganismState; diary: Deed[] }
         ['Bites of plankton', int(organism.plant_consumptions_count)],
         ['Bites of flesh', int(organism.prey_consumptions_count)],
       ]} />
-      <Diary deeds={diary} />
+      <Diary deeds={diary} running={running} />
       {instincts.length > 0 && (
         <Section title="Instincts" aside="Lit while they act">
           <ul className="space-y-1.5">
