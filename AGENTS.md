@@ -6,14 +6,17 @@ The workspace contains the following components.
 
 - `kernel/` holds what every universe shares: periodic 3D space, bodies, time,
   births, deaths, saving, threads and the net richness score.
-- `universe/` is the universe program: constants, genome, brain, sensing,
-  metabolism, food, reproduction and the turn order.
+  It knows no biology.
+- `universe/` is the universe program. It has six parts: environment, genome,
+  organism, brain, reproduction and mutation. `parts/mod.rs` holds their
+  traits, `lib.rs` names what fills each one, and `turn/` runs them.
 - `metrics/` and `views/` share metric calculations, file I/O and presentation.
 - `cli/` is the sole headless research interface, including ecology sweeps.
 - `sim-server/` serves worlds over HTTP and WebSockets using Axum.
 - `web-client/` uses React, TailwindCSS, Vite and Three.js.
 
-`universe/src/settings.rs` holds the single canonical baseline. To tune the
+Each part's `Default` settings are the single canonical baseline. Tools must
+read a universe through `parts`, never a part's internals. To tune the
 universe, follow the loop in `docs/adr/010-universe-tuning.md`.
 
 Research hypotheses, proposals, conclusions, and the experiment index belong in

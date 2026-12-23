@@ -126,8 +126,8 @@ fn attacker_vs_escaping_target_has_no_consumption_when_target_escapes() {
 #[test]
 fn food_ecology_cycles_consumption_and_regrowth_on_fertile_site() {
     let mut cfg = test_config(6, 1);
-    cfg.food_regrowth_interval = 2;
-    cfg.food_regrowth_jitter = 0;
+    cfg.environment.food_regrowth_interval = 2;
+    cfg.environment.food_regrowth_jitter = 0;
 
     let mut sim = Simulation::new(cfg, 102).expect("simulation should initialize");
     configure_sim(
@@ -148,7 +148,7 @@ fn food_ecology_cycles_consumption_and_regrowth_on_fertile_site() {
     for _ in 0..8 {
         let delta = tick_once(&mut sim);
         regrowths += delta
-            .food_spawned
+            .items_added
             .iter()
             .filter(|food| food.position == target && food.kind == FoodKind::Plant)
             .count();
@@ -316,7 +316,7 @@ fn lethal_attack_spawns_corpse_food_without_feeding_attacker() {
         .iter()
         .all(|organism| organism.id != OrganismId(1)));
     assert!(delta
-        .food_spawned
+        .items_added
         .iter()
         .any(|food| food.kind == FoodKind::Corpse && food.position == Vec3::new(2.0, 1.0, 0.0)));
 }

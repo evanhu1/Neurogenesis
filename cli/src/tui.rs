@@ -436,7 +436,7 @@ keys          Up/Down scroll output · PageUp/PageDown page · Home/End top/bott
             " {w}×{w}×{w} · t={} · pop {}{dirty}{running}",
             sim.turn(),
             sim.organisms().len(),
-            w = sim.settings().world_width,
+            w = sim.world().width(),
         );
         let bar = Paragraph::new(text).style(
             Style::default()

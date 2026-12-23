@@ -1,6 +1,6 @@
 use super::support::*;
 use super::*;
-use crate::brain::INTER_ID_BASE;
+use crate::parts::INTER_NEURON_ID_BASE;
 
 #[test]
 fn spawn_order_is_deterministic_under_limited_space() {
@@ -70,7 +70,7 @@ fn reproduction_offspring_behavior_starts_from_genome_not_parent_runtime_state()
         log_time_constant: 0.0,
     }];
     parent.genome.brain.edges = vec![SynapseGene {
-        pre_neuron_id: NeuronId(INTER_ID_BASE),
+        pre_neuron_id: NeuronId(INTER_NEURON_ID_BASE),
         post_neuron_id: action_neuron_id(ActionType::Yaw.index()),
         weight: -1.5,
     }];

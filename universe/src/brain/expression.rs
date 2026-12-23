@@ -1,6 +1,7 @@
 use super::*;
+use crate::genome::*;
 
-pub fn express_genome(genome: &OrganismGenome) -> BrainState {
+pub(super) fn grow(genome: &OrganismGenome) -> BrainState {
     let sensory = SensoryReceptor::ordered(genome.topology.visual_receptors.len())
         .enumerate()
         .map(|(idx, receptor)| make_sensory_neuron(idx as u32, receptor))
@@ -24,7 +25,10 @@ pub fn express_genome(genome: &OrganismGenome) -> BrainState {
 
     let mut action = Vec::with_capacity(ACTION_COUNT);
     for (idx, action_type) in ActionType::ALL.iter().copied().enumerate() {
-        action.push(make_action_neuron(action_neuron_id(idx).0, action_type));
+        action.push(ActionNeuronState {
+            bias: genome.brain.action_biases[idx],
+            ..make_action_neuron(action_neuron_id(idx).0, action_type)
+        });
     }
 
     let num_sensory = sensory.len();
@@ -56,6 +60,7 @@ pub fn make_sensory_neuron(id: u32, receptor: SensoryReceptor) -> SensoryNeuronS
 pub fn make_action_neuron(id: u32, action_type: ActionType) -> ActionNeuronState {
     ActionNeuronState {
         neuron_id: NeuronId(id),
+        bias: 0.0,
         activation: 0.0,
         action_type,
     }
@@ -72,7 +77,7 @@ fn wire_birth_synapses_from_genome(
             continue;
         }
 
-        if edge.pre_neuron_id.0 < INTER_ID_BASE {
+        if edge.pre_neuron_id.0 < INTER_NEURON_ID_BASE {
             let Some(pre) = sensory.get_mut(edge.pre_neuron_id.0 as usize) else {
                 continue;
             };
@@ -107,4 +112,13 @@ fn make_neuron(id: NeuronId, neuron_type: NeuronType, bias: f32) -> NeuronState 
         bias,
         activation: 0.0,
     }
+}
+
+fn inter_alpha_from_log_time_constant(log_time_constant: f32) -> f32 {
+    let clamped_log_time_constant =
+        log_time_constant.clamp(INTER_LOG_TIME_CONSTANT_MIN, INTER_LOG_TIME_CONSTANT_MAX);
+    let time_constant = clamped_log_time_constant
+        .exp()
+        .clamp(INTER_TIME_CONSTANT_MIN, INTER_TIME_CONSTANT_MAX);
+    1.0 - (-1.0 / time_constant).exp()
 }

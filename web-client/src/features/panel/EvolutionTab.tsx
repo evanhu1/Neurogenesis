@@ -1,23 +1,12 @@
 import { useState } from 'react';
 import type { GenomeView } from '../../types';
 import { Section } from '../../ui/controls';
-import { int, num, percent } from '../../ui/format';
+import { int, num, percent, traitLabel } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
 import { useRead } from '../sim/hooks/useRead';
 import type { LineageSlots } from '../sim/lineages';
 import { Lineages } from './Lineages';
 import { ReadStatus, type ReadProps } from './read';
-
-const traitLabels: Record<string, string> = {
-  num_neurons: 'Hidden neurons',
-  num_synapses: 'Connections',
-  num_receptors: 'Visual receptors',
-  receptor_focus: 'Receptor focus',
-  body_mass: 'Body mass',
-  max_organism_age: 'Maximum age',
-  hebb_eta_gain: 'Learning rate',
-  eligibility_retention: 'Memory trace',
-};
 
 async function readEvolution(name: string) {
   const [lineage, genome] = await Promise.all([worldClient.getLineage(name), worldClient.getGenome(name)]);
@@ -95,7 +84,7 @@ function Traits({ genome }: { genome: GenomeView }) {
             return (
 
             <tr key={name} className="border-t border-rim/50">
-              <th className="py-1.5 text-left font-normal">{traitLabels[name] ?? name}</th>
+              <th className="py-1.5 text-left font-normal">{traitLabel(name)}</th>
               <td className="text-right font-semibold">{num(stats!.mean)}</td>
               {drifted && <td className="text-right">{formatDrift(drift, stats!.mean)}</td>}
               <td className="text-right text-mist">{num(stats!.min)} to {num(stats!.max)}</td>

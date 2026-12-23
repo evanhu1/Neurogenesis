@@ -76,7 +76,6 @@ export class BrainRenderer {
 
   setBrain(
     brain: BrainState | null,
-    actionBiases: readonly number[],
     focusOrganismId: OrganismId | null,
   ): void {
     if (!brain) {
@@ -86,7 +85,7 @@ export class BrainRenderer {
       this.draw();
       return;
     }
-    this.layout = computeBrainLayout(brain, actionBiases);
+    this.layout = computeBrainLayout(brain);
     const fitKey = [
       focusOrganismId ?? 'none',
       brain.sensory.length,

@@ -6,15 +6,15 @@ fn capacity(sensory: u32, hidden: u32) -> u32 {
 
 fn pair_index(edge: &SynapseGene, sensory: u32, hidden: u32) -> u32 {
     let (pre, post) = edge.key();
-    let row = if pre.0 < INTER_ID_BASE {
+    let row = if pre.0 < INTER_NEURON_ID_BASE {
         pre.0
     } else {
-        sensory + (pre.0 - INTER_ID_BASE)
+        sensory + (pre.0 - INTER_NEURON_ID_BASE)
     };
     let col = if post.action_index().is_some() {
-        hidden + (post.0 - ACTION_ID_BASE)
+        hidden + (post.0 - ACTION_NEURON_ID_BASE)
     } else {
-        post.0 - INTER_ID_BASE
+        post.0 - INTER_NEURON_ID_BASE
     };
     row * (hidden + ACTION_COUNT_U32) + col
 }
@@ -54,7 +54,7 @@ pub(super) fn sample_seed_edges<R: Rng + ?Sized>(
     edges
 }
 
-pub(super) fn mutate_add_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
+pub(crate) fn add_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, rng: &mut R) {
     let sensory = SensoryReceptor::count(genome.topology.visual_receptors.len());
     let hidden = genome.brain.inter.len() as u32;
     let edges = &mut genome.brain.edges;
@@ -75,7 +75,7 @@ pub(super) fn mutate_add_synapse<R: Rng + ?Sized>(genome: &mut OrganismGenome, r
     edges.insert(position, new_edge(index, sensory, hidden, rng));
 }
 
-pub(super) fn sample_synapse_weight<R: Rng + ?Sized>(
+pub(crate) fn sample_synapse_weight<R: Rng + ?Sized>(
     excitatory_probability: f32,
     rng: &mut R,
 ) -> f32 {

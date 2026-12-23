@@ -136,7 +136,7 @@ async fn read_top(
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
     read(state, name, move |ctx, out| {
-        views::top(ctx, views::Field::parse(&field)?, q.n, out)
+        views::top(ctx, views::Quantity::parse(&field)?, q.n, out)
     })
     .await
 }
@@ -146,7 +146,7 @@ async fn read_hist(
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
     read(state, name, move |ctx, out| {
-        views::hist(ctx, views::Field::parse(&field)?, out)
+        views::hist(ctx, views::Quantity::parse(&field)?, out)
     })
     .await
 }

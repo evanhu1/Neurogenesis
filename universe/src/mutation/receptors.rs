@@ -1,5 +1,4 @@
 use super::*;
-use crate::{MAX_RECEPTOR_FOCUS, MAX_VISUAL_RECEPTORS};
 use kernel::Vec3;
 use rand::seq::IndexedMutRandom;
 
@@ -48,7 +47,7 @@ pub(super) fn mutate_add_receptor<R: Rng + ?Sized>(genome: &mut OrganismGenome, 
     let edges = &mut genome.brain.edges;
     let start = edges.partition_point(|e| e.pre_neuron_id.0 < first);
     let end = edges.partition_point(|e| e.pre_neuron_id.0 < first + CHANNELS);
-    let insert = edges.partition_point(|e| e.pre_neuron_id.0 < INTER_ID_BASE);
+    let insert = edges.partition_point(|e| e.pre_neuron_id.0 < INTER_NEURON_ID_BASE);
     let mut copies = Vec::with_capacity(end - start);
     for edge in &mut edges[start..end] {
         edge.weight = constrain_weight(edge.weight * 0.5);
@@ -74,7 +73,7 @@ pub(super) fn mutate_remove_receptor<R: Rng + ?Sized>(genome: &mut OrganismGenom
         if (first..first + CHANNELS).contains(pre) {
             return false;
         }
-        if (first..INTER_ID_BASE).contains(pre) {
+        if (first..INTER_NEURON_ID_BASE).contains(pre) {
             *pre -= CHANNELS;
         }
         true

@@ -4,8 +4,8 @@ use super::*;
 #[test]
 fn motor_control_is_deterministic_for_repeated_runs() {
     let mut cfg = stable_test_config();
-    cfg.world_width = 30;
-    cfg.num_organisms = 120;
+    cfg.environment.world_width = 30;
+    cfg.environment.num_organisms = 120;
 
     let mut run_a = Simulation::new(cfg.clone(), 2026).expect("simulation should initialize");
     let mut run_b = Simulation::new(cfg, 2026).expect("simulation should initialize");
@@ -21,8 +21,8 @@ fn motor_control_is_deterministic_for_repeated_runs() {
 #[test]
 fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
     let mut cfg = stable_test_config();
-    cfg.world_width = 24;
-    cfg.num_organisms = 32;
+    cfg.environment.world_width = 24;
+    cfg.environment.num_organisms = 32;
 
     let mut founder_a = test_genome();
     founder_a.brain.inter = vec![
@@ -80,8 +80,8 @@ fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
 #[test]
 fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
     let mut cfg = stable_test_config();
-    cfg.world_width = 18;
-    cfg.num_organisms = 16;
+    cfg.environment.world_width = 18;
+    cfg.environment.num_organisms = 16;
 
     let mut founder = test_genome();
     founder.brain.inter = vec![
@@ -120,18 +120,18 @@ fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
 #[test]
 fn higher_food_fertility_threshold_reduces_initial_plant_supply() {
     let mut dense_cfg = stable_test_config();
-    dense_cfg.world_width = 48;
-    dense_cfg.num_organisms = 1;
-    dense_cfg.food_fertility_threshold = 0.6;
+    dense_cfg.environment.world_width = 48;
+    dense_cfg.environment.num_organisms = 1;
+    dense_cfg.environment.food_fertility_threshold = 0.6;
 
     let mut sparse_cfg = dense_cfg.clone();
-    sparse_cfg.food_fertility_threshold = 0.9;
+    sparse_cfg.environment.food_fertility_threshold = 0.9;
 
     let dense = Simulation::new(dense_cfg, 2026).expect("simulation should initialize");
     let sparse = Simulation::new(sparse_cfg, 2026).expect("simulation should initialize");
 
-    let dense_food = dense.foods().len();
-    let sparse_food = sparse.foods().len();
+    let dense_food = dense.items().len();
+    let sparse_food = sparse.items().len();
 
     assert!(
         sparse_food < dense_food,
@@ -142,19 +142,19 @@ fn higher_food_fertility_threshold_reduces_initial_plant_supply() {
 #[test]
 fn stronger_food_fertility_jitter_reduces_initial_plant_supply() {
     let mut baseline_cfg = stable_test_config();
-    baseline_cfg.world_width = 48;
-    baseline_cfg.num_organisms = 1;
-    baseline_cfg.food_fertility_threshold = 0.6;
-    baseline_cfg.food_fertility_jitter_strength = 1.0;
+    baseline_cfg.environment.world_width = 48;
+    baseline_cfg.environment.num_organisms = 1;
+    baseline_cfg.environment.food_fertility_threshold = 0.6;
+    baseline_cfg.environment.food_fertility_jitter_strength = 1.0;
 
     let mut patchy_cfg = baseline_cfg.clone();
-    patchy_cfg.food_fertility_jitter_strength = 2.0;
+    patchy_cfg.environment.food_fertility_jitter_strength = 2.0;
 
     let baseline = Simulation::new(baseline_cfg, 2026).expect("simulation should initialize");
     let patchy = Simulation::new(patchy_cfg, 2026).expect("simulation should initialize");
 
-    let baseline_food = baseline.foods().len();
-    let patchy_food = patchy.foods().len();
+    let baseline_food = baseline.items().len();
+    let patchy_food = patchy.items().len();
 
     assert!(
         patchy_food < baseline_food,

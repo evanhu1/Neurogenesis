@@ -28,10 +28,7 @@ export type BrainLayout = {
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 };
 
-export function computeBrainLayout(
-  brain: BrainState,
-  actionBiases: readonly number[],
-): BrainLayout {
+export function computeBrainLayout(brain: BrainState): BrainLayout {
   const positions = new Map<NeuronId, BrainNode>();
   const columns = Math.ceil(brain.inter.length / 9);
   const end = 254 + Math.max(0, columns - 1) * 144;
@@ -57,7 +54,7 @@ export function computeBrainLayout(
   });
   brain.action.forEach((a, i) => {
     positions.set(a.neuron_id, {
-      id: a.neuron_id, type: 'action', label: words(a.action_type), color: FOAM, value: a.activation, bias: actionBiases[i],
+      id: a.neuron_id, type: 'action', label: words(a.action_type), color: FOAM, value: a.activation, bias: a.bias,
       x: end, y: y(i, brain.action.length), isActive: a.activation !== 0,
     });
   });

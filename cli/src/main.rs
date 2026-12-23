@@ -410,10 +410,8 @@ fn build_world_cli(
                 "seed": seed,
                 "report_every": report_every,
                 "threads": sim.threads(),
-                "world_width": sim.settings().world_width,
+                "world_width": Neurogenesis::width(sim.settings()),
                 "dimensions": 3,
-                "food_energy": sim.settings().food_energy,
-                "num_organisms": sim.settings().num_organisms,
                 "overrides": sets.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
                 "turn": 0,
                 "population": sim.organisms().len(),
@@ -428,10 +426,9 @@ fn build_world_cli(
         };
         writeln!(
             out,
-            "created seed={seed} report_every={report_every} threads={}: world_width={} num_organisms={} turn=0 population={}{scaled_tag}",
+            "created seed={seed} report_every={report_every} threads={}: world_width={} turn=0 population={}{scaled_tag}",
             sim.threads(),
-            sim.settings().world_width,
-            sim.settings().num_organisms,
+            Neurogenesis::width(sim.settings()),
             sim.organisms().len(),
         )?;
     }

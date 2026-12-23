@@ -16,14 +16,52 @@ Split the simulation into two crates.
 
 - [`kernel`](../../kernel/) holds what every universe shares: periodic 3D
   space, bodies, time, births, deaths, saving, threads and the score.
-- [`universe`](../../universe/) is the program. It holds the constants,
-  genome, brain, senses, metabolism, food and turn order. Its first version
-  reproduces the earlier simulation exactly.
+- [`universe`](../../universe/) is the program. It holds everything else.
+  Its first version reproduces the earlier simulation exactly.
+
+The kernel knows no biology. It moves organisms and items, and it treats
+their genomes, living state, item kinds and counters as opaque data. What a
+plant is, how an organism dies and what counts as a meal are the universe's
+business.
 
 A program implements `kernel::Universe`. `start` places the first life and
 `step` runs one turn. The kernel advances time, applies the changes and
 records them. The program is linked at compile time. Edit it in place and let
 Git hold the variants.
+
+### The six parts
+
+A universe has six parts. Each has a small trait in
+[`parts/mod.rs`](../../universe/src/parts/mod.rs), its own source and, except
+reproduction, its own group of constants.
+
+| Part | Decides | Today | Constants |
+| --- | --- | --- | --- |
+| Environment | World size, first food, regrowth, what a body leaves behind | `Meadow` | `environment` |
+| Genome | Founders, valid genomes, body and eyes, the traits reports show | `OrganismGenome` | `genome` |
+| Organism | Living costs, sensing, choosing, healing, eating, being hit | `kernel::Organism` | `organism` |
+| Brain | Senses in, five motor drives out; learning; upkeep | `BrainState` | `brain` |
+| Reproduction | When and where to split, the energy given, the child's genome | `Splitting` | none |
+| Mutation | How a genome changes at birth | `MutationRates` | `mutation` |
+
+[`lib.rs`](../../universe/src/lib.rs) names the type that fills each part, and
+[`turn/`](../../universe/src/turn/) runs them in order. To change a part, edit
+it. To replace one, implement its trait and change its alias:
+
+```rust
+pub type Brain = Reflex;
+```
+
+`parts/mod.rs` also holds the plain data every part and tool shares: `Life`,
+`Senses`, `Drives`, `MotorCommand` and `Food`. An organism always has health,
+eyes, a mouth and five motors. It need not have neurons: `Brain::network`
+returns a neural network only if there is one.
+
+The commands, reports, server and browser read a universe only through these
+traits and shared data. Trait names come from `Genome::TRAITS`. The Brain
+panel appears only when there is a network. We checked this by replacing the
+genome, brain and mutation with a 30-number reflex table. Every tool worked
+without an edit.
 
 ### Net richness
 
@@ -67,10 +105,13 @@ Do not edit `kernel/`, `cli/` or the seeds to raise the score.
 
 ## Consequences
 
-One command scores a program in about ten seconds. The browser, reports and
-sweeps read this program's brain and genome directly, so a program that
-replaces those types must update `metrics`, `views`, `sim-server` and the
-client with it.
+One command scores a program in about ten seconds. A program can replace any
+part without touching the tools. A program that changes the shared data, such
+as adding a sixth motor, must update the tools that show it.
+
+A brain and its genome fit each other, so replacing one usually means
+replacing both, and the mutation with them. The traits and shared data cost
+about 5 KB, and every program carries them.
 
 The score is noisy. In calibration it was zero on all 28 runs with neutral
 mutations, random actions or no mutation at normal food. Very rich food makes
@@ -83,3 +124,4 @@ gain that comes with a boom as unproven. A score can be negative.
 | Program | Seeds | Turns | Richness | Bytes | Note |
 | --- | --- | --- | --- | --- | --- |
 | Starting universe | 1–4 | 1,500 | 3.0 | 109,501 | Per seed 4, 4, 1, 3 |
+| Six standard parts | 1–4 | 1,500 | 3.0 | 114,614 | Same behavior, reorganized |

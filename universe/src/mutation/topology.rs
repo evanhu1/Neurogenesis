@@ -20,7 +20,7 @@ pub(super) fn mutate_remove_neuron<R: Rng + ?Sized>(genome: &mut OrganismGenome,
             return false;
         }
         for id in [&mut edge.pre_neuron_id, &mut edge.post_neuron_id] {
-            if *id > removed && id.0 < ACTION_ID_BASE {
+            if *id > removed && id.0 < ACTION_NEURON_ID_BASE {
                 id.0 -= 1;
             }
         }
@@ -41,7 +41,8 @@ pub(super) fn mutate_add_neuron_split_edge<R: Rng + ?Sized>(
     let edge = genome.brain.edges[index];
 
     let can_split = genome.topology.recurrent_inputs
-        || (edge.post_neuron_id.action_index().is_some() && edge.pre_neuron_id.0 < INTER_ID_BASE);
+        || (edge.post_neuron_id.action_index().is_some()
+            && edge.pre_neuron_id.0 < INTER_NEURON_ID_BASE);
     if !can_split {
         return;
     }

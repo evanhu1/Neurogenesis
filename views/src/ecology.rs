@@ -1,11 +1,13 @@
 use crate::output::{downsample, opt, sparkline, write_json, Stats};
 use crate::ReadCtx;
 use anyhow::Result;
+use kernel::Universe as _;
 use metrics::EcoSample;
 use serde::Serialize;
 use serde_json::json;
 use std::io::Write;
-use universe::Simulation;
+use universe::parts::Environment as _;
+use universe::{FoodKind, Neurogenesis, Simulation};
 
 #[derive(Serialize)]
 struct EcoView {
@@ -51,10 +53,10 @@ fn food_summary(sim: &Simulation) -> Food {
     let mut plants = 0;
     let mut corpses = 0;
     let mut total_energy = 0.0;
-    for food in sim.foods() {
+    for food in sim.items() {
         match food.kind {
-            kernel::FoodKind::Plant => plants += 1,
-            kernel::FoodKind::Corpse => corpses += 1,
+            FoodKind::Plant => plants += 1,
+            FoodKind::Corpse => corpses += 1,
         }
         total_energy += f64::from(food.energy);
     }
@@ -264,8 +266,8 @@ pub fn state(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
             "health": health,
             "age_turns": age,
             "generation": gen,
-            "world": { "dimensions": 3, "width": sim.settings().world_width, "volume": f64::from(sim.world().volume()) },
-            "food": { "regrowing": sim.universe().regrowing_plants(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
+            "world": { "dimensions": 3, "width": Neurogenesis::width(sim.settings()), "volume": f64::from(sim.world().volume()) },
+            "food": { "regrowing": sim.universe().environment().regrowing(), "plants": plants, "corpses": corpses, "total_energy": food_energy },
             "last_turn": {
                 "consumptions": m.consumptions_last_turn,
                 "predations": m.predations_last_turn,
@@ -348,7 +350,7 @@ pub fn food(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
                 "corpses": corpses,
                 "total": total,
                 "total_energy": energy,
-                "regrowing": sim.universe().regrowing_plants(),
+                "regrowing": sim.universe().environment().regrowing(),
                 "density": density,
                 "volume": volume,
             })

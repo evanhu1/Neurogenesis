@@ -9,8 +9,9 @@ RUST = (
     "sim-server/src/protocol.rs",
     "kernel/src/bodies.rs",
     "kernel/src/geometry.rs",
-    "universe/src/organism.rs",
-    "universe/src/settings.rs",
+    "universe/src/parts/mod.rs",
+    "universe/src/parts/network.rs",
+    "universe/src/lib.rs",
     "views/src/selection.rs",
     "views/src/dashboards.rs",
     "views/src/scorecard.rs",
@@ -43,6 +44,7 @@ ALIASES = {
 }
 
 
+OPAQUE = {"Genome"}
 LOWERCASE = '#[serde(rename_all = "lowercase")]'
 SKIP_NONE = '#[serde(skip_serializing_if = "Option::is_none")]'
 
@@ -84,7 +86,7 @@ def client_shape(node):
     return result
 
 
-def rust_shape(item, resolve, tuple_fields, rust):
+def rust_shape(item, resolve, tuple_fields, rust, aliases):
     def value(text):
         if re.fullmatch(r"[uif]\d+|usize", text):
             return "number"
@@ -104,7 +106,12 @@ def rust_shape(item, resolve, tuple_fields, rust):
             return "[" + ",".join([value(sized[1])] * length) + "]"
         if array := re.fullmatch(r"\[(.+); (\d+)]", text):
             return "[" + ",".join([value(array[1])] * int(array[2])) + "]"
-        return resolve(re.sub(r"^\w+::", "", text))
+        text = re.sub(r"^\w+::", "", text)
+        if text in OPAQUE:
+            return text
+        if text in aliases and text not in rust:
+            return value(aliases[text])
+        return resolve(text)
 
     def fields(body):
         for field in body.named_children:
@@ -200,6 +207,7 @@ def check_queries(rust, constants, client_root, errors):
 
 def main():
     rust = {}
+    aliases = {}
     constants = {}
     vitals = []
     ids = set()
@@ -215,10 +223,13 @@ def main():
                     member.child_by_field_name("field").text.decode()
                     for member in nodes(item)
                     if member.type == "field_expression"
+                    and member.parent.type == "arguments"
                 ]
             if item.text.startswith(b"id_newtype!"):
                 macro = item.named_children[0]
                 ids.add(macro.named_children[1].named_children[0].text.decode())
+            if item.type == "type_item":
+                aliases[name(item)] = item.child_by_field_name("type").text.decode()
             if item.type == "const_item":
                 value = item.child_by_field_name("value")
                 constants[name(item)] = strings(value)
@@ -250,6 +261,9 @@ def main():
     ):
         errors.append("MAX_FOUNDERS must match the server protocol")
 
+    for key in OPAQUE:
+        if key not in client or client[key].text != b"unknown":
+            errors.append(f"{key} must be an opaque value")
     for key in ids:
         if key not in client or client[key].text != b"number":
             errors.append(f"{key} must be a numeric ID")
@@ -279,7 +293,7 @@ def main():
         if re.search(r"serde\([^)]*(?:rename|skip|with|untagged|transparent)", attrs):
             errors.append(f"{key} uses an unsupported serialization attribute")
             continue
-        expected = rust_shape(item, resolve, vitals, rust)
+        expected = rust_shape(item, resolve, vitals, rust, aliases)
         if isinstance(expected, list):
             actual = [compact(v.text.decode()) for v in node.named_children]
             if expected != actual:

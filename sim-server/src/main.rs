@@ -15,14 +15,14 @@ use std::sync::Arc;
 use store::{worker, WorldStore};
 use tower_http::cors::CorsLayer;
 use tracing::info;
-use universe::OrganismGenome;
+use universe::Genome;
 use uuid::Uuid;
 use views::{NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
 #[derive(Clone)]
 struct AppState {
     worlds: Arc<WorldStore>,
-    fixed_founder: Option<Arc<OrganismGenome>>,
+    fixed_founder: Option<Arc<Genome>>,
 }
 
 #[derive(Debug)]
@@ -83,7 +83,7 @@ struct NewWorldRequest {
     threads: Option<u32>,
     report_every: Option<u64>,
     #[serde(default)]
-    founder_genomes: Vec<OrganismGenome>,
+    founder_genomes: Vec<Genome>,
 }
 
 #[derive(Deserialize)]
@@ -106,10 +106,7 @@ struct Cli {
         help = "Directory holding world files (`<name>.bin` + `<name>.metrics`)"
     )]
     world_root: PathBuf,
-    #[arg(
-        long,
-        help = "Bincode-encoded OrganismGenome for all founders of new worlds"
-    )]
+    #[arg(long, help = "Bincode-encoded Genome for all founders of new worlds")]
     seed_genome_snapshot: Option<PathBuf>,
 }
 
@@ -188,7 +185,7 @@ async fn create_world(
 }
 
 fn build_new_world(
-    fixed_founder: Option<&OrganismGenome>,
+    fixed_founder: Option<&Genome>,
     seed: u64,
     req: NewWorldRequest,
 ) -> Result<World, AppError> {

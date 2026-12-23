@@ -14,7 +14,7 @@ pub use ecology::{eco, food, state, watch_row};
 pub use genes::genome;
 pub use inspection::{brain, decide, inspect, BrainView};
 pub use scorecard::scorecard;
-pub use selection::{find, hist, top, Field};
+pub use selection::{find, hist, top, Quantity};
 use world::Recorder;
 pub use world::{load_founder_genome, NewWorldParams, OpenMode, World, DEFAULT_REPORT_EVERY};
 

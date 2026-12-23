@@ -1,9 +1,12 @@
+use crate::genes::find_trait;
 use crate::ReadCtx;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
+use std::fmt;
 use std::io::Write;
 use strum::{Display, EnumString, VariantNames};
-use universe::OrganismState;
+use universe::parts::{self, Brain as _, Genome as _, Trait};
+use universe::{Genome, OrganismState};
 
 #[derive(Clone, Copy, Display, EnumString, VariantNames)]
 #[strum(serialize_all = "snake_case")]
@@ -27,21 +30,10 @@ pub enum Field {
     Receptors,
     BodyMass,
     ReproductionReady,
-    RecurrentInputs,
-    HebbEta,
     Hue,
 }
 
 impl Field {
-    pub fn parse(name: &str) -> Result<Self> {
-        name.parse()
-            .map_err(|_| anyhow!("unknown field `{name}`, valid fields: {}", Self::names()))
-    }
-
-    fn names() -> String {
-        Self::VARIANTS.join(" ")
-    }
-
     fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
         match self {
             Self::Id => o.id.0 as f64,
@@ -58,15 +50,13 @@ impl Field {
             Self::Plant => o.life.plant_consumptions_count as f64,
             Self::Prey => o.life.prey_consumptions_count as f64,
             Self::Reproductions => o.reproductions_count as f64,
-            Self::Neurons => o.genome.brain.inter.len() as f64,
-            Self::Synapses => o.life.brain.synapse_count as f64,
-            Self::Receptors => o.genome.topology.visual_receptors.len() as f64,
-            Self::BodyMass => o.genome.lifecycle.body_mass as f64,
+            Self::Neurons => o.life.brain.network().map_or(0.0, |n| n.inter.len() as f64),
+            Self::Synapses => (o.life.brain.network()).map_or(0.0, |n| f64::from(n.synapse_count)),
+            Self::Receptors => o.genome.receptors().len() as f64,
+            Self::BodyMass => o.genome.body().body_mass as f64,
             Self::ReproductionReady => {
                 f64::from(ctx.sim.universe().reproduction_ready(ctx.sim.world(), o))
             }
-            Self::RecurrentInputs => f64::from(o.genome.topology.recurrent_inputs),
-            Self::HebbEta => o.genome.plasticity.hebb_eta_gain as f64,
             Self::Hue => o.color.hue() as f64,
         }
     }
@@ -74,7 +64,7 @@ impl Field {
     fn decimals(self) -> usize {
         match self {
             Self::X | Self::Y | Self::Z | Self::Energy | Self::Health | Self::MaxHealth => 2,
-            Self::HebbEta | Self::Hue => 4,
+            Self::Hue => 4,
             Self::Id
             | Self::Age
             | Self::Generation
@@ -87,15 +77,60 @@ impl Field {
             | Self::Synapses
             | Self::Receptors
             | Self::BodyMass
-            | Self::ReproductionReady
-            | Self::RecurrentInputs => 0,
+            | Self::ReproductionReady => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Quantity {
+    Field(Field),
+    Trait(&'static Trait<Genome>),
+}
+
+impl fmt::Display for Quantity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Field(field) => write!(f, "{field}"),
+            Self::Trait(gene) => f.write_str(gene.name),
+        }
+    }
+}
+
+impl Quantity {
+    pub fn parse(name: &str) -> Result<Self> {
+        let field = name.parse().ok().map(Self::Field);
+        field
+            .or_else(|| find_trait(name).map(Self::Trait))
+            .ok_or_else(|| anyhow!("unknown field `{name}`, valid fields: {}", Self::names()))
+    }
+
+    fn names() -> String {
+        let traits = <Genome as parts::Genome>::TRAITS.iter().map(|t| t.name);
+        let fields = Field::VARIANTS.iter().copied();
+        let extra = traits.filter(|name| !Field::VARIANTS.contains(name));
+        fields.chain(extra).collect::<Vec<_>>().join(" ")
+    }
+
+    fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
+        match self {
+            Self::Field(field) => field.value(ctx, o),
+            Self::Trait(gene) => (gene.read)(&o.genome),
+        }
+    }
+
+    fn decimals(self, value: f64) -> usize {
+        match self {
+            Self::Field(field) => field.decimals(),
+            Self::Trait(_) if value.fract() == 0.0 => 0,
+            Self::Trait(_) => 4,
         }
     }
 
     fn json(self, ctx: &ReadCtx, o: &OrganismState) -> Value {
         let v = self.value(ctx, o);
-        if self.decimals() == 0 {
-            json!(v as u64)
+        if self.decimals(v) == 0 {
+            json!(v as i64)
         } else {
             json!(v)
         }
@@ -103,7 +138,7 @@ impl Field {
 
     fn text(self, ctx: &ReadCtx, o: &OrganismState) -> String {
         let v = self.value(ctx, o);
-        match self.decimals() {
+        match self.decimals(v) {
             0 => (v as i64).to_string(),
             digits => format!("{v:.digits$}"),
         }
@@ -130,18 +165,17 @@ pub fn find(
     let limit = limit.unwrap_or(20);
     let predicate = Predicate::parse(expression)?;
 
-    let fields: Vec<Field> = match fields_spec {
+    let fields: Vec<Quantity> = match fields_spec {
         Some(s) => s
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|f| {
-                f.parse().map_err(|_| {
-                    anyhow!("unknown --fields column `{f}`; valid: {}", Field::names())
-                })
-            })
+            .map(Quantity::parse)
             .collect::<Result<_>>()?,
-        None => DEFAULT_FIND_FIELDS.to_vec(),
+        None => DEFAULT_FIND_FIELDS
+            .iter()
+            .map(|&f| Quantity::Field(f))
+            .collect(),
     };
 
     let sim = ctx.sim;
@@ -195,7 +229,12 @@ pub fn find(
     Ok(())
 }
 
-pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Write) -> Result<()> {
+pub fn top(
+    ctx: &ReadCtx,
+    field: Quantity,
+    count: Option<usize>,
+    out: &mut impl Write,
+) -> Result<()> {
     let fmt = ctx.format;
     let n = count.unwrap_or(10);
     let orgs = ctx.sim.organisms();
@@ -228,7 +267,7 @@ pub fn top(ctx: &ReadCtx, field: Field, count: Option<usize>, out: &mut impl Wri
     Ok(())
 }
 
-pub fn hist(ctx: &ReadCtx, field: Field, out: &mut impl Write) -> Result<()> {
+pub fn hist(ctx: &ReadCtx, field: Quantity, out: &mut impl Write) -> Result<()> {
     let fmt = ctx.format;
     let vals: Vec<_> = ctx
         .sim
@@ -326,7 +365,7 @@ impl CmpOp {
 }
 
 struct Comparison {
-    field: Field,
+    field: Quantity,
     op: CmpOp,
     value: f64,
 }
@@ -382,7 +421,7 @@ impl Predicate {
 impl Comparison {
     fn eval(&self, ctx: &ReadCtx, o: &OrganismState) -> bool {
         let actual = self.field.value(ctx, o);
-        if matches!(self.field, Field::Id | Field::Species) {
+        if matches!(self.field, Quantity::Field(Field::Id | Field::Species)) {
             match self.op {
                 CmpOp::Eq => return actual == self.value,
                 CmpOp::Ne => return actual != self.value,
@@ -419,12 +458,7 @@ fn parse_comparison<'a>(iter: &mut impl Iterator<Item = &'a str>) -> Result<Comp
     let name = iter
         .next()
         .ok_or_else(|| anyhow!("expected a field name"))?;
-    let field: Field = name.parse().map_err(|_| {
-        anyhow!(
-            "unknown field `{name}` in predicate; valid: {}",
-            Field::names()
-        )
-    })?;
+    let field = Quantity::parse(name)?;
     let op_tok = iter
         .next()
         .ok_or_else(|| anyhow!("expected a comparison operator after `{field}`"))?;

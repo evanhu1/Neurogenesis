@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn valid_genome(genome: &OrganismGenome) -> bool {
+pub(super) fn valid(genome: &OrganismGenome) -> bool {
     let brain = &genome.brain;
     let color = genome.lifecycle.body_color;
     let plasticity = &genome.plasticity;
@@ -8,11 +8,11 @@ pub fn valid_genome(genome: &OrganismGenome) -> bool {
     let receptors = &genome.topology.visual_receptors;
     let sensory = SensoryReceptor::count(receptors.len());
     brain.inter.len() <= MAX_INTER_NEURONS as usize
-        && receptors.len() <= crate::MAX_VISUAL_RECEPTORS
+        && receptors.len() <= MAX_VISUAL_RECEPTORS
         && receptors
             .iter()
-            .all(|r| r.axis.is_normalized() && (0.0..=crate::MAX_RECEPTOR_FOCUS).contains(&r.focus))
-        && (crate::MIN_BODY_MASS..=crate::MAX_BODY_MASS).contains(&genome.lifecycle.body_mass)
+            .all(|r| r.axis.is_normalized() && (0.0..=MAX_RECEPTOR_FOCUS).contains(&r.focus))
+        && (MIN_BODY_MASS..=MAX_BODY_MASS).contains(&genome.lifecycle.body_mass)
         && genome.lifecycle.max_organism_age > 0
         && [color.r, color.g, color.b]
             .iter()

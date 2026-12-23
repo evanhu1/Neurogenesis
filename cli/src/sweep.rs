@@ -182,7 +182,7 @@ fn run_cell_seed(settings: Settings, seed: u64, to: u64, report_every: u64, thre
             &mut history,
             &delta,
             sim.universe().action_records(),
-            sim.foods().len(),
+            sim.items().len(),
         );
     }
     Ok(history.scorecard())

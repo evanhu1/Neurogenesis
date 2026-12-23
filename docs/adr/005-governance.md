@@ -32,8 +32,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Owner | Depends on | Responsibilities and lifetime |
 | --- | --- | --- |
-| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, checkpoints, setting overrides and the richness score. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
-| [`universe`](../../universe/) | kernel | The universe program: constants, genome, brain, sensing, metabolism, food, reproduction and turn order. Owns its RNG and regrowth queue. Profiling counters are process-local and feature gated. |
+| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, items, checkpoints, setting overrides and the richness score. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
+| [`universe`](../../universe/) | kernel | The universe program: environment, genome, organism, brain, reproduction and mutation, each behind a trait in `parts`, and the turn order. Owns its constants, RNG and regrowth queue. Profiling counters are process-local and feature gated. |
 | [`metrics`](../../metrics/) | kernel, universe | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
 | [`views`](../../views/) | kernel, metrics, universe | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
 | [`cli`](../../cli/) | kernel, metrics, universe, views | Parse one-shot commands, drive a resident TUI, score the universe, schedule sweep jobs and write results. |

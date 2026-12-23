@@ -1,13 +1,5 @@
-use crate::brain::BrainScratch;
-
-use crate::brain::topology::{
-    constrain_weight, refresh_action_synapse_starts_and_count, ACTION_COUNT,
-};
-#[cfg(feature = "profiling")]
-use crate::profiling::{self, BrainStage};
-use crate::{BrainState, LearningConfig, OrganismState, SynapseEdge};
-#[cfg(feature = "profiling")]
-use std::time::Instant;
+use super::*;
+use crate::genome::constrain_weight;
 
 const PLASTIC_WEIGHT_DECAY: f32 = 0.001;
 const SYNAPSE_PRUNE_INTERVAL_TICKS: u64 = 10;
@@ -21,19 +13,13 @@ struct PlasticityStepParams {
     max_weight_delta_per_tick: f32,
 }
 
-pub fn compute_pending_coactivations(
-    organism: &mut OrganismState,
+pub(super) fn compute_pending_coactivations(
+    brain: &mut BrainState,
+    effective_eta: f32,
     scratch: &mut BrainScratch,
-    learning: &LearningConfig,
 ) {
-    let effective_eta = learning.effective_eta(
-        organism.genome.plasticity.hebb_eta_gain,
-        organism.age_turns + 1,
-    );
-
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
-    let brain = &mut organism.life.brain;
 
     debug_assert_eq!(brain.sensory_mean_activation.len(), brain.sensory.len());
     debug_assert_eq!(brain.inter_mean_activation.len(), brain.inter.len());
@@ -163,15 +149,15 @@ fn should_prune_synapses(age_turns: u64, age_of_maturity: u32) -> bool {
     age_turns >= maturity_ticks && age_turns.is_multiple_of(SYNAPSE_PRUNE_INTERVAL_TICKS)
 }
 
-pub fn apply_runtime_weight_updates(
-    organism: &mut OrganismState,
+pub(super) fn apply_runtime_weight_updates(
+    brain: &mut BrainState,
+    genes: &PlasticityGenes,
     age_turns: u64,
-    learning: &LearningConfig,
+    learning: &LearningSettings,
 ) {
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
 
-    let genes = &organism.genome.plasticity;
     let params = PlasticityStepParams {
         eta: learning.effective_eta(genes.hebb_eta_gain, age_turns),
         eligibility_retention: genes.eligibility_retention,
@@ -187,7 +173,7 @@ pub fn apply_runtime_weight_updates(
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
-    for sensory in &mut organism.life.brain.sensory {
+    for sensory in &mut brain.sensory {
         apply_edge_weight_update_and_fold_pending(&mut sensory.synapses, &params);
     }
     #[cfg(feature = "profiling")]
@@ -195,7 +181,7 @@ pub fn apply_runtime_weight_updates(
 
     #[cfg(feature = "profiling")]
     let stage_started = Instant::now();
-    for inter in &mut organism.life.brain.inter {
+    for inter in &mut brain.inter {
         apply_edge_weight_update_and_fold_pending(&mut inter.synapses, &params);
     }
     #[cfg(feature = "profiling")]
@@ -206,7 +192,7 @@ pub fn apply_runtime_weight_updates(
     {
         #[cfg(feature = "profiling")]
         let stage_started = Instant::now();
-        prune_low_weight_synapses(&mut organism.life.brain, learning.synapse_prune_threshold);
+        prune_low_weight_synapses(brain, learning.synapse_prune_threshold);
         #[cfg(feature = "profiling")]
         profiling::record_brain_stage(BrainStage::PlasticityPrune, stage_started.elapsed());
     }

@@ -1,21 +1,16 @@
-use crate::{OrganismState, SensoryReceptor, VisionChannel};
+use crate::parts::Genome as _;
+use crate::OrganismState;
 use kernel::{vectorized, EntityId, Nearby, Space, Vec3};
-
-struct View {
-    axis: Vec3,
-    focus: f32,
-    light: Vec3,
-}
 
 #[derive(Default)]
 pub(crate) struct VisionScratch {
-    views: Vec<View>,
+    pub(crate) sight: Vec<Vec3>,
     nearby: Nearby,
     gains: Vec<f32>,
 }
 
-pub(crate) fn encode_sensory_inputs(
-    o: &mut OrganismState,
+pub(crate) fn look(
+    o: &OrganismState,
     space: &Space,
     range: f32,
     scratch: &mut VisionScratch,
@@ -28,51 +23,24 @@ pub(crate) fn encode_sensory_inputs(
         crate::profiling::BrainStage::ScanAhead,
         started.elapsed(),
     );
-    #[cfg(feature = "profiling")]
-    let started = std::time::Instant::now();
-    let energy = energy_signal(o);
-    let health = health_signal(o);
-    for n in &mut o.life.brain.sensory {
-        n.neuron.activation = match n.receptor {
-            SensoryReceptor::Vision { receptor, channel } => {
-                let light = scratch.views[receptor as usize].light;
-                match channel {
-                    VisionChannel::Red => light.x,
-                    VisionChannel::Green => light.y,
-                    VisionChannel::Blue => light.z,
-                }
-            }
-            SensoryReceptor::Energy => energy,
-            SensoryReceptor::Health => health,
-        };
-    }
-    #[cfg(feature = "profiling")]
-    crate::profiling::record_brain_stage(
-        crate::profiling::BrainStage::SensoryEncoding,
-        started.elapsed(),
-    );
     food_in_range
 }
 
-fn energy_signal(o: &OrganismState) -> f32 {
+pub(crate) fn energy_signal(o: &OrganismState) -> f32 {
     let energy = o.energy.max(0.0);
     energy / (energy + o.life.max_health.max(1.0))
 }
 
-fn health_signal(o: &OrganismState) -> f32 {
+pub(crate) fn health_signal(o: &OrganismState) -> f32 {
     (o.life.health / o.life.max_health.max(1.0)).clamp(0.0, 1.0)
 }
 
 vectorized! {
     fn scan(o: &OrganismState, space: &Space, range: f32, scratch: &mut VisionScratch) -> bool {
-        let views = &mut scratch.views;
-        views.clear();
-        views.extend(o.genome.topology.visual_receptors.iter().map(|r| View {
-            axis: o.facing.0 * r.axis,
-            focus: r.focus,
-            light: Vec3::ZERO,
-        }));
-        if views.is_empty() {
+        let receptors = o.genome.receptors();
+        let sight = &mut scratch.sight;
+        sight.clear();
+        if receptors.is_empty() {
             return false;
         }
         let nearby = &mut scratch.nearby;
@@ -97,8 +65,8 @@ vectorized! {
         }
         let gains = &mut gains[..count];
         let mut ambient = None;
-        for view in views.iter_mut() {
-            let View { axis, focus, .. } = *view;
+        for receptor in receptors {
+            let focus = receptor.focus;
             let light = if focus == 0.0 {
                 *ambient.get_or_insert_with(|| {
                     let mut light = Vec3::ZERO;
@@ -108,6 +76,7 @@ vectorized! {
                     light
                 })
             } else {
+                let axis = o.facing.0 * receptor.axis;
                 for i in 0..count {
                     let along = axis.x * xs[i] + axis.y * ys[i] + axis.z * zs[i];
                     gains[i] = focus * (along - 1.0);
@@ -121,19 +90,20 @@ vectorized! {
                 }
                 light
             };
-            view.light = light / (light + Vec3::ONE);
+            sight.push(light / (light + Vec3::ONE));
         }
-        nearby.food
+        nearby.item
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::brain::genome::generate_seed_genome;
+    use crate::environment::PLANT_COLOR;
+    use crate::parts::FoodKind;
     use crate::tests::support::{configure_sim, make_single_action_organism, stable_test_config};
-    use crate::{Settings, Simulation, VisualReceptor, PLANT_COLOR};
-    use kernel::{wrap, FoodKind, Orientation, Quat};
+    use crate::{Genome, Settings, Simulation, VisualReceptor};
+    use kernel::{wrap, Orientation, Quat};
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
 
@@ -141,7 +111,7 @@ mod tests {
         let facing = Orientation(Quat::IDENTITY);
         let mut organism = make_single_action_organism(1, Vec3::ONE, facing, None, 0.0, 300.0);
         let mut rng = ChaCha8Rng::seed_from_u64(7);
-        organism.genome = generate_seed_genome(&Settings::default().seed, &mut rng);
+        organism.genome = Genome::founder(&Settings::default().genome, &mut rng);
         organism
     }
 
@@ -176,10 +146,10 @@ mod tests {
             configure_sim(&mut sim, vec![o.clone()]);
             let (_, world) = sim.parts_mut();
             let position = wrap(o.position + offset, world.width());
-            world.grow(position, 1.0, FoodKind::Plant, PLANT_COLOR);
+            world.place(position, 1.0, FoodKind::Plant, PLANT_COLOR);
             let mut scratch = VisionScratch::default();
             assert!(scan(&o, world.space(), 4.0, &mut scratch));
-            [scratch.views[0].light, scratch.views[1].light]
+            [scratch.sight[0], scratch.sight[1]]
         };
         let [ambient_ahead, focused_ahead] = read(Vec3::X * 2.0);
         let [ambient_behind, focused_behind] = read(Vec3::NEG_X * 2.0);

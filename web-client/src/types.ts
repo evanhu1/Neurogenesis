@@ -3,7 +3,7 @@ export type Orientation = [x: number, y: number, z: number, w: number];
 
 export type OrganismId = number;
 export type SpeciesId = number;
-export type FoodId = number;
+export type ItemId = number;
 export type NeuronId = number;
 
 export type RgbColor = {
@@ -23,6 +23,8 @@ export type MotorCommand = {
 };
 
 export type FoodKind = 'Plant' | 'Corpse';
+export type Genome = unknown;
+export type TraitValue = { name: string; value: number };
 export type VisionChannel = 'Red' | 'Green' | 'Blue';
 
 export type NeuronType = 'Sensory' | 'Inter' | 'Action';
@@ -32,76 +34,13 @@ export type VisualReceptor = {
   focus: number;
 };
 
-export type TopologyGenes = {
-  visual_receptors: VisualReceptor[];
-  recurrent_inputs: boolean;
-};
-
 export type LifecycleGenes = {
   body_color: RgbColor;
   body_mass: number;
   max_organism_age: number;
 };
 
-export type PlasticityGenes = {
-  hebb_eta_gain: number;
-  eligibility_retention: number;
-};
-
-export type SeedGenome = {
-  num_neurons: number;
-  num_synapses: number;
-  recurrent_inputs: boolean;
-  body_mass: number;
-  max_organism_age: number;
-  hebb_eta_gain: number;
-  eligibility_retention: number;
-};
-
-export type EvolutionConfig = {
-  global_mutation_rate_modifier: number;
-  mutation_rate_weight: number;
-  mutation_rate_neuron: number;
-  mutation_rate_body: number;
-  mutation_rate_recurrent_inputs: number;
-  mutation_rate_hebb_eta_gain: number;
-  mutation_rate_eligibility_retention: number;
-  mutation_rate_add_synapse: number;
-  mutation_rate_remove_synapse: number;
-  mutation_rate_add_neuron_split_edge: number;
-  mutation_rate_remove_neuron: number;
-  mutation_rate_receptor: number;
-  mutation_rate_add_receptor: number;
-  mutation_rate_remove_receptor: number;
-};
-
-export type LearningConfig = {
-  age_of_maturity: number;
-  juvenile_eta_scale: number;
-  max_weight_delta_per_tick: number;
-  synapse_prune_threshold: number;
-};
-
-export type Settings = {
-  world_width: number;
-  interaction_fov_deg: number;
-  vision_distance: number;
-  num_organisms: number;
-  food_energy: number;
-  passive_metabolism_cost_per_unit: number;
-  body_mass_metabolic_cost_coeff: number;
-  motor_energy_cost: number;
-  food_regrowth_interval: number;
-  food_regrowth_jitter: number;
-  food_fertility_threshold: number;
-  food_fertility_jitter_strength: number;
-  evolution: EvolutionConfig;
-  learning: LearningConfig;
-  runtime_plasticity_enabled: boolean;
-  force_random_actions: boolean;
-  consume_on_kill: boolean;
-  seed: SeedGenome;
-};
+export const ACTIONS = ['Thrust', 'Yaw', 'Pitch', 'Mouth', 'Reproduce'] as const;
 
 export type SynapseEdge = {
   pre_neuron_id: NeuronId;
@@ -109,30 +48,6 @@ export type SynapseEdge = {
   weight: number;
   eligibility: number;
   pending_coactivation: number;
-};
-
-export type SynapseGene = {
-  pre_neuron_id: NeuronId;
-  post_neuron_id: NeuronId;
-  weight: number;
-};
-
-export type HiddenGene = {
-  bias: number;
-  log_time_constant: number;
-};
-
-export type BrainTopology = {
-  inter: HiddenGene[];
-  action_biases: [number, number, number, number, number];
-  edges: SynapseGene[];
-};
-
-export type OrganismGenome = {
-  topology: TopologyGenes;
-  lifecycle: LifecycleGenes;
-  plasticity: PlasticityGenes;
-  brain: BrainTopology;
 };
 
 export type NeuronState = {
@@ -163,6 +78,7 @@ export type InterNeuronState = {
 
 export type ActionNeuronState = {
   neuron_id: NeuronId;
+  bias: number;
   activation: number;
   action_type: ActionType;
 };
@@ -198,9 +114,14 @@ export type WorldOrganismState = {
 
 export type ApiOrganismState = WorldOrganismState & {
   last_motors: MotorCommand;
+  sight: Position[];
+  drives: [number, number, number, number, number];
   base_metabolic_cost: number;
-  brain: BrainState;
-  genome: OrganismGenome;
+  lifecycle: LifecycleGenes;
+  visual_receptors: VisualReceptor[];
+  traits: TraitValue[];
+  network: BrainState | null;
+  genome: Genome;
 };
 
 export type OrganismState = ApiOrganismState & {
@@ -208,7 +129,7 @@ export type OrganismState = ApiOrganismState & {
 };
 
 export type FoodState = {
-  id: FoodId;
+  id: ItemId;
   position: Position;
   energy: number;
   kind: FoodKind;
@@ -218,7 +139,6 @@ export type FoodState = {
 export type ApiMetricsSnapshot = {
   turns: number;
   organisms: number;
-  synapse_ops_last_turn: number;
   actions_applied_last_turn: number;
   consumptions_last_turn: number;
   predations_last_turn: number;
@@ -237,11 +157,12 @@ export type ApiWorldSnapshot = {
   rng_seed: number;
   universe: string;
   width: number;
-  settings: Settings;
   organism_radius: number;
   food_radius: number;
   interaction_half_angle_deg: number;
   interaction_reach: number;
+  vision_distance: number;
+  motor_energy_cost: number;
   organisms: WorldOrganismState[];
   foods: FoodState[];
   metrics: ApiMetricsSnapshot;
@@ -258,7 +179,7 @@ export type ApiNewWorldRequest = {
   scale?: [number, number];
   threads?: number;
   report_every?: number;
-  founder_genomes?: OrganismGenome[];
+  founder_genomes?: Genome[];
 };
 
 export type ApiStepRequest = { count: number };
@@ -274,7 +195,7 @@ export type WorldResponse = Omit<ApiWorldResponse, 'snapshot'> & {
 };
 
 export type FounderEntry = {
-  genome: OrganismGenome;
+  genome: Genome;
   organism_id: OrganismId;
   generation: number;
   source_world: string;
@@ -283,7 +204,7 @@ export type FounderEntry = {
 
 export type EntityId =
   | { entity_type: 'Organism'; id: OrganismId }
-  | { entity_type: 'Food'; id: FoodId };
+  | { entity_type: 'Item'; id: ItemId };
 
 export type ReproductionEvent = {
   parent_id: OrganismId;
@@ -519,7 +440,7 @@ export const DEFAULT_SERIES: readonly SeriesColumn[] = [
 export const FIND_FIELDS = [
   'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation', 'species',
   'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'receptors',
-  'body_mass', 'reproduction_ready', 'recurrent_inputs', 'hebb_eta', 'hue',
+  'body_mass', 'reproduction_ready', 'hue',
 ] as const;
 export type FindField = (typeof FIND_FIELDS)[number];
 
