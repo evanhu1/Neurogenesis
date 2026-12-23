@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { MOTORS, type OrganismState } from '../../types';
 import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
-import { int, num, percent, traitLabel } from '../../ui/format';
+import type { Deed } from '../../ui/diary';
+import { clockTime, int, num, percent, traitLabel } from '../../ui/format';
 import { INTENTS, intentOf, isHunter } from '../../ui/intent';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
@@ -57,7 +58,7 @@ export function OrganismPanel({ world }: { world: WorldController }) {
         )}
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">
-        {ready ? <Details organism={organism} /> : <p className="text-mist">Reading the organism…</p>}
+        {ready ? <Details organism={organism} diary={world.diary} /> : <p className="text-mist">Reading the organism…</p>}
       </div>
     </div>
   );
@@ -105,7 +106,24 @@ function Motors({ organism }: { organism: OrganismState }) {
   );
 }
 
-function Details({ organism }: { organism: OrganismState }) {
+function Diary({ deeds }: { deeds: Deed[] }) {
+  return (
+    <Section title="Diary" aside="Newest first">
+      <ol className="h-44 space-y-1.5 overflow-y-auto tabular-nums">
+        {deeds.map(({ says, times, hour, first }) => (
+          <li key={`${says} ${first}`} className="flex gap-3">
+            <span className="text-mist">{clockTime(hour)}</span>
+            <span>{says}</span>
+            {times > 1 && <span className="ml-auto text-mist">{times} times</span>}
+          </li>
+        ))}
+        {!deeds.length && <li className="text-mist">Run the world to see what it does.</li>}
+      </ol>
+    </Section>
+  );
+}
+
+function Details({ organism, diary }: { organism: OrganismState; diary: Deed[] }) {
   const { lifecycle, network, reserve, instincts } = organism;
   return (
     <>
@@ -122,6 +140,7 @@ function Details({ organism }: { organism: OrganismState }) {
         ['Bites of plankton', int(organism.plant_consumptions_count)],
         ['Bites of flesh', int(organism.prey_consumptions_count)],
       ]} />
+      <Diary deeds={diary} />
       {instincts.length > 0 && (
         <Section title="Instincts" aside="Lit while they act">
           <ul className="space-y-1.5">

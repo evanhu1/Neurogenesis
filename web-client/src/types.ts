@@ -307,6 +307,7 @@ export type StreamFrame =
 export type StreamControl =
   | { type: 'Pause' }
   | { type: 'Speed'; tps: number }
+  | { type: 'Seen' }
   | { type: 'Focus'; id: OrganismId | null };
 
 export type StatsSummary = {

@@ -5,7 +5,7 @@ import type { WorldController } from '../sim/hooks/useWorld';
 const STOPS: Intent[] = ['hunt', 'flee', 'court', 'graze', 'gather', 'light', 'spread'];
 const STAY_MS = 12_000;
 
-export function useTour({ snapshot, focusedOrganismId, focusOrganism }: WorldController) {
+export function useTour({ snapshot, focusedOrganismId, isAlive, focusOrganism }: WorldController) {
   const [touring, setTouring] = useState(false);
   const stop = useRef({ id: -1, since: 0, next: 0 });
 
@@ -16,12 +16,12 @@ export function useTour({ snapshot, focusedOrganismId, focusOrganism }: WorldCon
     const company = byIntent(snapshot.organisms);
     for (let i = next; i < next + STOPS.length; i++) {
       const star = company.get(STOPS[i % STOPS.length])?.best;
-      if (!star || star.id === id) continue;
+      if (!star || star.id === id || !isAlive(star.id)) continue;
       stop.current = { id: star.id, since: performance.now(), next: i + 1 };
       focusOrganism(star.id);
       return;
     }
-  }, [touring, snapshot, focusedOrganismId, focusOrganism]);
+  }, [touring, snapshot, focusedOrganismId, isAlive, focusOrganism]);
 
   return [touring, setTouring] as const;
 }

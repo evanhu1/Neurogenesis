@@ -4,17 +4,20 @@ import type {
   OrganismDetail,
   OrganismId,
   OrganismState,
+  WorldOrganismState,
   WorldResponse,
   WorldSnapshot,
 } from '../../types';
 import { openStream, RequestError, worldClient, type WorldStream } from './api/worldClient';
 import { founderStatus, loadFounders, storeFounders } from './founders';
+import { epitaph, watch, type Deed } from '../../ui/diary';
 import { worldLabel } from '../../ui/format';
 import { loadPersistedWorldName, persistWorldName } from './storage';
 
 const SPEED_LEVELS = [2, 8, 30, 60, 120] as const;
 const OVERVIEW_SAMPLE_INTERVAL_MS = 200;
 const REPORT_INTERVAL_MS = 2000;
+const EPITAPH_MS = 7000;
 
 type WorldDisplay = {
   setWorld: (world: WorldSnapshot) => void;
@@ -36,6 +39,8 @@ type State = {
   worldName: string | null;
   snapshot: WorldSnapshot | null;
   focus: { id: OrganismId; detail: OrganismDetail | null } | null;
+  diary: Deed[];
+  epitaph: string | null;
   speedLevelIndex: number;
   founderPool: FounderEntry[];
   revision: number;
@@ -59,17 +64,21 @@ export function createWorldSession() {
     worldName: null,
     snapshot: null,
     focus: null,
+    diary: [],
+    epitaph: null,
     speedLevelIndex: 1,
     founderPool: loadFounders(),
     revision: 0,
     errorText: null,
   };
   let latest: WorldSnapshot | null = null;
+  let diary: Deed[] = [];
   let display: WorldDisplay | null = null;
   let initialized = false;
   let mounted = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let reportTimer: ReturnType<typeof setInterval> | undefined;
+  let epitaphTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   let current = controller();
 
@@ -93,6 +102,7 @@ export function createWorldSession() {
       toggleRun,
       setSpeedLevelIndex,
       step,
+      isAlive,
       focusOrganism,
       dismissError,
       defocusOrganism,
@@ -129,10 +139,25 @@ export function createWorldSession() {
     if (!latest || latest === state.snapshot) return;
     const lost = state.focus && !findOrganism(latest, state.focus.id);
     if (lost) display?.setFocusedOrganismId(null);
-    update({
-      snapshot: latest,
-      focus: lost ? null : state.focus,
-    });
+    update({ snapshot: latest, diary, focus: lost ? null : state.focus });
+  }
+
+  function advance(next: WorldSnapshot) {
+    const { focus } = state;
+    const last = findOrganism(latest, focus?.id ?? null);
+    if (latest && focus && last && next.turn === latest.turn + 1) {
+      diary = watch(diary, latest, next, focus.id);
+      if (!findOrganism(next, focus.id)) mourn(last, focus.detail, latest.turn);
+    }
+    latest = next;
+  }
+
+  function mourn(last: WorldOrganismState, detail: OrganismDetail | null, turn: number) {
+    const lifespan = detail?.organism.lifecycle.max_organism_age ?? Infinity;
+    display?.setFocusedOrganismId(null);
+    update({ focus: null, epitaph: epitaph(last, lifespan, diary, turn) });
+    clearTimeout(epitaphTimer);
+    epitaphTimer = setTimeout(() => update({ epitaph: null }), EPITAPH_MS);
   }
 
   function commit({ name, snapshot }: WorldResponse, mode: 'adopt' | 'advance') {
@@ -142,13 +167,14 @@ export function createWorldSession() {
       persistWorldName(name);
       display?.setFocusedOrganismId(null);
       display?.resetCamera();
+      update({ focus: null });
     }
-    latest = snapshot;
+    advance(snapshot);
     display?.setWorld(snapshot);
     update({
       worldName: name,
       snapshot,
-      focus: switching ? null : state.focus,
+      diary,
       revision: state.revision + 1,
     });
   }
@@ -180,13 +206,20 @@ export function createWorldSession() {
     }
   }
 
+  function isAlive(id: OrganismId) {
+    return findOrganism(latest, id) !== null;
+  }
+
   function focusOrganism(id: OrganismId) {
-    if (!findOrganism(latest, id)) {
+    if (!isAlive(id)) {
       update({ errorText: `Organism ${id} is no longer alive.` });
       return;
     }
     display?.setFocusedOrganismId(id);
-    if (state.focus?.id !== id) update({ focus: { id, detail: null } });
+    if (state.focus?.id !== id) {
+      diary = [];
+      update({ focus: { id, detail: null }, diary });
+    }
     void refreshFocus();
   }
 
@@ -217,8 +250,9 @@ export function createWorldSession() {
             break;
           case 'TickDelta':
             if (!latest) throw new Error('Missing simulation snapshot');
-            latest = applyTickDelta(latest, frame.data);
+            advance(applyTickDelta(latest, frame.data));
             display?.showTick(latest);
+            socket.send({ type: 'Seen' });
             break;
           case 'OrganismDetail':
             if (frame.data.organism.id === state.focus?.id) {
@@ -390,6 +424,7 @@ export function createWorldSession() {
       mounted = false;
       clearInterval(timer);
       clearInterval(reportTimer);
+      clearTimeout(epitaphTimer);
       const socket = stream();
       if (socket) {
         update({ activity: { kind: 'idle' } });

@@ -252,6 +252,7 @@ pub enum StreamFrame {
 pub enum StreamControl {
     Focus { id: Option<OrganismId> },
     Speed { tps: u32 },
+    Seen,
     Pause,
 }
 

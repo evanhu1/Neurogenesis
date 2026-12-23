@@ -9,6 +9,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tracing::{error, warn};
 
+const AHEAD: u32 = 8;
+
 #[derive(Deserialize)]
 pub(super) struct StreamQuery {
     tps: Option<u32>,
@@ -67,6 +69,7 @@ async fn run(socket: &mut WebSocket, world: &RunningWorld, tps: u32) -> Stop {
     let mut next_tick = Instant::now() + step_delay;
     let mut next_detail = Instant::now();
     let mut focus = None;
+    let mut unseen = 0_u32;
     loop {
         tokio::select! {
             incoming = socket.recv() => {
@@ -77,6 +80,7 @@ async fn run(socket: &mut WebSocket, world: &RunningWorld, tps: u32) -> Stop {
                             step_delay = delay(tps);
                             next_tick = Instant::now() + step_delay;
                         }
+                        Ok(StreamControl::Seen) => unseen = unseen.saturating_sub(1),
                         Ok(StreamControl::Focus { id }) => {
                             focus = id;
                             next_detail = Instant::now();
@@ -87,8 +91,9 @@ async fn run(socket: &mut WebSocket, world: &RunningWorld, tps: u32) -> Stop {
                     _ => {}
                 }
             }
-            _ = tokio::time::sleep_until(next_tick) => {
+            _ = tokio::time::sleep_until(next_tick), if unseen < AHEAD => {
                 next_tick = Instant::now() + step_delay;
+                unseen += 1;
                 let frame = {
                     let mut world = world.lock();
                     let delta = world.tick();

@@ -178,6 +178,10 @@ export function WorldView({ world }: { world: WorldController }) {
         </div>
       )}
 
+      {world.epitaph && (
+        <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-lg bg-hull/90 px-4 py-2.5 tabular-nums backdrop-blur-sm">{world.epitaph}</p>
+      )}
+
       {world.errorText && (
         <div role="alert" className="absolute bottom-4 right-4 flex max-w-[min(560px,calc(100%-18rem))] items-start gap-3 rounded-lg bg-hull py-3 pl-4 pr-2 shadow-[0_16px_48px_rgba(8,7,10,0.55)]">
           <p className="max-h-32 min-w-0 overflow-auto text-alarm [overflow-wrap:anywhere]">{world.errorText}</p>
