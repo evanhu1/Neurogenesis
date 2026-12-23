@@ -15,6 +15,14 @@ pub enum Format {
 }
 
 impl Format {
+    pub fn from_flag(json: bool) -> Self {
+        if json {
+            Self::Json
+        } else {
+            Self::Text
+        }
+    }
+
     pub fn is_json(self) -> bool {
         self == Format::Json
     }
@@ -49,11 +57,19 @@ impl Stats {
         })
     }
 
-    pub fn text(&self) -> String {
-        format!(
-            "min={:.2} p50={:.2} mean={:.2} p90={:.2} max={:.2}",
-            self.min, self.p50, self.mean, self.p90, self.max
-        )
+    pub(super) const COLUMNS: [&str; 5] = ["min", "p50", "mean", "p90", "max"];
+
+    pub(super) fn cells(&self) -> [String; 5] {
+        [self.min, self.p50, self.mean, self.p90, self.max].map(num)
+    }
+
+    pub(super) fn text(&self) -> String {
+        let cells = self.cells();
+        let pairs = Self::COLUMNS.iter().zip(&cells);
+        let pairs: Vec<_> = pairs
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        pairs.join(" ")
     }
 }
 
@@ -94,8 +110,57 @@ pub(super) fn sparkline(vals: &[f64]) -> String {
         .collect()
 }
 
-pub fn opt(value: Option<f64>, decimals: usize) -> String {
-    value
-        .map(|v| format!("{v:.decimals$}"))
-        .unwrap_or_else(|| "NA".to_string())
+pub fn num(value: f64) -> String {
+    if !value.is_finite() {
+        return "-".into();
+    }
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        return format!("{value:.0}");
+    }
+    let digits = 3 - value.abs().log10().floor() as i32;
+    let text = format!("{value:.*}", digits.clamp(0, 8) as usize);
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    }
+}
+
+pub fn opt(value: Option<f64>) -> String {
+    num(value.unwrap_or(f64::NAN))
+}
+
+pub fn table(
+    out: &mut impl Write,
+    header: &[impl AsRef<str>],
+    rows: &[Vec<String>],
+) -> std::io::Result<()> {
+    let header: Vec<_> = header.iter().map(|cell| cell.as_ref().to_owned()).collect();
+    let lines = || std::iter::once(&header).chain(rows);
+    let widths: Vec<_> = (0..header.len())
+        .map(|column| {
+            let cells = lines().filter_map(|line| line.get(column));
+            cells.map(|cell| cell.chars().count()).max().unwrap_or(0)
+        })
+        .collect();
+    let numeric: Vec<_> = (0..header.len())
+        .map(|column| {
+            let mut cells = rows.iter().filter_map(|row| row.get(column));
+            cells.all(|cell| cell == "-" || cell.parse::<f64>().is_ok())
+        })
+        .collect();
+    for line in lines() {
+        let cells = line.iter().zip(widths.iter().zip(&numeric));
+        let cells: Vec<_> = cells
+            .map(|(cell, (&width, numeric))| {
+                if *numeric {
+                    format!("{cell:>width$}")
+                } else {
+                    format!("{cell:<width$}")
+                }
+            })
+            .collect();
+        writeln!(out, "  {}", cells.join("  ").trim_end())?;
+    }
+    Ok(())
 }

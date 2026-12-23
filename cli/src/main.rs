@@ -1,440 +1,373 @@
-mod args;
-mod reads;
-mod richness;
-mod sweep;
-mod tui;
+mod program;
+mod records;
+mod score;
+mod variant;
 
-use anyhow::{anyhow, bail, Result};
-use args::{required, take_format, RunOptions};
-use kernel::Universe;
-use reads::ReadCommand;
-use serde_json::json;
-use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
-use universe::Neurogenesis;
-use views::output::Format;
-use views::{
-    destination_metrics, resolve_metrics_path, NewWorldParams, OpenMode, World,
-    DEFAULT_REPORT_EVERY,
-};
+use anyhow::{bail, ensure, Context, Result};
+use clap::{Args, Parser, Subcommand};
+use kernel::{list_settings, parse_setting, OrganismId};
+use program::Program;
+use serde_json::{json, Map, Value};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+use universe::{Genome, Settings};
+use views::output::{num, table, Format};
+use views::{BrainView, FindOptions, HistoryTable, NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
-const DEFAULT_OUT_DIR: &str = "artifacts/research/runs";
-
-pub(crate) fn run_output_path(out_dir: &str, prefix: &str) -> Result<PathBuf> {
-    std::fs::create_dir_all(out_dir)
-        .map_err(|e| anyhow!("cannot create out-dir `{out_dir}`: {e}"))?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    Ok(PathBuf::from(out_dir).join(format!("{prefix}-{stamp}-{}.json", std::process::id())))
+#[derive(Parser)]
+#[command(
+    name = "cli",
+    about = "Run, read and score universes. A world is one file.",
+    after_help = "Guide: docs/cli.md. Start with `cargo cli new w.bin --to 1500`, then `cargo cli show w.bin`.",
+    max_term_width = 100
+)]
+struct Cli {
+    #[arg(long, global = true, help = "Print JSON instead of text")]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
 }
 
-enum Command<'a> {
-    Step,
-    RunTo,
-    Watch,
-    Bench,
-    Query,
-    Read(&'a str),
+#[derive(Subcommand)]
+enum Command {
+    #[command(about = "Create a world, and run it if --to is given")]
+    New(New),
+    #[command(about = "Run a world to a turn, saving at every printed row")]
+    Run(Run),
+    #[command(about = "Overview: settings, population, history, diet, deaths, lineages")]
+    Show { world: String },
+    #[command(about = "Counts and rates over time")]
+    History {
+        world: String,
+        #[command(flatten)]
+        rows: Rows,
+        #[arg(long, help = "First turn to include")]
+        from: Option<u64>,
+    },
+    #[command(about = "New kinds of life: where they came from, what they eat, how they fared")]
+    Kinds { world: String },
+    #[command(about = "Distribution of inherited traits and their change since the start")]
+    Genes {
+        world: String,
+        #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
+        filter: Option<String>,
+    },
+    #[command(about = "List living organisms that match a filter")]
+    Find {
+        world: String,
+        #[arg(help = "Such as 'age > 100 and prey > 0'; leave out for all")]
+        filter: Option<String>,
+        #[arg(
+            long,
+            help = "Comma-separated fields; a wrong name lists the valid ones"
+        )]
+        fields: Option<String>,
+        #[arg(long, help = "Sort by a field, largest first")]
+        sort: Option<String>,
+        #[arg(long, requires = "sort", help = "Sort smallest first")]
+        ascending: bool,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    #[command(about = "Histogram of one field over living organisms")]
+    Hist {
+        world: String,
+        field: String,
+        filter: Option<String>,
+    },
+    #[command(about = "One organism, alive or dead: life, ancestors, senses, last decision")]
+    Life { world: String, id: u64 },
+    #[command(about = "The neural network of a living organism")]
+    Brain {
+        world: String,
+        id: u64,
+        #[arg(long, default_value = "summary", help = BrainView::names())]
+        view: String,
+    },
+    #[command(about = "Settings and their defaults")]
+    Settings {
+        #[arg(help = "Only names containing this text")]
+        filter: Option<String>,
+    },
+    #[command(about = "Score this universe program, and compare settings or programs")]
+    Score(score::Score),
+    #[command(about = "Every program and setting scored so far, newest last")]
+    Log {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long, default_value_os_t = records::default_folder())]
+        records: PathBuf,
+    },
 }
 
-impl<'a> Command<'a> {
-    fn parse(name: &'a str) -> Self {
-        match name {
-            "step" => Self::Step,
-            "run-to" => Self::RunTo,
-            "watch" => Self::Watch,
-            "bench" => Self::Bench,
-            "query" => Self::Query,
-            name => Self::Read(name),
+#[derive(Args)]
+struct Rows {
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..), help = "Number of rows")]
+    rows: u64,
+    #[arg(
+        long,
+        help = "Comma-separated columns; a wrong name lists the valid ones"
+    )]
+    cols: Option<String>,
+}
+
+#[derive(Args)]
+struct New {
+    world: String,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(long, value_name = "KEY=VALUE", value_parser = setting, help = "Override a setting; repeatable")]
+    set: Vec<(String, String)>,
+    #[arg(
+        long,
+        value_name = "WORLD:ID",
+        help = "Found the world with this organism's genome; repeatable"
+    )]
+    founder: Vec<String>,
+    #[arg(long, value_name = "TURN", help = "Run to this turn")]
+    to: Option<u64>,
+    #[arg(long, default_value_t = DEFAULT_REPORT_EVERY, help = "Turns pooled in each recorded rate")]
+    report_every: u64,
+    #[arg(
+        long,
+        help = "Worker threads, 8 by default; results never depend on it"
+    )]
+    threads: Option<u32>,
+    #[command(flatten)]
+    rows: Rows,
+}
+
+#[derive(Args)]
+struct Run {
+    world: String,
+    #[arg(help = "Turn to reach, or +N for N more turns")]
+    to: String,
+    #[arg(long, help = "Write here and leave WORLD as it is")]
+    out: Option<String>,
+    #[arg(long, value_name = "KEY=VALUE", value_parser = setting, help = "Change a setting from here on; repeatable")]
+    set: Vec<(String, String)>,
+    #[arg(long, help = "Worker threads; results never depend on it")]
+    threads: Option<u32>,
+    #[command(flatten)]
+    rows: Rows,
+}
+
+fn setting(text: &str) -> Result<(String, String), String> {
+    parse_setting(text).ok_or_else(|| "expected KEY=VALUE, such as food_energy=70".into())
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) if is_closed_pipe(&e) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
         }
     }
-
-    fn mode(&self) -> OpenMode {
-        match self {
-            Self::Step | Self::RunTo | Self::Watch => OpenMode::Update,
-            Self::Bench | Self::Query | Self::Read(_) => OpenMode::Read,
-        }
-    }
 }
 
-fn step_count(args: &[&str]) -> Result<u64> {
-    Ok(args.first().map(|s| s.parse()).transpose()?.unwrap_or(1))
+fn is_closed_pipe(error: &anyhow::Error) -> bool {
+    let cause = error.downcast_ref::<io::Error>();
+    cause.is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
 }
 
-fn target_turn(command: &str, args: &[&str]) -> Result<u64> {
-    Ok(required(&mut args.iter().copied(), command, "a target turn")?.parse()?)
-}
-
-fn print_world_help(out: &mut impl Write) -> Result<()> {
-    writeln!(
-        out,
-        "cli — continuous 3D ecology simulator. JSON by default.\n\
-         \n\
-         WORLD I/O\n\
-         \x20 --in <world.bin>     input world (required except by `new`)\n\
-         \x20 --out <world.bin>    output world (mutating commands default to --in)\n\
-         \x20 --metrics <path>     metric sidecar (defaults beside the world)\n\
-         \x20 --no-metrics         skip metrics and invalidate stale output history\n\
-         \n\
-         MUTATING\n\
-         \x20 new [--seed N] [--seed-genome-snapshot P] [--set k=v]... [--scale W,POP] [--threads K] [--report-every R] --out WORLD\n\
-         \x20 step [N] --in WORLD [--out WORLD]\n\
-         \x20 run-to T --in WORLD [--out WORLD]\n\
-         \x20 watch T [--every E] --in WORLD [--out WORLD]\n\
-         \x20 bench [N] --in WORLD\n\
-         \x20 sweep (alias ecology) --grid k=v,v... --seeds N,N --to T [--out-dir D]\n\
-         \n\
-         TUNING\n\
-         \x20 richness [--seeds N,N] [--to T] [--set k=v]... score the universe program\n\
-         \n\
-         READ-ONLY\n\
-         \x20 turn | state | scorecard | eco | food | lineage | genome --in WORLD\n\
-         \x20 timeseries | inspect | top | hist | find | brain | decide --in WORLD\n\
-         \x20 query --in WORLD\n\
-         \n\
-         INTERACTIVE\n\
-         \x20 tui --in WORLD | tui --new [--seed N] [--set k=v]...\n\
-         \n\
-         See docs/cli.md for command semantics and sidecar rules."
-    )
-    .map_err(Into::into)
-}
-
-fn main() {
-    if let Err(e) = run() {
-        eprintln!("{}", json!({ "error": format!("{e:#}") }));
-        std::process::exit(1);
-    }
-}
-
-fn run() -> Result<()> {
-    let argv: Vec<String> = std::env::args().skip(1).collect();
-    let mut args = argv.iter().map(String::as_str);
-    let cmd = match args.next() {
-        Some("world") => args.next(),
-        Some("ecology") => Some("sweep"),
-        cmd => cmd,
-    };
-    let cmd = match cmd {
-        None | Some("" | "help" | "--help" | "-h") => {
-            return print_world_help(&mut io::stdout().lock())
-        }
-        Some(cmd) => cmd,
-    };
-    let mut in_path = None;
-    let mut out_path = None;
-    let mut metrics_flag = None;
-    let mut out_dir = DEFAULT_OUT_DIR;
-    let mut no_metrics = false;
-    let mut cmd_args = Vec::new();
-    while let Some(arg) = args.next() {
-        match arg {
-            "--in" => in_path = Some(required(&mut args, arg, "a path")?),
-            "--out" => out_path = Some(required(&mut args, arg, "a path")?),
-            "--metrics" => metrics_flag = Some(required(&mut args, arg, "a path")?),
-            "--out-dir" => out_dir = required(&mut args, arg, "a path")?,
-            "--no-metrics" => no_metrics = true,
-            _ => cmd_args.push(arg),
-        }
-    }
-    if no_metrics && metrics_flag.is_some() {
-        bail!("--no-metrics and --metrics cannot be combined");
-    }
-
-    if cmd == "sweep" {
-        let mut out = io::stdout().lock();
-        return sweep::run_sweep(&cmd_args, out_dir, &mut out);
-    }
-    if cmd == "richness" {
-        return richness::run(&cmd_args, &mut io::stdout().lock());
-    }
-    if cmd == "tui" {
-        return tui::run_tui_cli(&cmd_args, in_path, metrics_flag, no_metrics);
-    }
-
+fn run(cli: Cli) -> Result<()> {
+    let format = Format::from_flag(cli.json);
     let mut out = io::stdout().lock();
-    if cmd == "new" {
-        let dest = out_path.ok_or_else(|| anyhow!("`new` needs --out <world.bin>"))?;
-        let app = build_world_cli(&cmd_args, Format::Json, no_metrics, &mut out)?;
-        let metrics = resolve_metrics_path(dest, metrics_flag, no_metrics);
-        out.flush()?;
-        return app.world.save(dest, metrics.as_deref());
+    let out = &mut out;
+    let open = |path: &str| World::open(path);
+    match cli.command {
+        Command::New(new) => create(new, format, out),
+        Command::Run(run) => resume(run, format, out),
+        Command::Show { world } => views::show(&open(&world)?.read(format), out),
+        Command::History { world, rows, from } => {
+            let world = open(&world)?;
+            let cols = rows.cols.as_deref();
+            views::history(&world.read(format), cols, from, rows.rows, out)
+        }
+        Command::Kinds { world } => views::kinds(&open(&world)?.read(format), out),
+        Command::Genes { world, filter } => {
+            views::genome(&open(&world)?.read(format), filter.as_deref(), out)
+        }
+        Command::Find {
+            world,
+            filter,
+            fields,
+            sort,
+            ascending,
+            limit,
+        } => {
+            let options = FindOptions {
+                expression: filter.as_deref(),
+                fields: fields.as_deref(),
+                sort: sort.as_deref(),
+                ascending,
+                limit: Some(limit),
+            };
+            views::find(&open(&world)?.read(format), options, out)
+        }
+        Command::Hist {
+            world,
+            field,
+            filter,
+        } => views::hist(&open(&world)?.read(format), &field, filter.as_deref(), out),
+        Command::Life { world, id } => views::life(&open(&world)?.read(format), id, out),
+        Command::Brain { world, id, view } => {
+            let view = BrainView::parse(&view)?;
+            views::brain(&open(&world)?.read(format), id, view, out)
+        }
+        Command::Settings { filter } => settings(filter.as_deref().unwrap_or(""), format, out),
+        Command::Score(score) => {
+            check_build()?;
+            score::run(&score, format, out)
+        }
+        Command::Log { limit, records } => records::print_log(&records, limit, format, out),
     }
+}
 
-    let source = in_path.ok_or_else(|| anyhow!("`{cmd}` needs --in <world.bin>"))?;
-    let metrics = resolve_metrics_path(source, metrics_flag, no_metrics);
-    let cmd = Command::parse(cmd);
-    let mode = cmd.mode();
-    let mut app = App::open(source, metrics.as_deref(), mode, Format::Json)?;
-    let destination = if mode == OpenMode::Update {
-        let dest = out_path.unwrap_or(source);
-        Some((dest, destination_metrics(source, metrics.as_deref(), dest)?))
-    } else {
-        None
-    };
-    app.execute(cmd, &cmd_args, &mut out)?;
-    out.flush()?;
-    if let Some((dest, metrics)) = destination {
-        app.world.save(dest, metrics.as_deref())?;
+fn root() -> &'static Path {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest.parent().expect("workspace root")
+}
+
+fn built_program() -> Program {
+    Program {
+        id: env!("PROGRAM_ID").into(),
+        bytes: env!("PROGRAM_BYTES").parse().expect("program size"),
+        judge: env!("PROGRAM_JUDGE").into(),
     }
+}
+
+fn check_build() -> Result<()> {
+    let Ok(source) = Program::read(root()) else {
+        return Ok(());
+    };
+    let built = built_program();
+    ensure!(
+        source.id == built.id && source.judge == built.judge,
+        "the source changed after this binary was built; use `cargo cli`, which rebuilds it"
+    );
     Ok(())
 }
 
-struct App {
-    world: World,
-    format: Format,
-    watch_every: u64,
+fn founder(spec: &str) -> Result<Genome> {
+    let (path, id) = spec
+        .rsplit_once(':')
+        .context("--founder wants WORLD:ID, such as run.bin:412")?;
+    let world = World::open(path)?;
+    let id = OrganismId(id.parse().context("--founder wants a numeric ID")?);
+    let organism = world.simulation().organism(id);
+    let organism = organism.with_context(|| format!("no living organism {} in {path}", id.0))?;
+    Ok(organism.genome.clone())
 }
 
-impl App {
-    fn open(path: &str, metrics: Option<&str>, mode: OpenMode, format: Format) -> Result<Self> {
-        let world = World::open(path, metrics, mode)?;
-        let watch_every = world.report_every().unwrap_or(DEFAULT_REPORT_EVERY);
-        Ok(Self {
-            world,
-            format,
-            watch_every,
-        })
-    }
+fn create(new: New, format: Format, out: &mut impl Write) -> Result<()> {
+    check_build()?;
+    let founders = new.founder.iter().map(|spec| founder(spec));
+    let world = World::create(NewWorldParams {
+        seed: new.seed,
+        report_every: new.report_every,
+        threads: new.threads,
+        scale: None,
+        sets: &new.set,
+        founders: founders.collect::<Result<_>>()?,
+        lives: true,
+    })?;
+    world.save(&new.world)?;
+    advance(
+        world,
+        new.to.unwrap_or(0),
+        &new.world,
+        &new.rows,
+        format,
+        out,
+    )
+}
 
-    fn execute(&mut self, cmd: Command<'_>, args: &[&str], out: &mut impl Write) -> Result<()> {
-        match cmd {
-            Command::Step => {
-                let (format, args) = take_format(self.format, args);
-                self.world.advance(step_count(&args)?);
-                views::turn(&self.world.read(format), out)
-            }
-            Command::RunTo => {
-                let (format, args) = take_format(self.format, args);
-                let target = target_turn("run-to", &args)?;
-                let current = self.world.simulation().turn();
-                let count = target.checked_sub(current).ok_or_else(|| {
-                    anyhow!("run-to target {target} is behind current turn {current}")
-                })?;
-                self.world.advance(count);
-                views::turn(&self.world.read(format), out)
-            }
-            Command::Bench => self.bench(args, out),
-            Command::Watch => self.watch(args, out),
-            Command::Query => self.query(out),
-            Command::Read(other) => other
-                .parse::<ReadCommand>()
-                .map_err(|_| anyhow!("unknown command `{other}` (try `help`)"))?
-                .run(self, args, out),
-        }
+fn resume(run: Run, format: Format, out: &mut impl Write) -> Result<()> {
+    check_build()?;
+    let mut world = World::open(&run.world)?;
+    if let Some(threads) = run.threads {
+        world.set_threads(threads);
     }
+    if !run.set.is_empty() {
+        world.change(&run.set)?;
+    }
+    let now = world.simulation().turn();
+    let target = match run.to.strip_prefix('+') {
+        Some(more) => now + more.parse::<u64>().context("expected +N")?,
+        None => run.to.parse().context("expected a turn or +N")?,
+    };
+    if target < now {
+        bail!("{} is already at turn {now}", run.world);
+    }
+    let path = run.out.as_ref().unwrap_or(&run.world);
+    world.save(path)?;
+    advance(world, target, path, &run.rows, format, out)
+}
 
-    fn query(&self, out: &mut impl Write) -> Result<()> {
-        let stdin = io::stdin();
-        let mut failures = 0usize;
-        for line in stdin.lock().lines() {
-            let line = line?;
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
+fn advance(
+    mut world: World,
+    target: u64,
+    path: &str,
+    rows: &Rows,
+    format: Format,
+    out: &mut impl Write,
+) -> Result<()> {
+    let start = world.simulation().turn();
+    let history = HistoryTable::new(rows.cols.as_deref())?;
+    let turns = target.saturating_sub(start);
+    let mut spent = Duration::ZERO;
+    let rows = rows.rows.min(turns);
+    for row in 0..rows {
+        let from = world.simulation().turn();
+        let to = start + turns * (row + 1) / rows;
+        let clock = Instant::now();
+        world.advance(to - from);
+        spent += clock.elapsed();
+        world.save(path)?;
+        if !format.is_json() {
+            if row == 0 {
+                history.header(out)?;
             }
-            let mut parts = line.split_whitespace();
-            let sub = parts.next().unwrap_or("");
-            let sub_args: Vec<&str> = parts.collect();
-            let result = sub
-                .parse::<ReadCommand>()
-                .map_err(|_| anyhow!("`{sub}` is not a read command (not allowed in query)"))
-                .and_then(|cmd| cmd.run(self, &sub_args, out));
-            if let Err(e) = result {
-                failures += 1;
-                writeln!(
-                    out,
-                    "{}",
-                    json!({ "error": e.to_string(), "command": line })
-                )?;
-            }
+            history.row(&world.read(format), from..to, out)?;
             out.flush()?;
         }
-        if failures > 0 {
-            bail!("query completed with {failures} failed command(s)");
-        }
-        Ok(())
     }
-
-    fn bench(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
-        let (fmt, rest) = take_format(self.format, args);
-        let n: u64 = rest
-            .first()
-            .map(|s| s.parse())
-            .transpose()?
-            .unwrap_or(100_000);
-        if n == 0 {
-            bail!("bench needs N >= 1");
-        }
-        let recording = self.world.report_every().is_some();
-        let threads = self.world.simulation().threads();
-        let start = std::time::Instant::now();
-        self.world.advance(n);
-        let elapsed = start.elapsed().as_secs_f64();
-        let tps = if elapsed > 0.0 {
-            n as f64 / elapsed
-        } else {
-            0.0
-        };
-        let ns_per_tick = elapsed * 1e9 / n as f64;
-        let turn = self.world.simulation().turn();
-        if fmt.is_json() {
-            return writeln!(
-                out,
-                "{}",
-                json!({
-                    "ticks": n,
-                    "seconds": elapsed,
-                    "ticks_per_sec": tps,
-                    "ns_per_tick": ns_per_tick,
-                    "recording": recording,
-                    "threads": threads,
-                    "turn": turn,
-                })
-            )
-            .map_err(Into::into);
-        }
-        writeln!(
-            out,
-            "bench: {n} ticks in {elapsed:.3}s = {tps:.0} ticks/s ({ns_per_tick:.0} ns/tick) \
-             [recording={recording} threads={threads}] turn={turn}{}",
-            if cfg!(debug_assertions) {
-                "  (debug build — rebuild with --release for real throughput)"
-            } else {
-                ""
-            }
-        )
-        .map_err(Into::into)
+    let sim = world.simulation();
+    let speed = turns as f64 / spent.as_secs_f64().max(f64::MIN_POSITIVE);
+    if format.is_json() {
+        let report = json!({
+            "world": path, "turn": sim.turn(), "population": sim.organisms().len(),
+            "seconds": spent.as_secs_f64(), "turns_per_second": speed, "threads": sim.threads(),
+        });
+        return writeln!(out, "{report}").map_err(Into::into);
     }
-
-    fn watch(&mut self, args: &[&str], out: &mut impl Write) -> Result<()> {
-        let (fmt, rest) = take_format(self.format, args);
-        let target = target_turn("watch", &rest)?;
-        let mut every = self.watch_every;
-        let mut args = rest.into_iter().skip(1);
-        while let Some(arg) = args.next() {
-            match arg {
-                "--every" => every = required(&mut args, arg, "a value")?.parse()?,
-                other => bail!("unknown watch arg `{other}`"),
-            }
-        }
-        if every == 0 {
-            return Err(anyhow!("--every must be >= 1"));
-        }
-        let current = self.world.simulation().turn();
-        if target <= current {
-            return Err(anyhow!(
-                "watch target {target} must be > current turn {current}"
-            ));
-        }
-
-        while self.world.simulation().turn() < target {
-            let now = self.world.simulation().turn();
-            let step = every.min(target - now);
-            self.world.advance(step);
-            views::watch_row(&self.world.read(fmt), out)?;
-        }
-        Ok(())
+    write!(
+        out,
+        "{path}: turn {}, {} alive",
+        sim.turn(),
+        sim.organisms().len()
+    )?;
+    if turns > 0 {
+        let threads = sim.threads();
+        write!(out, ", {speed:.0} turns/s on {threads} threads")?;
     }
+    writeln!(out).map_err(Into::into)
 }
 
-fn build_world_cli(
-    args: &[&str],
-    format: Format,
-    no_metrics: bool,
-    out: &mut impl Write,
-) -> Result<App> {
-    let mut options = RunOptions::default();
-    let mut seed = 0;
-    let mut scale = None;
-    let mut seed_genome_snapshot = None;
-    let mut sets = Vec::new();
-    let (fmt, args) = take_format(format, args);
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        match arg {
-            "--seed" => seed = required(&mut args, arg, "a value")?.parse()?,
-            "--seed-genome-snapshot" => {
-                seed_genome_snapshot = Some(required(&mut args, arg, "a path")?)
-            }
-            "--scale" => {
-                let spec = required(&mut args, arg, "WIDTH,POP")?;
-                let (w, p) = spec
-                    .split_once(',')
-                    .ok_or_else(|| anyhow!("--scale wants WIDTH,POP (e.g. 60,300)"))?;
-                let w: u32 = w.trim().parse().map_err(|_| anyhow!("bad --scale width"))?;
-                let p: u32 = p.trim().parse().map_err(|_| anyhow!("bad --scale pop"))?;
-                if w < 2 || p == 0 {
-                    bail!("--scale requires width >= 2 and pop >= 1");
-                }
-                scale = Some((w, p));
-            }
-            "--set" => {
-                let kv = required(&mut args, arg, "key=value")?;
-                sets.push(
-                    kernel::parse_setting(kv)
-                        .ok_or_else(|| anyhow!("--set wants key=value (e.g. food_energy=24)"))?,
-                );
-            }
-            _ if options.consume(arg, &mut args)? => {}
-            other => bail!("unknown new arg `{other}`"),
-        }
+fn settings(filter: &str, format: Format, out: &mut impl Write) -> Result<()> {
+    let list = list_settings(&Settings::default())?.into_iter();
+    let list = list.filter(|(name, _)| name.contains(filter));
+    if format.is_json() {
+        let map: Map<String, Value> = list.collect();
+        return writeln!(out, "{}", Value::Object(map)).map_err(Into::into);
     }
-
-    let RunOptions {
-        report_every,
-        threads,
-    } = options;
-    let founders = match seed_genome_snapshot {
-        Some(path) => vec![views::load_founder_genome(path)?],
-        None => Vec::new(),
-    };
-    let world = World::create(NewWorldParams {
-        seed,
-        report_every: (!no_metrics).then_some(report_every),
-        threads,
-        scale,
-        sets: &sets,
-        founders,
-    })?;
-    let sim = world.simulation();
-    let scaled = sim.scaled();
-    if fmt.is_json() {
-        writeln!(
-            out,
-            "{}",
-            json!({
-                "universe": <Neurogenesis as Universe>::NAME,
-                "seed": seed,
-                "report_every": report_every,
-                "threads": sim.threads(),
-                "world_width": Neurogenesis::width(sim.settings()),
-                "dimensions": 3,
-                "overrides": sets.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
-                "turn": 0,
-                "population": sim.organisms().len(),
-                "scaled": scaled,
-            })
-        )?;
-    } else {
-        let scaled_tag = if scaled {
-            "  [scaled: non-canonical]"
-        } else {
-            ""
-        };
-        writeln!(
-            out,
-            "created seed={seed} report_every={report_every} threads={}: world_width={} turn=0 population={}{scaled_tag}",
-            sim.threads(),
-            Neurogenesis::width(sim.settings()),
-            sim.organisms().len(),
-        )?;
-    }
-    Ok(App {
-        world,
-        format,
-        watch_every: report_every,
-    })
+    let rows: Vec<_> = list
+        .map(|(name, value)| vec![name, value.as_f64().map_or(value.to_string(), num)])
+        .collect();
+    table(out, &["setting", "default"], &rows).map_err(Into::into)
 }

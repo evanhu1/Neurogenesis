@@ -1,4 +1,4 @@
-use crate::{Kind, Richness, SimError, Simulation, Universe};
+use crate::{Richness, Simulation, TickDelta, Universe};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -10,41 +10,46 @@ pub struct Rollout {
     pub lucky_kinds: usize,
     pub births: u64,
     pub population: usize,
-    pub kinds: Vec<Kind>,
 }
 
 struct Life {
-    kinds: Vec<Kind>,
+    kinds: usize,
     births: u64,
     population: usize,
 }
 
 pub fn rollout<U: Universe>(
-    settings: U::Settings,
-    seed: u64,
+    mut world: Simulation<U>,
     turns: u64,
-) -> Result<Rollout, SimError> {
-    let mut world = Simulation::<U>::new(settings, seed)?;
+    observe: impl FnMut(&Simulation<U>, &TickDelta<U::Kind, U::Metrics>),
+) -> Rollout {
+    let seed = world.seed();
     world.set_threads(1);
     let mut twin = world.clone();
     twin.swap_inheritance();
     let (life, luck) = std::thread::scope(|scope| {
-        let twin = scope.spawn(|| live(twin, turns));
-        (live(world, turns), twin.join().expect("twin world"))
+        let twin = scope.spawn(|| live(twin, turns, |_, _| ()));
+        (
+            live(world, turns, observe),
+            twin.join().expect("twin world"),
+        )
     });
-    Ok(Rollout {
+    Rollout {
         seed,
         turns,
-        richness: life.kinds.len() as i64 - luck.kinds.len() as i64,
-        new_kinds: life.kinds.len(),
-        lucky_kinds: luck.kinds.len(),
+        richness: life.kinds as i64 - luck.kinds as i64,
+        new_kinds: life.kinds,
+        lucky_kinds: luck.kinds,
         births: life.births,
         population: life.population,
-        kinds: life.kinds,
-    })
+    }
 }
 
-fn live<U: Universe>(mut sim: Simulation<U>, turns: u64) -> Life {
+fn live<U: Universe>(
+    mut sim: Simulation<U>,
+    turns: u64,
+    mut observe: impl FnMut(&Simulation<U>, &TickDelta<U::Kind, U::Metrics>),
+) -> Life {
     let mut richness = Richness::new(sim.organisms().len());
     let mut births = 0;
     for _ in 0..turns {
@@ -54,10 +59,11 @@ fn live<U: Universe>(mut sim: Simulation<U>, turns: u64) -> Life {
         let delta = sim.tick();
         births += delta.reproduction_events.len() as u64;
         richness.observe(&delta);
+        observe(&sim, &delta);
     }
     let living = sim.organisms().iter().map(|organism| organism.id.0);
     Life {
-        kinds: richness.new_kinds(living),
+        kinds: richness.new_kinds(living).len(),
         births,
         population: sim.organisms().len(),
     }

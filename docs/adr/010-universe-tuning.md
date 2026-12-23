@@ -77,11 +77,8 @@ Net richness subtracts the same count from a twin run. The twin has the same
 seed, but each newborn gets the inheritance of a random stranger. Success
 cannot pass from parent to child there, so any kinds it finds are luck.
 
-`cli richness` runs both worlds for each seed and reports the mean:
-
-```sh
-./target/release/cli richness --seeds 1,2,3,4 --to 1500
-```
+`cargo cli score` runs both worlds for each seed and reports the mean. The
+[CLI guide](../cli.md) covers comparing programs and settings.
 
 The score reads only births, deaths and whether two genomes are equal. The
 kernel observes all three itself. More births alone earn nothing, and neither
@@ -89,17 +86,18 @@ do meaningless mutations.
 
 ### Program size
 
-`program_bytes` is the size of `universe/src` without its tests and profiling
+A program's bytes are the size of `universe/src` without its tests and profiling
 counters. Report it beside richness. Do not blend them into one number. Keep
 a program when no other has both higher richness and fewer bytes.
 
 ### The loop
 
 1. Read the log below. Choose one change to `universe/src`.
-2. Run `cargo test -p universe`, then `cli richness`.
-3. Compare with the best program on the same seeds and turns.
-4. Repeat a gain on fresh seeds before believing it.
+2. Run `cargo test -p universe`, then `cargo cli score --vs main --note "..."`.
+3. Look at a world with `show` and `kinds` to learn why the score moved.
+4. Repeat a gain on fresh seeds, such as `--seeds 9-24`, before believing it.
 5. Commit a program worth keeping and add its row to the log. Log failures too.
+   `cargo cli log` has every run, including those never committed.
 
 Do not edit `kernel/`, `cli/` or the seeds to raise the score.
 
@@ -125,3 +123,4 @@ gain that comes with a boom as unproven. A score can be negative.
 | --- | --- | --- | --- | --- | --- |
 | Starting universe | 1–4 | 1,500 | 3.0 | 109,501 | Per seed 4, 4, 1, 3 |
 | Six standard parts | 1–4 | 1,500 | 3.0 | 114,614 | Same behavior, reorganized |
+| Changeable settings | 1–8 | 1,500 | 2.5 | 114,698 | Same behavior; `run --set` needs one more method |

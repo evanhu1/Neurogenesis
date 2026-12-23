@@ -103,7 +103,7 @@ struct Cli {
     #[arg(
         long,
         default_value = "artifacts/worlds",
-        help = "Directory holding world files (`<name>.bin` + `<name>.metrics`)"
+        help = "Directory holding world files (`<name>.bin`)"
     )]
     world_root: PathBuf,
     #[arg(long, help = "Bincode-encoded Genome for all founders of new worlds")]
@@ -215,11 +215,12 @@ fn build_new_world(
     };
     World::create(NewWorldParams {
         seed,
-        report_every: Some(report_every),
+        report_every,
         threads: req.threads,
         scale: req.scale.map(|[width, population]| (width, population)),
         sets: &sets,
         founders,
+        lives: false,
     })
     .map_err(|err| AppError::BadRequest(err.to_string()))
 }

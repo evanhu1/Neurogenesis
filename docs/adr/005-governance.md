@@ -34,9 +34,9 @@ Cargo rejects crate cycles. Browser edges include type imports.
 | --- | --- | --- |
 | [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, items, checkpoints, setting overrides and the richness score. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
 | [`universe`](../../universe/) | kernel | The universe program: environment, genome, organism, brain, reproduction and mutation, each behind a trait in `parts`, and the turn order. Owns its constants, RNG and regrowth queue. Profiling counters are process-local and feature gated. |
-| [`metrics`](../../metrics/) | kernel, universe | Ledger, exposure counts, follow-up cohorts, intervals and pooled scorecard. Observations never consume simulation randomness. |
+| [`metrics`](../../metrics/) | kernel, universe | Ledger, exposure counts, follow-up cohorts, intervals, pooled scorecard and the record of past lives. Observations never consume simulation randomness. |
 | [`views`](../../views/) | kernel, metrics, universe | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
-| [`cli`](../../cli/) | kernel, metrics, universe, views | Parse one-shot commands, drive a resident TUI, score the universe, schedule sweep jobs and write results. |
+| [`cli`](../../cli/) | kernel, metrics, universe, views | Run and read world files, score universe programs in parallel, build other programs to compare, and keep the score log. |
 | [`sim-server`](../../sim-server/) | kernel, universe, views | Axum routes, HTTP statuses, render schema and stream control. Each process guards one writer per named file through save. |
 | [Browser](../../web-client/) | HTTP and WebSocket | `worldClient` and `protocol.ts` translate transport. The [session](009-browser-session.md) tracks selection, last save and live state. React presents samples. Three.js owns camera and GPU resources. |
 | Research and tooling | CLI, archived protocols | Proposals, methods and results are indexed in [research](../../research/README.md). Historical scripts and visualizations do not participate in a simulation tick. |
@@ -52,8 +52,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
   and next age, so it runs with that organism's evaluation. Preserve
   ordering across worker counts.
 - [Checkpoint semantics](../cli.md) apply to both shells and the server.
-  Per-file atomic replacement plus digest verification detects a torn pair.
-  Mutations have no automatic retries. The CLI writes structured errors to
+  One file holds a world and its history and is replaced atomically.
+  Mutations have no automatic retries. The CLI writes errors to
   stderr. HTTP maps failures to statuses. A paused stream acknowledges a
   completed save or reports an error.
 - The default server is local, unauthenticated and permissive about origins.
