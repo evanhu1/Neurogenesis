@@ -77,8 +77,8 @@ Net richness subtracts the same count from a twin run. The twin has the same
 seed, but each newborn gets the inheritance of a random stranger. Success
 cannot pass from parent to child there, so any kinds it finds are luck.
 
-`cargo cli score` runs both worlds for each seed and reports the mean. The
-[CLI guide](../cli.md) covers comparing programs and settings.
+`cargo cli score` runs both worlds for each seed and reports the mean. See
+`cargo cli help score`.
 
 The score reads only births, deaths and whether two genomes are equal. The
 kernel observes all three itself. More births alone earn nothing, and neither

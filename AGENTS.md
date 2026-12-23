@@ -31,14 +31,8 @@ records into ignored artifact directories.
 - `cargo test --workspace`: run all Rust tests.
 - `make fmt`: format Rust code.
 - `make lint`: clippy with warnings as errors.
-- `cargo cli <command>`: the research tool. It rebuilds if needed. **Read
-  `docs/cli.md` in full before using it.** A world is one file, output is
-  text (`--json` for JSON), and `cargo cli help COMMAND` lists the options.
-  Typical flow: `new w.bin --to 1500` → `show w.bin` → `kinds`, `genes`,
-  `history`, `find`, `life`, `brain` for detail. `score` rates the universe
-  program and logs every run; `score --vs main` compares your edit with
-  `main`, `score --grid k=v,v` compares settings, and `log` lists past
-  scores. Put worlds under `artifacts/`.
+- `cargo cli help`: the research tool, for running, reading and scoring worlds.
+  `cargo cli help COMMAND` explains each command. Put worlds under `artifacts/`.
 - `cargo run -p sim-server`: start backend on `127.0.0.1:8080`. Pass
   `--seed-genome-snapshot <path.bin>` to load a single bincode-encoded
   `OrganismGenome`; every initial organism then spawns with that explicit
@@ -60,6 +54,8 @@ records into ignored artifact directories.
   - When changing wire fields, update Rust structs, TS `Api*` types, and
     normalizers in the same change.
 - DO NOT CARE ABOUT backwards compatibility.
+- Write no guides or usage docs. Code describes itself, and `--help` explains
+  the CLI. Keep help text current with the code.
 
 ## Testing
 

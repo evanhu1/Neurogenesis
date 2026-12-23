@@ -144,6 +144,15 @@ const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
     ("prey_meals", |x| x.prey_meals),
 ];
 
+pub fn column_names() -> String {
+    let samples = SAMPLE_COLUMNS.iter().map(|(key, _)| *key);
+    let names: Vec<_> = samples
+        .chain(RATES.iter().map(|(key, _)| *key))
+        .chain([INTERVAL_POPULATION])
+        .collect();
+    names.join(" ")
+}
+
 enum Column {
     Sample(SampleColumn),
     Rate(Rate),
@@ -161,12 +170,7 @@ impl Column {
         if name == INTERVAL_POPULATION {
             return Ok(Self::Population);
         }
-        let samples = SAMPLE_COLUMNS.iter().map(|(key, _)| *key);
-        let names: Vec<_> = samples
-            .chain(RATES.iter().map(|(key, _)| *key))
-            .chain([INTERVAL_POPULATION])
-            .collect();
-        bail!("unknown column `{name}`; valid: {}", names.join(" "))
+        bail!("unknown column `{name}`; valid: {}", column_names())
     }
 
     fn values(&self, rec: &Recorder) -> Vec<(u64, f64)> {

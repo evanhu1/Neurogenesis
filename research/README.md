@@ -30,7 +30,7 @@ under `artifacts/research/` and are intentionally ignored by Git.
 - `templates/experiment.md`: experiment record template.
 
 The continuous 3D ecology uses world files, ecological scorecards and matched
-seed sweeps. See the [CLI guide](../docs/cli.md) for the current interface.
+seed sweeps. See `cargo cli help` for the current interface.
 The symbolic research brief, scripts and original task contracts are preserved
 as historical records.
 

@@ -10,13 +10,13 @@ mod selection;
 mod show;
 mod world;
 
-pub use dashboards::{history, lineage, timeseries, HistoryTable};
+pub use dashboards::{column_names, history, lineage, timeseries, HistoryTable};
 pub use ecology::eco;
 pub use genes::genome;
 pub use inspection::{brain, life, BrainView};
 pub use kinds::kinds;
 pub use scorecard::scorecard;
-pub use selection::{find, hist, FindOptions};
+pub use selection::{field_names, find, hist, FindOptions};
 pub use show::{changed_settings, show};
 use world::Recorder;
 pub use world::{load_founder_genome, NewWorldParams, World, DEFAULT_REPORT_EVERY};
