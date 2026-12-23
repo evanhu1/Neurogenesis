@@ -9,7 +9,7 @@ const examples = [
   ['Can reproduce', 'reproduction_ready == 1'],
   ['Hunters', 'prey >= 5'],
   ['Big brains', 'neurons >= 3'],
-  ['Old age', 'age > 1000'],
+  ['Old age', 'age > 400'],
 ] as const;
 const columns = [['id', 'Organism'], ['generation', 'Generation'], ['age', 'Age'], ['energy', 'Energy']] as const;
 

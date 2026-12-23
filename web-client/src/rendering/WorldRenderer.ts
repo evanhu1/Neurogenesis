@@ -266,7 +266,7 @@ export class WorldRenderer {
       const halfAngle = THREE.MathUtils.degToRad(this.camera.fov / 2);
       const limiting = Math.atan(Math.tan(halfAngle) * Math.min(1, this.camera.aspect));
       target.copy(this.bounds.position);
-      this.camera.position.copy(OUTSIDE).multiplyScalar((width * 0.8) / Math.sin(limiting)).add(target);
+      this.camera.position.copy(OUTSIDE).multiplyScalar((width * 0.6) / Math.sin(limiting)).add(target);
     } else {
       target.copy(this.liveliest(this.snapshot));
       target.y = Math.min(target.y, surface - 4);
