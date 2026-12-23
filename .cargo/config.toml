@@ -1,2 +1,2 @@
 [alias]
-cli = "run --quiet --release -p cli --"
+cli = "run --quiet --locked --release -p cli --"

@@ -100,7 +100,7 @@ pub fn build(records: &Path, program: &str, judge: &str) -> Result<PathBuf> {
 
     let target = variants.join("build");
     let output = Command::new("cargo")
-        .args(["build", "--release", "--quiet", "-p", "cli"])
+        .args(["build", "--locked", "--release", "--quiet", "-p", "cli"])
         .current_dir(&home)
         .env("CARGO_TARGET_DIR", &target)
         .output()
