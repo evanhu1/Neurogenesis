@@ -2,7 +2,6 @@ export type Position = [x: number, y: number, z: number];
 export type Orientation = [x: number, y: number, z: number, w: number];
 
 export type OrganismId = number;
-export type SpeciesId = number;
 export type ItemId = number;
 export type NeuronId = number;
 
@@ -96,7 +95,6 @@ export type BrainState = {
 
 export type WorldOrganismState = {
   id: OrganismId;
-  species_id: SpeciesId;
   position: Position;
   generation: number;
   age_turns: number;
@@ -136,7 +134,7 @@ export type FoodState = {
   color: RgbColor;
 };
 
-export type ApiMetricsSnapshot = {
+export type MetricsSnapshot = {
   turns: number;
   organisms: number;
   actions_applied_last_turn: number;
@@ -148,11 +146,7 @@ export type ApiMetricsSnapshot = {
   age_deaths_last_turn: number;
 };
 
-export type MetricsSnapshot = ApiMetricsSnapshot & {
-  species_counts: Record<string, number>;
-};
-
-export type ApiWorldSnapshot = {
+export type WorldSnapshot = {
   turn: number;
   rng_seed: number;
   universe: string;
@@ -165,10 +159,6 @@ export type ApiWorldSnapshot = {
   motor_energy_cost: number;
   organisms: WorldOrganismState[];
   foods: FoodState[];
-  metrics: ApiMetricsSnapshot;
-};
-
-export type WorldSnapshot = Omit<ApiWorldSnapshot, 'metrics'> & {
   metrics: MetricsSnapshot;
 };
 
@@ -185,12 +175,8 @@ export type ApiNewWorldRequest = {
 export type ApiStepRequest = { count: number };
 export type ApiRunToRequest = { turn: number };
 
-export type ApiWorldResponse = {
+export type WorldResponse = {
   name: string;
-  snapshot: ApiWorldSnapshot;
-};
-
-export type WorldResponse = Omit<ApiWorldResponse, 'snapshot'> & {
   snapshot: WorldSnapshot;
 };
 
@@ -208,7 +194,6 @@ export type EntityId =
 
 export type ReproductionEvent = {
   parent_id: OrganismId;
-  parent_species_id: SpeciesId;
   parent_age_turns: number;
   parent_generation: number;
   investment_energy: number;
@@ -243,7 +228,7 @@ export type ApiTickDelta = {
   spawned: WorldOrganismState[];
   reproduction_events: ReproductionEvent[];
   food_spawned: FoodState[];
-  metrics: ApiMetricsSnapshot;
+  metrics: MetricsSnapshot;
 };
 
 export type Vitals = Pick<WorldOrganismState,
@@ -268,17 +253,16 @@ export type ApiErrorData = {
 };
 
 export type ApiStreamFrame =
-  | { type: 'StateSnapshot'; data: ApiWorldSnapshot }
+  | { type: 'StateSnapshot'; data: WorldSnapshot }
   | { type: 'TickDelta'; data: ApiTickDelta }
   | { type: 'OrganismDetail'; data: ApiOrganismDetail }
   | { type: 'Saved'; data: { turn: number } }
   | { type: 'Error'; data: ApiErrorData };
 
 export type StreamFrame =
-  | { type: 'StateSnapshot'; data: WorldSnapshot }
   | { type: 'TickDelta'; data: TickDelta }
   | { type: 'OrganismDetail'; data: OrganismDetail }
-  | Extract<ApiStreamFrame, {type: 'Saved' | 'Error'}>;
+  | Extract<ApiStreamFrame, { type: 'StateSnapshot' | 'Saved' | 'Error' }>;
 
 export type StreamControl =
   | { type: 'Pause' }
@@ -383,22 +367,11 @@ export type EcoView = Census & {
 };
 
 type GenerationDistribution = { stats: StatsSummary | null; histogram: number[] };
-type LineageCount = { species_id: number; count: number; pct: number };
-type FounderLineages = { distinct: number; top: LineageCount[] };
 
-type LineageSeries = { species_id: number; counts: number[] };
-export type LineageTrajectory = {
-  turns: number[];
-  population: number[];
-  series: LineageSeries[];
-};
-
-export type LineageView = {
+export type GenerationsView = {
   population: number;
   generation: GenerationDistribution;
   generation_time: number | null;
-  lineages: FounderLineages;
-  history: LineageTrajectory | null;
 };
 
 export type GenomeGeneStat = { group: string; stats: StatsSummary | null };
@@ -442,7 +415,7 @@ export const DEFAULT_SERIES: readonly SeriesColumn[] = [
 ];
 
 export const FIND_FIELDS = [
-  'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation', 'species',
+  'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation',
   'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'receptors',
   'body_mass', 'reproduction_ready', 'hue',
 ] as const;

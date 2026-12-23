@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { ACTIONS, type OrganismState } from '../../types';
 import { Button, Chevron, CloseIcon, Facts, Section } from '../../ui/controls';
 import { int, num, percent, traitLabel } from '../../ui/format';
-import { lineageColor } from '../../ui/colors';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
@@ -49,12 +48,7 @@ export function OrganismPanel({ world }: { world: WorldController }) {
           <Button kind="bare" className="!px-2" aria-label="Stop following" title="Stop following (Esc)" onClick={world.defocusOrganism}><CloseIcon /></Button>
         </div>
         {ready && (
-          <p className="mt-1 flex items-center gap-2 pr-2 tabular-nums text-mist">
-            <span className="h-3 w-3 rounded-sm" style={{ background: lineageColor(world.lineageSlots[organism.species_id]) }} />
-            Lineage {organism.species_id}, generation {organism.generation}
-            <button type="button" className="ml-auto underline underline-offset-2 hover:text-foam" title="Follow another member of this lineage"
-              onClick={() => world.focusLineage(organism.species_id)}>Next member</button>
-          </p>
+          <p className="mt-1 tabular-nums text-mist">Generation {organism.generation}</p>
         )}
       </header>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-8 pt-2">

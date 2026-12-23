@@ -1,4 +1,4 @@
-use crate::dashboards::{history, lineage_view};
+use crate::dashboards::{generations_view, history};
 use crate::ecology::eco_view;
 use crate::output::{num, opt, table, write_json, Stats};
 use crate::scorecard::scorecard_view;
@@ -40,7 +40,7 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let regrowing = sim.universe().environment().regrowing();
     let eco = eco_view(ctx);
     let scorecard = scorecard_view(ctx);
-    let lineage = lineage_view(ctx);
+    let generations = generations_view(ctx);
     let changes = &ctx.recorder.changes;
     if ctx.format.is_json() {
         let settings = settings.into_iter().map(|(name, value, _)| (name, value));
@@ -61,7 +61,7 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
                 "new_kinds": new_kinds,
                 "eco": eco,
                 "scorecard": scorecard,
-                "lineage": lineage,
+                "generations": generations,
             }),
         );
     }
@@ -135,21 +135,9 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     } else {
         writeln!(out, "\nno history recorded")?;
     }
-    if let Some(age) = lineage.generation_time {
+    if let Some(age) = generations.generation_time {
         writeln!(out, "mean parent age at birth {}", num(age))?;
     }
-    let lines: Vec<_> = lineage
-        .lineages
-        .top
-        .iter()
-        .map(|line| format!("{} {:.0}%", line.species_id, line.pct))
-        .collect();
-    writeln!(
-        out,
-        "{} founder lines left: {}",
-        lineage.lineages.distinct,
-        lines.join(", ")
-    )?;
     if let Some(count) = new_kinds {
         writeln!(out, "{count} new kinds (see `kinds`)")?;
     }

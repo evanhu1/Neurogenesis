@@ -10,7 +10,7 @@ mod selection;
 mod show;
 mod world;
 
-pub use dashboards::{column_names, history, lineage, timeseries, HistoryTable};
+pub use dashboards::{column_names, generations, history, timeseries, HistoryTable};
 pub use ecology::eco;
 pub use genes::genome;
 pub use inspection::{brain, life, BrainView};

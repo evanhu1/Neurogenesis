@@ -100,7 +100,7 @@ fn organism_json(ctx: &ReadCtx, o: &OrganismState) -> Value {
     json!({
         "position": o.position, "forward": o.facing.forward(), "energy": o.energy,
         "health": o.life.health, "max_health": o.life.max_health, "age": o.age_turns,
-        "generation": o.generation, "species": o.species_id,
+        "generation": o.generation,
         "plants": o.life.plant_consumptions_count, "prey": o.life.prey_consumptions_count,
         "reproductions": o.reproductions_count,
         "reproduction_ready": universe.reproduction_ready(ctx.sim.world(), o),
@@ -115,12 +115,11 @@ fn write_organism(ctx: &ReadCtx, o: &OrganismState, out: &mut impl Write) -> Res
     let universe = ctx.sim.universe();
     writeln!(
         out,
-        "now: energy {}, health {}/{}, generation {}, founder line {}, at {:.2} facing {:.2}, {} to split",
+        "now: energy {}, health {}/{}, generation {}, at {:.2} facing {:.2}, {} to split",
         num(o.energy.into()),
         num(o.life.health.into()),
         num(o.life.max_health.into()),
         o.generation,
-        o.species_id.0,
         o.position,
         o.facing.forward(),
         if universe.reproduction_ready(ctx.sim.world(), o) {

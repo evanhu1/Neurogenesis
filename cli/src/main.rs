@@ -44,7 +44,7 @@ fn filter_help() -> String {
     format!(
         "A filter joins comparisons (< <= > >= == !=) with `and` or `or`, read left to right:\n  \
          'kind == 7782 and prey > 3'\n\n\
-         species is the ID of an organism's founder. kind is a name from `kinds`, or 0 for stock.\n\
+         kind is a name from `kinds`, or 0 for stock.\n\
          prey counts meals of dead animals.\n\nFields: {}",
         views::field_names()
     )
@@ -79,7 +79,7 @@ enum Command {
     New(New),
     #[command(about = "Run a world to a turn, saving at every printed row", after_help = RUN_HELP)]
     Run(Run),
-    #[command(about = "Overview: settings, population, history, diet, deaths, lineages")]
+    #[command(about = "Overview: settings, population, history, diet, deaths, generations")]
     Show {
         #[arg(help = "World file")]
         world: String,

@@ -1,6 +1,6 @@
 use kernel::{
     ItemId, OrganismFacing, OrganismId, OrganismMove, Orientation, RemovedEntityPosition,
-    ReproductionEvent, RgbColor, SpeciesId, Universe, Vec3,
+    ReproductionEvent, RgbColor, Universe, Vec3,
 };
 use serde::{Deserialize, Serialize};
 use universe::parts::{self, Brain as _, Drives, Genome as _};
@@ -20,7 +20,6 @@ pub struct ApiError {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorldOrganismState {
     pub id: OrganismId,
-    pub species_id: SpeciesId,
     pub position: Vec3,
     pub generation: u64,
     pub age_turns: u64,
@@ -41,7 +40,6 @@ impl From<&universe::OrganismState> for WorldOrganismState {
         let life = &organism.life;
         Self {
             id: organism.id,
-            species_id: organism.species_id,
             position: organism.position,
             generation: organism.generation,
             age_turns: organism.age_turns,

@@ -1,4 +1,3 @@
-import { normalizeMetrics } from './protocol';
 import type { OrganismId, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
 
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
@@ -32,10 +31,7 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
       if (!removedFoods.has(food.id)) foods.push(food);
     }
   }
-  return {
-    ...snapshot, turn: delta.turn, organisms, foods,
-    metrics: normalizeMetrics(delta.metrics, organisms),
-  };
+  return { ...snapshot, turn: delta.turn, organisms, foods, metrics: delta.metrics };
 }
 
 export function findOrganism(snapshot: WorldSnapshot | null, organismId: OrganismId | null) {

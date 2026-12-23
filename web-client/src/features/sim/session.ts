@@ -3,14 +3,12 @@ import type {
   FounderEntry,
   OrganismDetail,
   OrganismId,
-  SpeciesId,
   WorldResponse,
   WorldSnapshot,
 } from '../../types';
 import { openStream, RequestError, worldClient, type WorldStream } from './api/worldClient';
 import { founderStatus, loadFounders, storeFounders } from './founders';
 import { worldLabel } from '../../ui/format';
-import { assignLineageSlots, replayLineageSlots, type LineageSlots } from './lineages';
 import { loadPersistedWorldName, persistWorldName } from './storage';
 
 const SPEED_LEVELS = [2, 8, 30, 60, 120] as const;
@@ -36,7 +34,6 @@ type State = {
   worldName: string | null;
   snapshot: WorldSnapshot | null;
   focus: { id: OrganismId; detail: OrganismDetail | null } | null;
-  lineageSlots: LineageSlots;
   speedLevelIndex: number;
   founderPool: FounderEntry[];
   revision: number;
@@ -60,7 +57,6 @@ export function createWorldSession() {
     worldName: null,
     snapshot: null,
     focus: null,
-    lineageSlots: {},
     speedLevelIndex: 1,
     founderPool: loadFounders(),
     revision: 0,
@@ -70,7 +66,6 @@ export function createWorldSession() {
   let display: WorldDisplay | null = null;
   let initialized = false;
   let mounted = false;
-  let lineageCursor: { id: SpeciesId; index: number } | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let reportTimer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
@@ -97,7 +92,6 @@ export function createWorldSession() {
       setSpeedLevelIndex,
       step,
       focusOrganism,
-      focusLineage,
       dismissError,
       defocusOrganism,
       saveFounder,
@@ -128,18 +122,6 @@ export function createWorldSession() {
     update({ revision: state.revision + 1 });
   }
 
-  async function seedLineageSlots(name: string) {
-    let slots: LineageSlots = {};
-    try {
-      const { history } = await worldClient.getLineage(name);
-      if (history) slots = replayLineageSlots(history);
-    } catch (err) {
-      console.warn('Could not read the lineage history', err);
-    }
-    if (!mounted || state.worldName !== name || !latest) return;
-    update({ lineageSlots: assignLineageSlots(slots, latest.metrics.species_counts, latest.organisms.length) });
-  }
-
   function sample() {
     if (!latest || latest === state.snapshot) return;
     const lost = state.focus && !findOrganism(latest, state.focus.id);
@@ -147,7 +129,6 @@ export function createWorldSession() {
     update({
       snapshot: latest,
       focus: lost ? null : state.focus,
-      lineageSlots: assignLineageSlots(state.lineageSlots, latest.metrics.species_counts, latest.organisms.length),
     });
   }
 
@@ -165,11 +146,8 @@ export function createWorldSession() {
       worldName: name,
       snapshot,
       focus: switching ? null : state.focus,
-      lineageSlots: switching ? {}
-        : assignLineageSlots(state.lineageSlots, snapshot.metrics.species_counts, snapshot.organisms.length),
       revision: state.revision + 1,
     });
-    if (switching) void seedLineageSlots(name);
   }
 
   function defocusOrganism() {
@@ -207,14 +185,6 @@ export function createWorldSession() {
     display?.setFocusedOrganismId(id);
     if (state.focus?.id !== id) update({ focus: { id, detail: null } });
     void refreshFocus();
-  }
-
-  function focusLineage(id: SpeciesId) {
-    const members = latest?.organisms.filter(organism => organism.species_id === id);
-    if (!members?.length) return;
-    const index = lineageCursor?.id === id ? (lineageCursor.index + 1) % members.length : 0;
-    lineageCursor = { id, index };
-    focusOrganism(members[((members.length >> 1) + index) % members.length].id);
   }
 
   function dismissError() {

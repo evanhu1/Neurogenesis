@@ -2,7 +2,7 @@ use crate::space::{Body, Space};
 use crate::{
     wrap, Changes, EntityId, Item, ItemId, Organism, OrganismFacing, OrganismId, OrganismMove,
     OrganismOf, Orientation, RemovedEntityPosition, ReproductionEvent, RgbColor, SimError,
-    SpeciesId, TickDelta, Universe, Vec3, ITEM_RADIUS, ORGANISM_RADIUS,
+    TickDelta, Universe, Vec3, ITEM_RADIUS, ORGANISM_RADIUS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -166,21 +166,20 @@ impl<U: Universe> World<U> {
     }
 
     pub fn found(&mut self, founder: Newborn<U::Genome, U::Life>) -> OrganismId {
-        let id = OrganismId(self.next_organism_id);
-        self.settle(founder, SpeciesId(id.0), 0)
+        self.settle(founder, 0)
     }
 
     pub fn birth(&mut self, parent: usize, child: Newborn<U::Genome, U::Life>) -> OrganismId {
         let child = self.inherit(child);
         let energy = child.energy;
         let novel = child.genome != self.organisms[parent].genome;
-        let (species, generation) = {
+        let generation = {
             let parent = &mut self.organisms[parent];
             parent.energy -= energy;
             parent.reproductions_count += 1;
-            (parent.species_id, parent.generation.saturating_add(1))
+            parent.generation.saturating_add(1)
         };
-        let child_id = self.settle(child, species, generation);
+        let child_id = self.settle(child, generation);
         if novel {
             self.current.changes.novel_births.push(child_id);
         }
@@ -190,7 +189,6 @@ impl<U: Universe> World<U> {
             .reproduction_events
             .push(ReproductionEvent {
                 parent_id: parent.id,
-                parent_species_id: parent.species_id,
                 parent_age_turns: parent.age_turns,
                 parent_generation: parent.generation,
                 investment_energy: energy,
@@ -220,18 +218,12 @@ impl<U: Universe> World<U> {
         child
     }
 
-    fn settle(
-        &mut self,
-        newborn: Newborn<U::Genome, U::Life>,
-        species: SpeciesId,
-        generation: u64,
-    ) -> OrganismId {
+    fn settle(&mut self, newborn: Newborn<U::Genome, U::Life>, generation: u64) -> OrganismId {
         debug_assert!(!self.space.blocked(newborn.position, ORGANISM_RADIUS));
         let id = OrganismId(self.next_organism_id);
         self.next_organism_id += 1;
         let organism = Organism {
             id,
-            species_id: species,
             position: newborn.position,
             generation,
             age_turns: 0,

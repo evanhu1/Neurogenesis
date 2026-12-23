@@ -11,7 +11,6 @@ macro_rules! id_newtype {
 }
 
 id_newtype!(OrganismId, u64);
-id_newtype!(SpeciesId, u64);
 id_newtype!(ItemId, u64);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,7 +49,6 @@ impl RgbColor {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Organism<G, L> {
     pub id: OrganismId,
-    pub species_id: SpeciesId,
     pub position: Vec3,
     pub generation: u64,
     pub age_turns: u64,
@@ -74,7 +72,6 @@ pub struct Item<K> {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct ReproductionEvent {
     pub parent_id: OrganismId,
-    pub parent_species_id: SpeciesId,
     pub parent_age_turns: u64,
     pub parent_generation: u64,
     pub investment_energy: f32,

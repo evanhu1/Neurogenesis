@@ -1,6 +1,5 @@
 use super::*;
 use crate::organism::refresh_base_metabolic_cost;
-use kernel::SpeciesId;
 
 pub(crate) trait IntoEnergy {
     fn into_energy(self) -> f32;
@@ -164,7 +163,6 @@ pub(crate) fn make_single_action_organism(
     life.max_health = initial_energy;
     OrganismState {
         id: OrganismId(id),
-        species_id: SpeciesId(id),
         position,
         generation: 0,
         age_turns: 0,

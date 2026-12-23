@@ -21,7 +21,6 @@ enum Field {
     MaxHealth,
     Age,
     Generation,
-    Species,
     Consumptions,
     Plant,
     Prey,
@@ -46,7 +45,6 @@ impl Field {
             Self::MaxHealth => o.life.max_health as f64,
             Self::Age => o.age_turns as f64,
             Self::Generation => o.generation as f64,
-            Self::Species => o.species_id.0 as f64,
             Self::Consumptions => o.life.consumptions_count() as f64,
             Self::Plant => o.life.plant_consumptions_count as f64,
             Self::Prey => o.life.prey_consumptions_count as f64,
@@ -69,7 +67,6 @@ impl Field {
             Self::Id
             | Self::Age
             | Self::Generation
-            | Self::Species
             | Self::Consumptions
             | Self::Plant
             | Self::Prey
@@ -396,10 +393,7 @@ impl Predicate {
 impl Comparison {
     fn eval(&self, ctx: &ReadCtx, o: &OrganismState) -> bool {
         let actual = self.field.value(ctx, o);
-        if matches!(
-            self.field,
-            Quantity::Field(Field::Id | Field::Species) | Quantity::Kind
-        ) {
+        if matches!(self.field, Quantity::Field(Field::Id) | Quantity::Kind) {
             match self.op {
                 CmpOp::Eq => return actual == self.value,
                 CmpOp::Ne => return actual != self.value,

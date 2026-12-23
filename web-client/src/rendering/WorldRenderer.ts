@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { OrganismId, Position, RgbColor, WorldOrganismState, WorldSnapshot } from '../types';
-import { lineageColor } from '../ui/colors';
 import { findOrganism } from '../world';
 import {
   Batch, disposeObject, remains, sprout, organismBody, organismEyes,
@@ -94,7 +93,6 @@ export class WorldRenderer {
   private dirty = true;
   private overview = false;
   private snapshot: WorldSnapshot | null = null;
-  private lineageSlots: Readonly<Record<string, number>> | null = null;
   private visibility: RenderVisibility = DEFAULT_VISIBILITY;
 
   constructor(private canvas: HTMLCanvasElement, private options: WorldRendererOptions) {
@@ -173,11 +171,6 @@ export class WorldRenderer {
 
   setVisibility(visibility: RenderVisibility) {
     this.visibility = visibility;
-    this.dirty = true;
-  }
-
-  setLineageSlots(slots: Readonly<Record<string, number>> | null) {
-    this.lineageSlots = slots;
     this.dirty = true;
   }
 
@@ -335,9 +328,7 @@ export class WorldRenderer {
         this.position.toArray(this.pickPoints, this.pickCount);
         this.pickPoints[this.pickCount + 3] = index;
         this.pickCount += 4;
-        if (this.lineageSlots) this.color.set(lineageColor(this.lineageSlots[o.species_id]));
-        else this.tintBody(o.color);
-        this.color.lerp(DAYLIGHT, 0.055);
+        this.tintBody(o.color).lerp(DAYLIGHT, 0.055);
         if (o.damage_taken_last_turn > 0) this.color.lerp(DAMAGE, 0.65);
         if (o.id === this.hoverId || focused) this.color.lerp(DAYLIGHT, 0.24);
         this.matrix.compose(this.position, this.direction, this.size);
