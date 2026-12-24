@@ -52,8 +52,8 @@ nine laws.
 7. **Swimming costs energy**, more the faster, and the same for every size.
 8. **Its brain is a table of weights** from every sense to every action. It
    senses how strongly each of the two is felt, and four cells. It sets how
-   strongly to turn to or from each of the two, how fast to swim and the four
-   cells, which it senses a turn later: its memory.
+   strongly to bend its heading to or from each of the two, how fast to swim
+   and the four cells, which it senses a turn later: its memory.
 9. **It divides into equal halves** at size 1. One number of the child's
    genome shifts. An animal smaller than half a newborn dissolves.
 
@@ -217,6 +217,7 @@ animals of one world live by different habits.
 | A cost of swimming | Nearly all swam at full speed all the time, and none lived mostly on water, where 38 in 100 do. Late kinds fell by a quarter |
 | A choice of speed | Wits fell from 65 to 42, and ways from 44 to 30 |
 | Four cells of memory | Ways fell from 44 to 4: all moved alike. Eight cells gave more kinds but halved variety |
+| A heading that only bends | An animal that turned at once chased half as well. New kinds fell by a fifth, and ways from 39 to 15 |
 | A nose | Wits fell from 65 to 51, and ways from 44 to 32 |
 | A mouth that suits few skins | New kinds fell by five sixths. All smelled alike |
 | Bites | New kinds fell from 190 to 14 |
