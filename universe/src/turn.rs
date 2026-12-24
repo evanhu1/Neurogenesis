@@ -1,5 +1,5 @@
 use crate::organism::{fit, think};
-use crate::parts::{Life, RIPE};
+use crate::parts::Life;
 use crate::World;
 use kernel::{Newborn, Vec3};
 use rand::{Rng, SeedableRng};
@@ -7,9 +7,9 @@ use rand_chacha::ChaCha8Rng;
 use rand_distr::UnitSphere;
 use rayon::prelude::*;
 
-const BITE: f32 = 0.4;
-const SWIMMING: f32 = 0.008;
-const LEAST: f32 = 0.25 * RIPE;
+const BITE: f32 = 0.25;
+const SWIMMING: f32 = 0.002;
+const LEAST: f32 = 0.25;
 
 pub(crate) fn run_turn(world: &mut World, matter: f32) {
     let animals = (0..world.organisms().len()).into_par_iter();
@@ -61,7 +61,7 @@ fn swim(world: &mut World, index: usize) {
 
 fn divide(world: &mut World, index: usize, rng: &mut impl Rng) {
     let o = &world.organisms()[index];
-    if o.energy < RIPE {
+    if o.energy < 1.0 {
         return;
     }
     let facing = Vec3::from_array(rng.sample(UnitSphere));

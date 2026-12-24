@@ -27,7 +27,6 @@ pub enum Action {
 pub const SENSES: usize = Sense::VARIANTS.len();
 pub const ACTIONS: usize = Action::VARIANTS.len();
 pub const CUES: usize = Action::WantScent as usize + 1;
-pub const RIPE: f32 = 4.0;
 
 pub type Senses = [f32; SENSES];
 pub type Drives = [f32; ACTIONS];

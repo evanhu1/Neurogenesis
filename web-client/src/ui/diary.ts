@@ -10,24 +10,24 @@ const FRESH = 8;
 const NIBBLE = 0.02;
 const NEARLY = 0.9;
 
-function deeds(was: WorldOrganismState, is: WorldOrganismState, ripe: number) {
+function deeds(was: WorldOrganismState, is: WorldOrganismState) {
   const intent = intentOf(is);
   const list: [string, boolean][] = [
     ['Dividing in two', is.reproductions_count > was.reproductions_count],
     ['Being bitten', harm(is) > NIBBLE],
     ['Biting its prey', is.prey - was.prey > NIBBLE * is.energy],
-    ['About to divide', is.energy > NEARLY * ripe],
+    ['About to divide', is.energy > NEARLY],
     [INTENTS[intent].label, intent !== 'roam'],
   ];
   return list.map(([says, happened], rank) => ({ says, happened, rank })).filter(({ happened }) => happened);
 }
 
-export function watch(diary: Deed[], before: WorldSnapshot, after: WorldSnapshot, id: number, ripe = Infinity): Deed[] {
+export function watch(diary: Deed[], before: WorldSnapshot, after: WorldSnapshot, id: number): Deed[] {
   const was = findOrganism(before, id), is = findOrganism(after, id);
   if (!was || !is) return diary;
   const { turn } = after;
   let entries = diary;
-  for (const { says, rank } of deeds(was, is, ripe).reverse()) {
+  for (const { says, rank } of deeds(was, is).reverse()) {
     const recent = entries.find((deed) => deed.says === says && turn - deed.last <= PAUSE);
     entries = recent
       ? entries.map((deed) => deed === recent ? { ...deed, turns: deed.turns + 1, last: turn } : deed)

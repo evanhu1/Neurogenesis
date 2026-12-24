@@ -48,7 +48,7 @@ impl Universe for Neurogenesis {
             world.found(Newborn {
                 position: i as f32 * apart * Vec3::X,
                 facing: Vec3::X,
-                energy: parts::RIPE,
+                energy: 1.0,
                 genome: genome.clone(),
                 life: Life::default(),
             });

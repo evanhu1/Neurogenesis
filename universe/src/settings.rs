@@ -10,7 +10,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            world_width: 80,
+            world_width: 50,
             matter: 0.045,
         }
     }

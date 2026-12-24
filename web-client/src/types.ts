@@ -47,7 +47,6 @@ export type WorldOrganismState = Act & Meals & {
 };
 
 export type ApiOrganismState = WorldOrganismState & {
-  ripe: number;
   cues: Each<typeof CUES, Vec3>;
   senses: Each<typeof SENSES, number>;
   drives: Each<typeof ACTIONS, number>;

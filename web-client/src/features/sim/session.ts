@@ -145,7 +145,7 @@ export function createWorldSession() {
     const { focus } = state;
     const last = findOrganism(latest, focus?.id ?? null);
     if (latest && focus && last && next.turn === latest.turn + 1) {
-      diary = watch(diary, latest, next, focus.id, focus.detail?.organism.ripe);
+      diary = watch(diary, latest, next, focus.id);
       if (!findOrganism(next, focus.id)) mourn(epitaph(last, killed));
     }
     latest = next;

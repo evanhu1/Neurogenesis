@@ -4,10 +4,10 @@ const SEA = new THREE.Color(0x0d2a3c);
 
 export const water = {
   sea: { value: SEA },
-  width: { value: 96 },
+  width: { value: 50 },
   center: { value: new THREE.Vector3() },
-  focal: { value: 24 },
-  sight: { value: 34 },
+  focal: { value: 12 },
+  sight: { value: 21 },
   whole: { value: 0 },
   clock: { value: 0 },
   pixels: { value: 1000 },
@@ -43,12 +43,12 @@ function specks() {
     vertexShader: `${WATER}
       varying float alpha;
       void main() {
-        vec3 p = position * 52.0 + sin(clock * 0.3 + position.zxy * 40.0) * 0.4;
-        p = mod(p - center + 26.0, 52.0) - 26.0 + center;
+        vec3 p = position * 32.0 + sin(clock * 0.3 + position.zxy * 40.0) * 0.25;
+        p = mod(p - center + 16.0, 32.0) - 16.0 + center;
         alpha = 0.55 * (1.0 - haze(p));
         vec4 view = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * view;
-        gl_PointSize = clamp((0.035 + 0.05 * abs(position.x)) * pixels / -view.z, 1.0, 7.0);
+        gl_PointSize = clamp((0.022 + 0.03 * abs(position.x)) * pixels / -view.z, 1.0, 7.0);
       }`,
     fragmentShader: `
       uniform vec3 sea;

@@ -1,7 +1,7 @@
 use kernel::{OrganismId, Vec3};
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
-use universe::parts::{Action, Cues, Drives, Meals, Senses, RIPE};
+use universe::parts::{Action, Cues, Drives, Meals, Senses};
 use universe::{Genome, Simulation, TickDelta};
 use views::LiveInstinct;
 
@@ -187,7 +187,6 @@ pub struct TraitValue {
 pub struct OrganismState {
     #[serde(flatten)]
     pub body: WorldOrganismState,
-    pub ripe: f32,
     pub cues: Cues,
     pub senses: Senses,
     pub drives: Drives,
@@ -205,7 +204,6 @@ impl From<&universe::OrganismState> for OrganismState {
         });
         Self {
             body: organism.into(),
-            ripe: RIPE,
             cues: life.cues,
             senses: life.senses,
             drives: life.drives,

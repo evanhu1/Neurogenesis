@@ -6,11 +6,11 @@ import { worldClient } from '../sim/api/worldClient';
 
 const PAGE = 50;
 const examples = [
-  ['About to divide', 'energy > 3.8'],
-  ['Hunters', 'prey > 5 and water < 1'],
+  ['About to divide', 'energy > 0.95'],
+  ['Hunters', 'prey > 1 and water < 0.25'],
   ['Red skins', 'skin_red > 0.8 and skin_blue < 0.2'],
   ['Big brains', 'links >= 25'],
-  ['Old age', 'age > 1000'],
+  ['Old age', 'age > 3000'],
 ] as const;
 const columns = [['id', 'Organism'], ['generation', 'Generation'], ['age', 'Age'], ['energy', 'Energy']] as const;
 
@@ -41,7 +41,7 @@ export function FindTab({ worldName, onSelect }: { worldName: string | null; onS
         <label htmlFor="query" className="mb-2 block text-base font-semibold">Find organisms</label>
         <div className="flex gap-2">
           <input id="query" value={query} onChange={e => setQuery(e.target.value)} spellCheck={false} autoComplete="off"
-            placeholder="energy > 3 and age < 50"
+            placeholder="energy > 0.8 and age < 50"
             className="h-9 min-w-0 flex-1 rounded-md bg-ledge px-3 font-mono text-xs placeholder:text-mist/70" />
           <Button type="submit" kind="primary" className="!h-9" disabled={searching || !query.trim()}>Find</Button>
         </div>

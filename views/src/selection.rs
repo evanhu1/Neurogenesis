@@ -330,7 +330,7 @@ impl Predicate {
             split_comparison_token(token, &mut flat);
         }
         if flat.is_empty() {
-            bail!("expected a filter such as 'energy > 3 and age < 50'");
+            bail!("expected a filter such as 'energy > 0.8 and age < 50'");
         }
         let mut iter = flat.into_iter();
 

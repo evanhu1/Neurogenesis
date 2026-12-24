@@ -54,14 +54,14 @@ function Doing({ organism }: { organism: OrganismState }) {
   );
 }
 
-function Energy({ organism: { energy, ripe } }: { organism: OrganismState }) {
+function Energy({ energy }: OrganismState) {
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between gap-3">
         <span>Energy</span>
-        <span className="tabular-nums"><span className="font-semibold">{num(energy)}</span><span className="text-mist"> of {num(ripe)}</span></span>
+        <span className="tabular-nums"><span className="font-semibold">{num(energy)}</span><span className="text-mist"> of 1</span></span>
       </div>
-      <Bar value={energy / ripe} />
+      <Bar value={energy} />
       <p className="mt-1 text-xs text-mist">Its energy is its size. When the bar is full, it divides in two, if there is room beside it.</p>
     </div>
   );
@@ -88,7 +88,7 @@ function Details({ organism, diary, running }: { organism: OrganismState; diary:
   const { instincts } = organism;
   return (
     <>
-      <Energy organism={organism} />
+      <Energy {...organism} />
       <Facts rows={[
         ['Lost to bites this turn', organism.wound > 0 ? `${num(organism.wound)} energy, ${percent(harm(organism))}` : 'None'],
         ['Energy from the water', num(organism.water)],

@@ -11,8 +11,8 @@ program to edit, a measure of richness and a measure of size.
 
 The first program grew to 146,677 bytes by adding a rule for each behavior we
 hoped to see: sunburn, stamina, swarms, courtship, learning. Most of those
-rules did nothing or did harm. Today's program has 8,658 bytes and breeds
-26 times as many new kinds.
+rules did nothing or did harm. Today's program has 8,608 bytes and breeds
+33 times as many new kinds.
 
 ## Decision
 
@@ -32,7 +32,9 @@ program in place and let Git hold the variants.
 ### The laws
 
 The universe is open water that wraps in all three directions. It has no
-floor, surface, sun, weather or places. It has nine laws.
+floor, surface, sun, weather or places. It is measured in animals: one divides
+at size 1, is then one unit long, and swims at most one unit in a turn. It has
+nine laws.
 
 1. **Matter is conserved.** It is dissolved or alive, and what is dissolved
    is spread evenly.
@@ -47,13 +49,13 @@ floor, surface, sun, weather or places. It has nine laws.
    are.
 6. **It bites the first of them** once within its own length. It takes a
    share of its own surface, more the better that skin suits its mouth.
-7. **Swimming costs energy**, the same for every size.
+7. **Swimming costs energy**, more the faster, and the same for every size.
 8. **Its brain is a table of weights** from every sense to every action. It
    senses how strongly each of the two is felt, a constant, and four cells.
    It sets how strongly to turn to or from each of the two, how fast to swim
    and the four cells, which it senses a turn later: its memory.
-9. **It divides into equal halves** once it has grown enough. One number of
-   the child's genome shifts. An animal smaller than half a newborn dissolves.
+9. **It divides into equal halves** at size 1. One number of the child's
+   genome shifts. An animal smaller than half a newborn dissolves.
 
 The first animal is alone. Its three scents are the same and its table is
 blank. It drifts, drinks and divides, and its children eat each other until
@@ -112,7 +114,10 @@ means nothing.
 It has two limits. It misses small gains: in a toy sea of 800 animals, a line
 that bred 30% better went unseen. And it grows with numbers and crowding: half
 as much matter again in the same sea gave two thirds more new kinds and took
-twice as long. So compare programs that take about as long to run.
+twice as long. So compare programs that take about as long to run. Nor does it
+ask why a line breeds. When animals could swim two of their lengths in a turn,
+the count rose by a third, but they raced past all they smelled and lived by no
+sense at all. So look at how the animals live, too.
 
 ### Program size
 
@@ -144,11 +149,11 @@ Sixteen worlds of 6,000 turns take about 80 seconds, one core each. The score
 is noisy, so compare means over several seeds.
 
 No two worlds evolve the same habits. We read eight of them after 12,000
-turns. In each, some animals flee a scent that their nose knows, some chase
-prey, some shun it, and some speed up when it is near. Many of these habits
-hang on a memory cell. The habit that most animals share differs from world
-to world: in one they flee a scent, in another they speed up near prey, in a
-third they slow down while a cell is charged. Nobody wrote any of them.
+turns. In each, some animals flee a scent that their nose knows and some chase
+prey. In most, others shun it. More than half of these habits hang on a memory
+cell. The most common one was different in all eight: in one world animals flee
+a scent, in another they slow down near prey, in a third they follow a scent
+while a cell is charged. Nobody wrote any of them.
 
 Evolution goes on. In earlier programs hardly anything new arose after turn
 6,000. In time everyone wore a skin that no mouth suited. Nobody died, so
@@ -157,7 +162,7 @@ swimming keeps matter moving.
 
 The price is in the senses. The first program gave its founders ready-made
 signals and instincts, and its animals leaned harder on them: wits were 357
-there and are about 100 here. And a nose that must learn whom to fear
+there and are about 80 here. And a nose that must learn whom to fear
 makes for fewer escapes than a ready-made sense of danger.
 
 `score --vs` cannot build a program older than this revision, because the
@@ -197,6 +202,7 @@ animals of one world live by different habits.
 | Swimming that costs more for a longer body | Nothing lost. One price for all does as well |
 | Water as prey without a scent | Variety tripled |
 | A pool of founders, a limit on turning, headings with a roll | Nothing lost |
+| Units foreign to the animals | An animal divided at size 4 and swam two thirds of its length in a turn. With both set to 1, new kinds rose by a third and late ones more than doubled. But variety fell by a third, and wits from 96 to 79 |
 | Skins and mouths that the brain changes from moment to moment | They faked variety: of 35 ways to smell and eat, 8 were left when all were calm. Scents for life give 20 |
 | A sense of whom one tempts | A free nose, which can learn to know hunters, prey or kin, gave late kinds 12 for 5, variety 20 for 12 and ways to move 4.6 for 3.0. But wits fell from 193 to 74 |
 
@@ -218,7 +224,13 @@ that counts the hunter's size, speed that grows with length, bites as hard as
 the animal swims, bites at everyone within reach, wants that set the speed,
 mutations of a whole row or with rare great leaps, a copy of the parent's
 memory for the child, a greatest age, a chance of dying, waste in bites, and
-drinking only the water one swims through.
+drinking only the water one swims through, scents that fade as a plain inverse
+square, which stalled evolution, and following the sum of all one smells
+instead of one neighbor, which made animals behave alike.
+
+The numbers that are left trade one good for another. Senses that reach
+farther breed more new kinds, but fewer wits and habits. Slimmer bodies give
+more variety and fewer wits. None gave both, so we kept round ones.
 
 An earlier version of this record said that a wheel of scents beats three free
 odors. That held only while no scent was a color like any other. It also said
@@ -237,6 +249,9 @@ that half of all descendants depend on memory. The loss was two fifths.
 | Scents for life | 1–16 | 6,000 | 120.5 ± 2.5 | 30 | 8,658 | No blooms, no spreading odors, scents for life, a free nose, a full table of weights. 8,677 alive, 12.1 late |
 | Scents for life, twice as long | 1–8 | 12,000 | 152.6 ± 6.2 | 32 | 8,658 | 16.0 late |
 | Scents for life, four times as long | 1–8 | 24,000 | 188.8 ± 7.4 | 30 | 8,658 | 23.1 late, so new kinds keep coming |
+| Animals as the unit | 1–16 | 6,000 | 153.8 ± 4.1 | 20 | 8,608 | The same laws with one number fewer. 8,758 alive, 29.4 late |
+| Animals as the unit, twice as long | 1–8 | 12,000 | 210.4 ± 10.7 | 18 | 8,608 | 37.8 late |
+| Animals as the unit, four times as long | 1–8 | 24,000 | 270.9 ± 6.9 | 23 | 8,608 | 52.0 late |
 
 ### Log under the first count
 

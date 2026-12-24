@@ -3,7 +3,7 @@ use crate::World;
 use kernel::Vec3;
 
 const FUSSINESS: f32 = 20.0;
-const FEEL: f32 = 6.0;
+const FEEL: f32 = 4.0;
 
 pub fn fit(organ: Vec3, skin: Vec3) -> f32 {
     1.0 / (1.0 + FUSSINESS * organ.distance_squared(skin))

@@ -39,7 +39,7 @@ pub(crate) fn make_organism(
         generation: 0,
         age_turns: 0,
         facing,
-        energy: 0.5 * size * RIPE,
+        energy: 0.5 * size,
         reproductions_count: 0,
         genome: genome(&[(Sense::Always, Action::Thrust, thrust)]),
         life: Life::default(),

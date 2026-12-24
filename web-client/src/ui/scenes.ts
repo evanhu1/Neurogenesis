@@ -1,12 +1,12 @@
 import type { WorldSnapshot } from '../types';
 import { apart, crowd } from '../world';
-import { int, percent } from './format';
+import { int, num, percent } from './format';
 import { harm, intentOf, livingOf } from './intent';
 
 export type Scene = { star: number; says: string };
 
-const CLOSE = 5;
-const PLACE = 6;
+const CLOSE = 3;
+const PLACE = 4;
 const CROWD = 5;
 const YOUNG = 10;
 const SHYEST = 50;
@@ -39,7 +39,7 @@ function hunt(world: WorldSnapshot): Scene | undefined {
   const best = top(hunters(world), (o) => o.prey / (100 + o.age_turns));
   return best && {
     star: best.id,
-    says: `A hunter at work. It has taken ${int(best.prey)} energy from prey in ${int(best.age_turns)} turns.`,
+    says: `A hunter at work. It has taken ${num(best.prey)} energy from prey in ${int(best.age_turns)} turns.`,
   };
 }
 
