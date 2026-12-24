@@ -223,7 +223,7 @@ nose, hunger and pain as senses, a child's share chosen by the parent, danger
 that counts the hunter's size, speed that grows with length, bites as hard as
 the animal swims, bites at everyone within reach, wants that set the speed,
 mutations of a whole row or with rare great leaps, a copy of the parent's
-memory for the child, a greatest age, a chance of dying, waste in bites, and
+memory for the child, a greatest age, a chance of dying, waste in bites,
 drinking only the water one swims through, scents that fade as a plain inverse
 square, which stalled evolution, and following the sum of all one smells
 instead of one neighbor, which made animals behave alike.
@@ -250,6 +250,7 @@ that half of all descendants depend on memory. The loss was two fifths.
 | Scents for life, twice as long | 1–8 | 12,000 | 152.6 ± 6.2 | 32 | 8,658 | 16.0 late |
 | Scents for life, four times as long | 1–8 | 24,000 | 188.8 ± 7.4 | 30 | 8,658 | 23.1 late, so new kinds keep coming |
 | Animals as the unit | 1–16 | 6,000 | 153.8 ± 4.1 | 20 | 8,608 | The same laws with one number fewer. 8,758 alive, 29.4 late |
+| Animals as the unit, fresh seeds | 31–38 | 6,000 | 152.6 ± 6.8 | 23 | 8,608 | 31.9 late. The program before it gave 120.8 ± 3.9 and 10.5 late on these seeds |
 | Animals as the unit, twice as long | 1–8 | 12,000 | 210.4 ± 10.7 | 18 | 8,608 | 37.8 late |
 | Animals as the unit, four times as long | 1–8 | 24,000 | 270.9 ± 6.9 | 23 | 8,608 | 52.0 late |
 
