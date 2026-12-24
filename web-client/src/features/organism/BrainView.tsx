@@ -9,9 +9,9 @@ type Side = { names: readonly string[]; values: Record<string, number>; x: numbe
 
 function Picture({ organism, width, height, margin, numbers }: { organism: OrganismState } & Size) {
   const { id, senses, drives, links } = organism;
-  const level = (names: readonly string[], name: string) => (height * (names.indexOf(name) + 0.5)) / names.length;
+  const level = (name: string) => (height * (ACTIONS.findIndex((action) => action.endsWith(name)) + 0.5)) / ACTIONS.length;
   const side = ({ names, values, x, toward }: Side) => names.map((name) => (
-    <g key={name} transform={`translate(${x} ${level(names, name)})`}>
+    <g key={name} transform={`translate(${x} ${level(name)})`}>
       <circle r="5" className="fill-hull" />
       <circle r="5" strokeWidth="1.5" style={{ color: CUE_COLORS[name as Cue] }}
         className="fill-current stroke-current" fillOpacity={Math.min(1, Math.abs(values[name]))} />
@@ -23,8 +23,8 @@ function Picture({ organism, width, height, margin, numbers }: { organism: Organ
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="h-full w-full text-[13px] tabular-nums text-foam" role="img" aria-label={`Brain of organism ${id}`}>
       {links.map(({ from, to, weight }, i) => {
-        const [x, y] = [margin, level(SENSES, from)];
-        const [dx, dy] = [width - 2 * margin, level(ACTIONS, to) - y];
+        const [x, y] = [margin, level(from)];
+        const [dx, dy] = [width - 2 * margin, level(to) - y];
         const along = 0.2 + 0.15 * (i % 5);
         return (
           <g key={from + to} className={weight < 0 ? 'text-ember' : 'text-foam'}>

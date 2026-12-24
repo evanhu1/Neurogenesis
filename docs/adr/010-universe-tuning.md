@@ -1,6 +1,6 @@
 # ADR 010 · Tune the universe as a program
 
-**Status** Accepted on 2026-12-22, revised on 2026-12-23
+**Status** Accepted on 2026-12-22, revised on 2026-12-24
 
 ## Context
 
@@ -11,8 +11,8 @@ program to edit, a measure of richness and a measure of size.
 
 The first program grew to 146,677 bytes by adding a rule for each behavior we
 hoped to see: sunburn, stamina, swarms, courtship, learning. Most of those
-rules did nothing or did harm. Today's program has 8,608 bytes and breeds
-33 times as many new kinds.
+rules did nothing or did harm. Today's program has 8,531 bytes and breeds
+44 times as many new kinds.
 
 ## Decision
 
@@ -117,7 +117,8 @@ as much matter again in the same sea gave two thirds more new kinds and took
 twice as long. So compare programs that take about as long to run. Nor does it
 ask why a line breeds. When animals could swim two of their lengths in a turn,
 the count rose by a third, but they raced past all they smelled and lived by no
-sense at all. So look at how the animals live, too.
+sense at all. And without memory the count rises by a quarter, while every
+animal moves alike. So look at how the animals live, too.
 
 ### Program size
 
@@ -149,20 +150,22 @@ Sixteen worlds of 6,000 turns take about 80 seconds, one core each. The score
 is noisy, so compare means over several seeds.
 
 No two worlds evolve the same habits. We read eight of them after 12,000
-turns. In each, some animals flee a scent that their nose knows and some chase
-prey. In most, others shun it. More than half of these habits hang on a memory
-cell. The most common one was different in all eight: in one world animals flee
-a scent, in another they slow down near prey, in a third they follow a scent
-while a cell is charged. Nobody wrote any of them.
+turns. In each, some animals chase prey and some shun it, some follow a scent
+that their nose knows and some flee it. Two thirds of these habits hang on a
+memory cell. The most common one differs. In three worlds it is to chase prey,
+in one of them only while a cell is charged. In two it is to follow a scent
+while a cell is charged. In the others it is to flee a scent, to speed up near
+one, or to shun prey while a cell is charged. Nobody wrote any of them.
 
-Evolution goes on. In earlier programs hardly anything new arose after turn
-6,000. In time everyone wore a skin that no mouth suited. Nobody died, so
-nobody could be born, for the living held nearly all matter. A cost of
-swimming keeps matter moving.
+Evolution goes on. A world has bred 203 new kinds by turn 6,000, 387 by turn
+24,000 and 555 by turn 48,000. In earlier programs hardly anything new arose
+after turn 6,000. In time everyone wore a skin that no mouth suited. Nobody
+died, so nobody could be born, for the living held nearly all matter. Now the
+smallest dissolve and swimming costs energy, and matter keeps moving.
 
 The price is in the senses. The first program gave its founders ready-made
 signals and instincts, and its animals leaned harder on them: wits were 357
-there and are about 80 here. And a nose that must learn whom to fear
+there and are about 65 here. And a nose that must learn whom to fear
 makes for fewer escapes than a ready-made sense of danger.
 
 `score --vs` cannot build a program older than this revision, because the
@@ -202,18 +205,24 @@ animals of one world live by different habits.
 | Swimming that costs more for a longer body | Nothing lost. One price for all does as well |
 | Water as prey without a scent | Variety tripled |
 | A pool of founders, a limit on turning, headings with a roll | Nothing lost |
+| A bite that reaches farther the longer the animal | On 16 fresh seeds new kinds rose from 214 to 275 in 12,000 turns, and animals chased their prey twice as much. But wits fell from 86 to 65, and the one in five that lived on water alone are gone |
+| A constant among the senses | New kinds rose again, to 317, and nothing else moved clearly. A memory cell can hold a constant when an animal needs one |
 | Units foreign to the animals | An animal divided at size 4 and swam two thirds of its length in a turn. With both set to 1, new kinds rose by a third and late ones more than doubled. But variety fell by a third, and wits from 96 to 79 |
 | Skins and mouths that the brain changes from moment to moment | They faked variety: of 35 ways to smell and eat, 8 were left when all were calm. Scents for life give 20 |
 | A sense of whom one tempts | A free nose, which can learn to know hunters, prey or kin, gave late kinds 12 for 5, variety 20 for 12 and ways to move 4.6 for 3.0. But wits fell from 193 to 74 |
 
 | Kept | Without it |
 | --- | --- |
-| A cost of swimming | Evolution stalled by turn 6,000 |
-| Limits to a scent | Skins fled from mouths without end. Nobody bit, nine in ten stood still, and wits fell from 80 to 1 |
-| A choice of speed | Variety fell by a fifth, and ways by 31 of 90 |
-| Four cells of memory | New kinds fell from 96 to 55, and ways from 41 to 8. Eight cells gave more kinds but halved variety |
-| A least size | New kinds fell from 96 to 73 |
-| Closeness in what is felt | Wits fell by 29 and ways by 13 |
+| A surface that grows more slowly than size | New kinds fell from 315 to 245 and late ones from 88 to 48, though variety rose by a fifth |
+| A cost of swimming | Nearly all swam at full speed all the time, and none lived mostly on water, where 38 in 100 do. Late kinds fell by a quarter |
+| A choice of speed | Wits fell from 65 to 42, and ways from 44 to 30 |
+| Four cells of memory | Ways fell from 44 to 4: all moved alike. Eight cells gave more kinds but halved variety |
+| A nose | Wits fell from 65 to 51, and ways from 44 to 32 |
+| A mouth that suits few skins | New kinds fell by five sixths. All smelled alike |
+| Bites | New kinds fell from 190 to 14 |
+| A least size | The starving never died. They filled the sea, and new kinds fell by four fifths |
+| Closeness in what is felt | New kinds fell by four fifths, and wits from 83 to 10 |
+| Limits to a scent | Skins fled from mouths without end. Nobody bit, nine in ten stood still, and wits fell from 83 to 3 |
 | Swimming unless told otherwise | Blank animals at rest cost half the new kinds |
 | Bodies that cannot overlap | Fewer new kinds and less variety |
 
@@ -225,8 +234,10 @@ the animal swims, bites at everyone within reach, wants that set the speed,
 mutations of a whole row or with rare great leaps, a copy of the parent's
 memory for the child, a greatest age, a chance of dying, waste in bites,
 drinking only the water one swims through, scents that fade as a plain inverse
-square, which stalled evolution, and following the sum of all one smells
-instead of one neighbor, which made animals behave alike.
+square, which stalled evolution, following the sum of all one smells instead of
+one neighbor, which made animals behave alike, and eating from afar, the more
+the closer, which doubled the new kinds but halved variety and left the senses
+idle.
 
 The numbers that are left trade one good for another. Senses that reach
 farther breed more new kinds, but fewer wits and habits. Slimmer bodies give
@@ -253,6 +264,12 @@ that half of all descendants depend on memory. The loss was two fifths.
 | Animals as the unit, fresh seeds | 31–38 | 6,000 | 152.6 ± 6.8 | 23 | 8,608 | 31.9 late. The program before it gave 120.8 ± 3.9 and 10.5 late on these seeds |
 | Animals as the unit, twice as long | 1–8 | 12,000 | 210.4 ± 10.7 | 18 | 8,608 | 37.8 late |
 | Animals as the unit, four times as long | 1–8 | 24,000 | 270.9 ± 6.9 | 23 | 8,608 | 52.0 late |
+| Animals as the unit, eight times as long | 1–8 | 48,000 | 341.6 ± 9.0 | 24 | 8,608 | 67.1 late |
+| One reach for all | 1–16 | 6,000 | 203.4 ± 5.3 | 22 | 8,531 | Every bite reaches one unit, and the brain senses no constant. 8,405 alive, 58.3 late |
+| One reach for all, fresh seeds | 41–48 | 6,000 | 198.0 ± 10.3 | 23 | 8,531 | 54.1 late. The program before it gave 152.4 ± 8.6 and 33.8 late on these seeds |
+| One reach for all, twice as long | 1–8 | 12,000 | 292.5 ± 11.3 | 26 | 8,531 | 80.6 late |
+| One reach for all, four times as long | 1–8 | 24,000 | 386.9 ± 15.6 | 21 | 8,531 | 83.5 late |
+| One reach for all, eight times as long | 1–8 | 48,000 | 554.5 ± 18.1 | 25 | 8,531 | 166.2 late |
 
 ### Log under the first count
 

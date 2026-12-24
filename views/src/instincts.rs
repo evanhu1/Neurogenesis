@@ -2,7 +2,6 @@ use crate::genes::{links, Link};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
-use universe::parts::{Action, Sense};
 use universe::OrganismState;
 
 const STRONG: f32 = 0.3;
@@ -17,37 +16,34 @@ struct Instinct {
 impl fmt::Display for Instinct {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Link { from, to, weight } = self.link;
-        write!(f, "{}{}", response(to, weight > 0.0), moment(from))
+        let (response, moment) = (response(&name(to), weight > 0.0), moment(&name(from)));
+        write!(f, "{response} when {moment}")
     }
 }
 
-fn response(to: Action, more: bool) -> &'static str {
-    match (to, more) {
-        (Action::WantPrey, true) => "chases prey",
-        (Action::WantPrey, false) => "shuns prey",
-        (Action::WantScent, true) => "follows the scent it knows",
-        (Action::WantScent, false) => "flees the scent it knows",
-        (Action::Thrust, true) => "speeds up",
-        (Action::Thrust, false) => "slows down",
-        (Action::Cell1, true) => "charges cell 1",
-        (Action::Cell1, false) => "drains cell 1",
-        (Action::Cell2, true) => "charges cell 2",
-        (Action::Cell2, false) => "drains cell 2",
-        (Action::Cell3, true) => "charges cell 3",
-        (Action::Cell3, false) => "drains cell 3",
-        (Action::Cell4, true) => "charges cell 4",
-        (Action::Cell4, false) => "drains cell 4",
-    }
+fn name(part: impl fmt::Debug) -> String {
+    format!("{part:?}").replace("Cell", "cell ")
 }
 
-fn moment(from: Sense) -> &'static str {
+fn response(to: &str, more: bool) -> String {
+    let says = match (to, more) {
+        ("WantPrey", true) => "chases prey",
+        ("WantPrey", false) => "shuns prey",
+        ("WantScent", true) => "follows the scent it knows",
+        ("WantScent", false) => "flees the scent it knows",
+        ("Thrust", true) => "speeds up",
+        ("Thrust", false) => "slows down",
+        (cell, true) => return format!("charges {cell}"),
+        (cell, false) => return format!("drains {cell}"),
+    };
+    says.to_string()
+}
+
+fn moment(from: &str) -> String {
     match from {
-        Sense::Prey => " when prey is near",
-        Sense::Scent => " when the scent it knows is near",
-        Sense::Cell1 => " when cell 1 is charged",
-        Sense::Cell2 => " when cell 2 is charged",
-        Sense::Cell3 => " when cell 3 is charged",
-        Sense::Cell4 => " when cell 4 is charged",
+        "Prey" => "prey is near".to_string(),
+        "Scent" => "the scent it knows is near".to_string(),
+        cell => format!("{cell} is charged"),
     }
 }
 
