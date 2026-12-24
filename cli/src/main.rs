@@ -57,7 +57,7 @@ fn species_help() -> String {
          scent it eats best, and its nose the scent it knows. Drinkers take at least four fifths of\n\
          their energy from the water, hunters from prey, and omnivores mix the two. Under each\n\
          species stand its instincts, the strong links from a sense to an action, with the share of\n\
-         members that have each one and its mean weight. One without a `when` always holds.\n\n{}",
+         members that have each one and its mean weight.\n\n{}",
         filter_help()
     )
 }

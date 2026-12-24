@@ -21,8 +21,8 @@ pub(crate) fn genome(weights: &[(Sense, Action, f32)]) -> Genome {
 
 pub(crate) fn test_genome(weights: &[f32]) -> Genome {
     let weights = weights.iter().zip(Action::VARIANTS);
-    let always = weights.map(|(&weight, &to)| (Sense::Always, to, weight));
-    genome(&always.collect::<Vec<_>>())
+    let links = weights.map(|(&weight, &to)| (Sense::Cell1, to, weight));
+    genome(&links.collect::<Vec<_>>())
 }
 
 pub(crate) fn make_organism(
@@ -33,6 +33,8 @@ pub(crate) fn make_organism(
     size: f32,
 ) -> OrganismState {
     let thrust = if wants_move { 1.0 } else { -1.0 };
+    let mut life = Life::default();
+    life.drives[Action::Cell1 as usize] = 1.0;
     OrganismState {
         id: OrganismId(id),
         position,
@@ -41,8 +43,11 @@ pub(crate) fn make_organism(
         facing,
         energy: 0.5 * size,
         reproductions_count: 0,
-        genome: genome(&[(Sense::Always, Action::Thrust, thrust)]),
-        life: Life::default(),
+        genome: genome(&[
+            (Sense::Cell1, Action::Thrust, thrust),
+            (Sense::Cell1, Action::Cell1, 1.0),
+        ]),
+        life,
     }
 }
 

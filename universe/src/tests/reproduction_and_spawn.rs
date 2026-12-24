@@ -29,7 +29,6 @@ fn reproduction_offspring_behavior_starts_from_genome_not_parent_runtime_state()
     let mut sim = Simulation::new(test_config(8), 31).expect("simulation should initialize");
     let mut parent = make_organism(0, Vec3::new(3.0, 3.0, 0.0), FORWARD, true, 2.0);
     parent.genome = genome(&[
-        (Sense::Always, Action::Thrust, 4.0),
         (Sense::Cell1, Action::Thrust, -1e3),
         (Sense::Cell1, Action::Cell1, 1.0),
     ]);

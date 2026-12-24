@@ -31,12 +31,12 @@ pub(crate) fn run_turn(world: &mut World, matter: f32) {
 
 fn feed(world: &mut World, index: usize, dissolved: &mut f32) {
     let o = &world.organisms()[index];
-    let (length, mouth) = (o.energy.cbrt(), o.genome.mouth);
-    let surface = length.powi(2);
+    let mouth = o.genome.mouth;
+    let surface = o.energy.cbrt().powi(2);
     let drunk = surface * *dissolved / world.width().powi(3);
     let spent = SWIMMING * o.life.thrust();
     *dissolved += spent - drunk;
-    let near = |prey: &usize| world.way(index, *prey).length() < length;
+    let near = |prey: &usize| world.way(index, *prey).length() < 1.0;
     let prey = o.life.prey.filter(near);
     let bitten = prey.map_or(0.0, |prey| {
         let prey = &mut world.organisms_mut()[prey];

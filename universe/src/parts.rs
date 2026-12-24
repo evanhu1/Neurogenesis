@@ -6,7 +6,6 @@ use strum::VariantArray;
 pub enum Sense {
     Prey,
     Scent,
-    Always,
     Cell1,
     Cell2,
     Cell3,

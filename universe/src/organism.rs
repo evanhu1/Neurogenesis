@@ -22,7 +22,6 @@ pub(crate) fn think(index: usize, world: &World) -> Life {
             }
         }
     });
-    senses[Sense::Always as usize] = 1.0;
     let cells = &o.life.drives[Action::Cell1 as usize..];
     for (cell, was) in senses[Sense::Cell1 as usize..].iter_mut().zip(cells) {
         *cell = was.clamp(-1.0, 1.0);

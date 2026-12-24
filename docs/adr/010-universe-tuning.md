@@ -33,13 +33,13 @@ program in place and let Git hold the variants.
 
 The universe is open water that wraps in all three directions. It has no
 floor, surface, sun, weather or places. It is measured in animals: one divides
-at size 1, is then one unit long, and swims at most one unit in a turn. It has
+at size 1, and one unit is as far as it can bite, or swim in a turn. It has
 nine laws.
 
 1. **Matter is conserved.** It is dissolved or alive, and what is dissolved
    is spread evenly.
-2. **An animal is matter with a genome.** Its size is its energy, its length
-   the cube root of that, its surface the square of its length.
+2. **An animal is matter with a genome.** Its size is its energy. Its surface
+   grows more slowly, as the size to the power of two thirds.
 3. **It has three scents for life:** the one its skin gives off, the one its
    mouth suits and the one its nose knows. A scent is three numbers from 0
    to 1.
@@ -47,13 +47,13 @@ nine laws.
 5. **It feels two neighbors:** the one whose skin best suits its mouth and the
    one whose skin best suits its nose. Both count for more the closer they
    are.
-6. **It bites the first of them** once within its own length. It takes a
-   share of its own surface, more the better that skin suits its mouth.
+6. **It bites the first of them** once within one unit. It takes a share of
+   its own surface, more the better that skin suits its mouth.
 7. **Swimming costs energy**, more the faster, and the same for every size.
 8. **Its brain is a table of weights** from every sense to every action. It
-   senses how strongly each of the two is felt, a constant, and four cells.
-   It sets how strongly to turn to or from each of the two, how fast to swim
-   and the four cells, which it senses a turn later: its memory.
+   senses how strongly each of the two is felt, and four cells. It sets how
+   strongly to turn to or from each of the two, how fast to swim and the four
+   cells, which it senses a turn later: its memory.
 9. **It divides into equal halves** at size 1. One number of the child's
    genome shifts. An animal smaller than half a newborn dissolves.
 

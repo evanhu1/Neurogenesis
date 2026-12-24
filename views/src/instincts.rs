@@ -44,7 +44,6 @@ fn moment(from: Sense) -> &'static str {
     match from {
         Sense::Prey => " when prey is near",
         Sense::Scent => " when the scent it knows is near",
-        Sense::Always => "",
         Sense::Cell1 => " when cell 1 is charged",
         Sense::Cell2 => " when cell 2 is charged",
         Sense::Cell3 => " when cell 3 is charged",

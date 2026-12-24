@@ -86,7 +86,7 @@ fn attack_only_interacts_with_organisms_and_kills_on_success() {
     let cfg = test_config(5);
     let mut sim = Simulation::new(cfg, 205).expect("simulation should initialize");
     let predator = make_organism(0, Vec3::new(1.0, 1.0, 0.0), FORWARD, false, 10.0);
-    let prey = make_organism(1, Vec3::new(2.0, 1.0, 0.0), FORWARD, false, 0.6);
+    let prey = make_organism(1, Vec3::new(1.8, 1.0, 0.0), FORWARD, false, 0.6);
     configure_sim(&mut sim, vec![predator, prey]);
 
     let delta = tick_once(&mut sim);

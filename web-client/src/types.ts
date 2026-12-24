@@ -4,7 +4,7 @@ export type OrganismId = number;
 
 export const CUES = ['WantPrey', 'WantScent'] as const;
 export const CELLS = ['Cell1', 'Cell2', 'Cell3', 'Cell4'] as const;
-export const SENSES = ['Prey', 'Scent', 'Always', ...CELLS] as const;
+export const SENSES = ['Prey', 'Scent', ...CELLS] as const;
 export const ACTIONS = [...CUES, 'Thrust', ...CELLS] as const;
 
 export type Cue = (typeof CUES)[number];
