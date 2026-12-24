@@ -1,61 +1,31 @@
-use crate::parts::{Action, Drives, Sense, Senses, ACTIONS};
+use crate::parts::{Drives, Senses, ACTIONS};
+use kernel::Vec3;
+use rand::seq::IteratorRandom;
 use rand::Rng;
 use rand_distr::StandardNormal;
 use serde::{Deserialize, Serialize};
-use strum::VariantArray;
-
-const RATE: f32 = 0.3;
-const STEP: f32 = 0.15;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-pub struct Link {
-    pub from: Sense,
-    pub to: Action,
-    pub weight: f32,
-}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Genome {
-    pub links: Vec<Link>,
+    pub skin: Vec3,
+    pub mouth: Vec3,
+    pub nose: Vec3,
+    pub weights: [Senses; ACTIONS],
 }
 
 impl Genome {
     pub fn think(&self, senses: &Senses) -> Drives {
-        let mut drives = [0.0; ACTIONS];
-        for link in &self.links {
-            drives[link.to as usize] += link.weight * senses[link.from as usize];
-        }
-        drives
+        let drive = |weights: Senses| weights.iter().zip(senses).map(|(w, s)| w * s).sum();
+        self.weights.map(drive)
     }
 
     pub(crate) fn mutate(&mut self, rng: &mut impl Rng) {
-        for link in &mut self.links {
-            if happens(rng) {
-                link.weight += STEP * normal(rng);
-            }
-        }
-        if happens(rng) && !self.links.is_empty() {
-            let lost = rng.random_range(0..self.links.len());
-            self.links.swap_remove(lost);
-        }
-        if happens(rng) {
-            self.links.push(Link {
-                from: any(rng),
-                to: any(rng),
-                weight: normal(rng),
-            });
+        let scents = [&mut self.skin, &mut self.mouth, &mut self.nose];
+        let odors = scents.into_iter().flat_map(|scent| scent.as_mut());
+        let genes = odors.chain(self.weights.iter_mut().flatten());
+        *genes.choose(rng).unwrap() += rng.sample::<f32, _>(StandardNormal);
+        for scent in [&mut self.skin, &mut self.mouth, &mut self.nose] {
+            *scent = scent.clamp(Vec3::ZERO, Vec3::ONE);
         }
     }
-}
-
-fn happens(rng: &mut impl Rng) -> bool {
-    rng.random::<f32>() < RATE
-}
-
-fn any<T: VariantArray + Copy>(rng: &mut impl Rng) -> T {
-    T::VARIANTS[rng.random_range(0..T::VARIANTS.len())]
-}
-
-pub(crate) fn normal(rng: &mut impl Rng) -> f32 {
-    rng.sample(StandardNormal)
 }

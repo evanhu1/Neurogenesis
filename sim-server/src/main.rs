@@ -8,8 +8,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
+use kernel::OrganismId;
 use serde::{Deserialize, Serialize};
-use sim_server::protocol::{ApiError, OrganismDetail, WorldSnapshotView, MAX_FOUNDERS};
+use sim_server::protocol::{killed, ApiError, OrganismDetail, WorldSnapshotView, MAX_FOUNDERS};
 use std::path::PathBuf;
 use std::sync::Arc;
 use store::{worker, WorldStore};
@@ -71,6 +72,7 @@ struct HealthResponse {
 struct WorldResponse {
     name: String,
     snapshot: WorldSnapshotView,
+    killed: Vec<OrganismId>,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +81,6 @@ struct NewWorldRequest {
     seed: Option<u64>,
     #[serde(default)]
     set: Vec<String>,
-    scale: Option<[u32; 2]>,
     threads: Option<u32>,
     report_every: Option<u64>,
     #[serde(default)]
@@ -106,7 +107,7 @@ struct Cli {
         help = "Directory holding world files (`<name>.bin`)"
     )]
     world_root: PathBuf,
-    #[arg(long, help = "Bincode-encoded Genome for all founders of new worlds")]
+    #[arg(long, help = "Bincode-encoded Genome that founds every new world")]
     seed_genome_snapshot: Option<PathBuf>,
 }
 
@@ -179,7 +180,7 @@ async fn create_world(
     let writer = state.worlds.writer(&name)?;
     worker("create", move || {
         let world = writer.create(|| build_new_world(state.fixed_founder.as_deref(), seed, req))?;
-        Ok(Json(WorldResponse::new(name, &world)))
+        Ok(Json(WorldResponse::new(name, &world, Vec::new())))
     })
     .await
 }
@@ -217,7 +218,6 @@ fn build_new_world(
         seed,
         report_every,
         threads: req.threads,
-        scale: req.scale.map(|[width, population]| (width, population)),
         sets: &sets,
         founders,
         lives: false,
@@ -226,10 +226,11 @@ fn build_new_world(
 }
 
 impl WorldResponse {
-    fn new(name: String, world: &World) -> Self {
+    fn new(name: String, world: &World, killed: Vec<OrganismId>) -> Self {
         Self {
             name,
             snapshot: world.simulation().into(),
+            killed,
         }
     }
 }
@@ -253,7 +254,7 @@ async fn get_organism(
     state
         .worlds
         .read(name, "organism", move |world| {
-            OrganismDetail::lookup(world.simulation(), kernel::OrganismId(id))
+            OrganismDetail::lookup(world.simulation(), OrganismId(id))
                 .map(Json)
                 .ok_or_else(|| AppError::NotFound(format!("no live organism with id {id}")))
         })
@@ -270,11 +271,12 @@ async fn advance(
     worker(task, move || {
         let mut world = writer.open()?;
         let count = ticks(world.simulation().turn());
-        if count > 0 {
-            world.advance(count);
+        let last = (0..count).map(|_| world.tick()).last();
+        if last.is_some() {
             writer.save(&world)?;
         }
-        Ok(Json(WorldResponse::new(name, &world)))
+        let killed = last.as_ref().map(killed).unwrap_or_default();
+        Ok(Json(WorldResponse::new(name, &world, killed)))
     })
     .await
 }

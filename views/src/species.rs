@@ -4,11 +4,11 @@ use crate::output::{num, write_json};
 use crate::selection::select;
 use crate::ReadCtx;
 use anyhow::Result;
-use kernel::OrganismId;
+use kernel::{OrganismId, Vec3};
 use serde::Serialize;
 use std::fmt;
 use std::io::Write;
-use universe::{fit, hue, OrganismState};
+use universe::{fit, Genome, OrganismState};
 
 const SAMPLE: usize = 400;
 const RARE: usize = 100;
@@ -26,11 +26,13 @@ struct SpeciesView {
 struct Species {
     typical: OrganismId,
     living: usize,
-    scent: f32,
-    mouth: f32,
+    skin: Vec3,
+    mouth: Vec3,
+    nose: Vec3,
     energy: f64,
     diet: Diet,
     prey: Vec<OrganismId>,
+    known: Vec<OrganismId>,
     instincts: Vec<SharedInstinct>,
 }
 
@@ -41,44 +43,48 @@ impl Species {
         for member in members {
             diet.add(member.life.meals);
         }
-        let motors = &typical.life.motors;
-        let prey = others
-            .iter()
-            .filter(|other| fit(motors.mouth, other.color) > ALIKE);
+        let Genome {
+            skin, mouth, nose, ..
+        } = typical.genome;
+        let suited = |organ: Vec3| {
+            let suited = others.iter().filter(|o| fit(organ, o.genome.skin) > ALIKE);
+            suited.map(|o| o.id).collect()
+        };
         Self {
             typical: typical.id,
             living: members.len(),
-            scent: motors.skin,
-            mouth: motors.mouth,
+            skin,
+            mouth,
+            nose,
             energy: sum(|o| o.energy.into()) / members.len() as f64,
             diet: diet.per_100(sum(|o| o.age_turns as f64)),
-            prey: prey.map(|other| other.id).collect(),
+            prey: suited(mouth),
+            known: suited(nose),
             instincts: shared(members),
         }
     }
 }
 
-pub(super) fn degrees(angle: f32) -> f32 {
-    angle.to_degrees().rem_euclid(360.0)
-}
-
 impl fmt::Display for Species {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let [plankton, remains, prey] = self.diet.cells();
+        let [water, prey] = self.diet.cells();
         writeln!(
             f,
-            "{} {}, {} living: scent {:.0}°, mouth {:.0}°, energy {}. In 100 turns it bites plankton {plankton} times, remains {remains} times and prey {prey} times",
+            "{} {}, {} living: skin {:.1}, mouth {:.1}, nose {:.1}, energy {}. In 100 turns it takes {water} from the water and {prey} from prey",
             self.diet.living(),
             self.typical.0,
             self.living,
-            degrees(self.scent),
-            degrees(self.mouth),
+            self.skin,
+            self.mouth,
+            self.nose,
             num(self.energy),
         )?;
-        let prey = self.prey.iter().map(|id| id.0.to_string());
-        let prey: Vec<_> = prey.collect();
-        if !prey.is_empty() {
-            writeln!(f, "  its mouth fits {}", prey.join(", "))?;
+        for (organ, others) in [("mouth", &self.prey), ("nose", &self.known)] {
+            let others = others.iter().map(|id| id.0.to_string());
+            let others: Vec<_> = others.collect();
+            if !others.is_empty() {
+                writeln!(f, "  its {organ} suits {}", others.join(", "))?;
+            }
         }
         for instinct in &self.instincts {
             let (percent, weight) = (100.0 * instinct.share, num(instinct.weight));
@@ -89,8 +95,8 @@ impl fmt::Display for Species {
 }
 
 fn alike(one: &OrganismState, other: &OrganismState) -> bool {
-    let (mine, its) = (&one.life.motors, &other.life.motors);
-    fit(mine.skin, other.color) > ALIKE && fit(mine.mouth, hue(its.mouth)) > ALIKE
+    let (mine, its) = (&one.genome, &other.genome);
+    fit(mine.skin, its.skin) > ALIKE && fit(mine.mouth, its.mouth) > ALIKE
 }
 
 fn split(mut living: Vec<&OrganismState>) -> Vec<(&OrganismState, Vec<&OrganismState>)> {

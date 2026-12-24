@@ -1,6 +1,5 @@
 use crate::genes::{find_trait, Trait, TRAITS};
 use crate::output::{num, table, write_json};
-use crate::species::degrees;
 use crate::ReadCtx;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -19,12 +18,10 @@ enum Field {
     Energy,
     Age,
     Generation,
-    Plankton,
-    Remains,
+    Water,
     Prey,
     Offspring,
-    Scent,
-    Mouth,
+    Thrust,
 }
 
 impl Field {
@@ -37,27 +34,17 @@ impl Field {
             Self::Energy => o.energy as f64,
             Self::Age => o.age_turns as f64,
             Self::Generation => o.generation as f64,
-            Self::Plankton => o.life.meals.plankton.into(),
-            Self::Remains => o.life.meals.remains.into(),
+            Self::Water => o.life.meals.water.into(),
             Self::Prey => o.life.meals.prey.into(),
             Self::Offspring => o.reproductions_count as f64,
-            Self::Scent => degrees(o.life.motors.skin).floor().into(),
-            Self::Mouth => degrees(o.life.motors.mouth).floor().into(),
+            Self::Thrust => o.life.thrust().into(),
         }
     }
 
     fn decimals(self) -> usize {
         match self {
-            Self::X | Self::Y | Self::Z | Self::Energy => 2,
-            Self::Id
-            | Self::Age
-            | Self::Generation
-            | Self::Plankton
-            | Self::Remains
-            | Self::Prey
-            | Self::Offspring
-            | Self::Scent
-            | Self::Mouth => 0,
+            Self::Id | Self::Age | Self::Generation | Self::Offspring => 0,
+            _ => 2,
         }
     }
 }
@@ -96,7 +83,7 @@ impl Quantity {
     fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
         match self {
             Self::Field(field) => field.value(o),
-            Self::Trait(gene) => (gene.read)(o),
+            Self::Trait(gene) => (gene.read)(&o.genome),
             Self::Kind => ctx
                 .kinds()
                 .map_or(f64::NAN, |kinds| kinds.of(o.id.0) as f64),
@@ -135,8 +122,7 @@ const DEFAULT_FIND_FIELDS: &[Field] = &[
     Field::Energy,
     Field::Age,
     Field::Generation,
-    Field::Plankton,
-    Field::Remains,
+    Field::Water,
     Field::Prey,
     Field::Offspring,
 ];
@@ -344,7 +330,7 @@ impl Predicate {
             split_comparison_token(token, &mut flat);
         }
         if flat.is_empty() {
-            bail!("expected a filter such as 'energy > 100 and age < 50'");
+            bail!("expected a filter such as 'energy > 3 and age < 50'");
         }
         let mut iter = flat.into_iter();
 

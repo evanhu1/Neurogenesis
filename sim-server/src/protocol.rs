@@ -1,8 +1,8 @@
-use kernel::{ItemId, OrganismId, Orientation, RgbColor, Vec3};
+use kernel::{OrganismId, Vec3};
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
-use universe::parts::{Action, Cues, Drives, Meals, Motors, Senses};
-use universe::{Food, FoodKind, Genome, Simulation, TickDelta};
+use universe::parts::{Action, Cues, Drives, Meals, Senses, RIPE};
+use universe::{Genome, Simulation, TickDelta};
 use views::LiveInstinct;
 
 pub const MAX_FOUNDERS: usize = 32;
@@ -20,20 +20,20 @@ pub struct WorldOrganismState {
     pub position: Vec3,
     pub generation: u64,
     pub age_turns: u64,
-    pub facing: Orientation,
+    pub facing: Vec3,
     pub energy: f32,
-    pub bitten: f32,
+    pub wound: f32,
     #[serde(flatten)]
     pub meals: Meals,
     pub reproductions_count: u64,
+    pub skin: Vec3,
+    pub mouth: Vec3,
     #[serde(flatten)]
     pub act: Act,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Act {
-    pub scent: f32,
-    pub mouth: f32,
     pub thrust: f32,
     pub lure: Option<Action>,
     pub pull: f32,
@@ -41,16 +41,14 @@ pub struct Act {
 
 impl From<&universe::OrganismState> for Act {
     fn from(organism: &universe::OrganismState) -> Self {
-        let (life, motors) = (&organism.life, &organism.life.motors);
+        let life = &organism.life;
         let pulls = Action::VARIANTS.iter().zip(life.drives).zip(&life.cues);
         let (lure, pull) = pulls
             .map(|((&action, want), way)| (action, want * way.length()))
             .max_by(|(_, one), (_, other)| one.abs().total_cmp(&other.abs()))
             .expect("cues to follow");
         Self {
-            scent: motors.skin,
-            mouth: motors.mouth,
-            thrust: motors.thrust,
+            thrust: life.thrust(),
             lure: (pull.abs() > FAINT_PULL).then_some(lure),
             pull,
         }
@@ -67,31 +65,12 @@ impl From<&universe::OrganismState> for WorldOrganismState {
             age_turns: organism.age_turns,
             facing: organism.facing,
             energy: organism.energy,
-            bitten: life.bitten,
+            wound: life.wound,
             meals: life.meals,
             reproductions_count: organism.reproductions_count,
+            skin: organism.genome.skin,
+            mouth: organism.genome.mouth,
             act: organism.into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct FoodState {
-    pub id: ItemId,
-    pub position: Vec3,
-    pub energy: f32,
-    pub kind: FoodKind,
-    pub color: RgbColor,
-}
-
-impl From<&Food> for FoodState {
-    fn from(food: &Food) -> Self {
-        Self {
-            id: food.id,
-            position: food.position,
-            energy: food.energy,
-            kind: food.kind,
-            color: food.color,
         }
     }
 }
@@ -102,9 +81,7 @@ pub struct WorldSnapshotView {
     pub rng_seed: u64,
     pub width: f32,
     pub organism_radius: f32,
-    pub food_radius: f32,
     pub organisms: Vec<WorldOrganismState>,
-    pub foods: Vec<FoodState>,
 }
 
 impl From<&Simulation> for WorldSnapshotView {
@@ -115,9 +92,7 @@ impl From<&Simulation> for WorldSnapshotView {
             rng_seed: sim.seed(),
             width: sim.world().width(),
             organism_radius: kernel::ORGANISM_RADIUS,
-            food_radius: kernel::ITEM_RADIUS,
             organisms: organisms.collect(),
-            foods: sim.items().iter().map(FoodState::from).collect(),
         }
     }
 }
@@ -126,15 +101,12 @@ impl From<&Simulation> for WorldSnapshotView {
 pub struct Vitals(
     OrganismId,
     Vec3,
-    Orientation,
+    Vec3,
     f32,
     f32,
-    u32,
-    u32,
-    u32,
+    f32,
+    f32,
     u64,
-    f32,
-    f32,
     f32,
     Option<Action>,
     f32,
@@ -149,13 +121,10 @@ impl From<&universe::OrganismState> for Vitals {
             organism.position,
             organism.facing,
             organism.energy,
-            life.bitten,
-            life.meals.plankton,
-            life.meals.remains,
+            life.wound,
+            life.meals.water,
             life.meals.prey,
             organism.reproductions_count,
-            act.scent,
-            act.mouth,
             act.thrust,
             act.lure,
             act.pull,
@@ -168,9 +137,12 @@ pub struct TickDeltaView {
     pub turn: u64,
     pub vitals: Vec<Vitals>,
     pub spawned: Vec<WorldOrganismState>,
-    pub food_removed: Vec<ItemId>,
-    pub food_spawned: Vec<FoodState>,
-    pub food_energies: Vec<f32>,
+    pub killed: Vec<OrganismId>,
+}
+
+pub fn killed(delta: &TickDelta) -> Vec<OrganismId> {
+    let killed = delta.deaths.iter().filter(|o| o.life.wound > 0.0);
+    killed.map(|o| o.id).collect()
 }
 
 impl TickDeltaView {
@@ -180,9 +152,7 @@ impl TickDeltaView {
             turn: delta.turn,
             vitals: sim.organisms().iter().map(Vitals::from).collect(),
             spawned: newborns.map(WorldOrganismState::from).collect(),
-            food_removed: delta.items_removed,
-            food_spawned: delta.items_added.iter().map(FoodState::from).collect(),
-            food_energies: sim.items().iter().map(|food| food.energy).collect(),
+            killed: killed(&delta),
         }
     }
 }
@@ -217,7 +187,7 @@ pub struct TraitValue {
 pub struct OrganismState {
     #[serde(flatten)]
     pub body: WorldOrganismState,
-    pub motors: Motors,
+    pub ripe: f32,
     pub cues: Cues,
     pub senses: Senses,
     pub drives: Drives,
@@ -229,13 +199,13 @@ pub struct OrganismState {
 impl From<&universe::OrganismState> for OrganismState {
     fn from(organism: &universe::OrganismState) -> Self {
         let (life, genome) = (&organism.life, &organism.genome);
-        let traits = views::traits(organism).map(|(name, value)| TraitValue {
+        let traits = views::traits(genome).map(|(name, value)| TraitValue {
             name: name.to_owned(),
             value,
         });
         Self {
             body: organism.into(),
-            motors: life.motors,
+            ripe: RIPE,
             cues: life.cues,
             senses: life.senses,
             drives: life.drives,

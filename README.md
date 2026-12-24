@@ -22,9 +22,8 @@ and its reasons in an ADR.
 ## Consequences
 
 NeuroGenesis simulates small animals in a continuous three-dimensional sea.
-The first ones have no instincts at all. Mutation, birth and death turn them
-into kinds that follow scents, hunt each other, remember danger and disguise
-themselves from it.
+The first one has no instincts at all. Mutation, birth and death turn its
+descendants into many kinds, each with its own skin, mouth, nose and habits.
 A population that goes extinct stays extinct.
 
 For the command line:

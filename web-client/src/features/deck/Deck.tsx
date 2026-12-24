@@ -54,7 +54,7 @@ export function Deck({ world }: { world: WorldController }) {
       </form>
       <div className="ml-auto shrink-0 text-right">
         <div className="text-base font-semibold tabular-nums">Turn {int(snapshot?.turn)}</div>
-        <div className="text-xs tabular-nums text-mist">{int(snapshot?.organisms.length)} organisms</div>
+        <div className="text-xs tabular-nums text-mist">{int(snapshot?.organisms.length)} alive</div>
       </div>
     </footer>
   );

@@ -7,8 +7,8 @@ The workspace contains the following components.
 - `kernel/` holds what every universe shares: periodic 3D space, bodies, time,
   births, deaths, saving, threads and the count of new kinds.
   It knows no biology.
-- `universe/` is the universe program: its water, blooms, animals, genome and
-  turn order. `parts.rs` names what tools may read.
+- `universe/` is the universe program: its laws, animals and genome.
+  `parts.rs` names what tools may read.
 - `metrics/` and `views/` share metric calculations, file I/O and presentation.
 - `cli/` is the sole headless research interface: run, read and score worlds.
 - `sim-server/` serves worlds over HTTP and WebSockets using Axum.
@@ -77,11 +77,10 @@ records into ignored artifact directories.
 
 - **Determinism**: fixed config + seed = identical results. All tie-breaking
   uses organism ID ordering; every random draw comes from a generator keyed by
-  the seed and a turn, organism ID or bloom number. Any change to turn logic
-  must preserve determinism.
+  the seed and the turn. Any change to turn logic must preserve determinism.
 - **Canonical tick execution order** lives in
   `universe/src/turn.rs::run_turn` — treat that as the source of
   truth for phase ordering.
-- The food-ecology policy belongs to `universe`; only its documented
-  thresholds can be set with `--set`.
+- The laws of life belong to `universe`; only its documented settings can be
+  changed with `--set`.
 - No species registry / speciation in the kernel or the universe.

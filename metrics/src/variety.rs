@@ -1,22 +1,20 @@
-use kernel::RgbColor;
-use universe::{hue, OrganismState};
+use kernel::Vec3;
+use universe::OrganismState;
 
 const SAMPLE: usize = 1_000;
 const APART: f32 = 0.3;
 
-fn likeness(one: RgbColor, other: RgbColor) -> f64 {
-    let apart = (one.r - other.r).abs() + (one.g - other.g).abs() + (one.b - other.b).abs();
+fn likeness(one: Vec3, other: Vec3) -> f64 {
+    let apart = (one - other).abs().element_sum();
     1.0 / (1.0 + f64::from(apart / APART).powi(2))
 }
 
 pub fn variety(living: &[OrganismState]) -> f64 {
     let sample = living.iter().step_by(living.len().div_ceil(SAMPLE).max(1));
-    let ways: Vec<_> = sample
-        .map(|o| (o.color, hue(o.life.motors.mouth)))
-        .collect();
-    let alike = |&(scent, mouth): &(RgbColor, RgbColor)| {
+    let ways: Vec<_> = sample.map(|o| (o.genome.skin, o.genome.mouth)).collect();
+    let alike = |&(skin, mouth): &(Vec3, Vec3)| {
         let ways = ways.iter();
-        ways.map(|way| likeness(scent, way.0) * likeness(mouth, way.1))
+        ways.map(|way| likeness(skin, way.0) * likeness(mouth, way.1))
             .sum::<f64>()
     };
     let pairs = (ways.len() * ways.len()) as f64;

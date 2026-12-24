@@ -155,13 +155,12 @@ pub fn kinds(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         })
         .collect();
     let header = [
-        "kind", "from", "born", "births", "expected", "members", "living", "plankton", "remains",
-        "prey",
+        "kind", "from", "born", "births", "expected", "members", "living", "water", "prey",
     ];
     table(out, &header, &rows)?;
     writeln!(
         out,
-        "plankton, remains and prey are bites per 100 turns of life. births and expected cover the line that proved the kind."
+        "water and prey are the energy taken from each in 100 turns of life. births and expected cover the line that proved the kind."
     )?;
 
     writeln!(out, "\nmean population of each kind, by turn")?;

@@ -32,8 +32,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Owner | Depends on | Responsibilities and lifetime |
 | --- | --- | --- |
-| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, items, checkpoints, setting overrides and the count of new kinds. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
-| [`universe`](../../universe/) | kernel | The universe program: its water, blooms, animals, genome and turn order. Owns its constants and RNG. `parts` names what the tools may read. |
+| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, checkpoints, setting overrides and the count of new kinds. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
+| [`universe`](../../universe/) | kernel | The universe program: its laws, animals and genome. Owns its constants and RNG. `parts` names what the tools may read. |
 | [`metrics`](../../metrics/) | kernel, universe | Ledger, exposure counts, follow-up cohorts, intervals, pooled scorecard and the record of past lives. Observations never consume simulation randomness. |
 | [`views`](../../views/) | kernel, metrics, universe | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
 | [`cli`](../../cli/) | kernel, metrics, universe, views | Run and read world files, score universe programs in parallel, build other programs to compare, and keep the score log. |
@@ -46,9 +46,9 @@ Cargo rejects crate cycles. Browser edges include type imports.
 - World creation resolves settings before spawning founders. A fixed server
   genome and browser-supplied founders are mutually exclusive. Newborns
   receive inherited genes and fresh runtime state.
-- All animals sense and decide on the same state. Bites, deaths, births and
-  moves then commit in ID order. They precede age, delta production and
-  observation. Preserve ordering across worker counts.
+- All animals sense and decide on the same state. Each then feeds, moves and
+  divides in ID order, and the dead leave at the end. This precedes age, delta
+  production and observation. Preserve ordering across worker counts.
 - The CLI and the server share one world file format.
   One file holds a world and its history and is replaced atomically.
   Mutations have no automatic retries. The CLI writes errors to

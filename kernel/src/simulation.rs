@@ -1,5 +1,5 @@
 use crate::world::check_width;
-use crate::{DeltaOf, Item, OrganismId, OrganismOf, Universe, World};
+use crate::{DeltaOf, OrganismId, OrganismOf, Universe, World};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -26,7 +26,6 @@ pub struct Simulation<U: Universe> {
     universe: U,
     founders: Vec<U::Genome>,
     world: World<U>,
-    scaled: bool,
     threads: u32,
     #[serde(skip)]
     pool: OnceLock<Arc<ThreadPool>>,
@@ -49,7 +48,6 @@ impl<U: Universe> Simulation<U> {
             universe,
             founders,
             world,
-            scaled: false,
             threads: DEFAULT_THREADS,
             pool: OnceLock::new(),
         })
@@ -147,14 +145,6 @@ impl<U: Universe> Simulation<U> {
         self.pool = OnceLock::new();
     }
 
-    pub fn scaled(&self) -> bool {
-        self.scaled
-    }
-
-    pub fn set_scaled(&mut self, scaled: bool) {
-        self.scaled = scaled;
-    }
-
     pub fn seed(&self) -> u64 {
         self.world.seed()
     }
@@ -171,10 +161,6 @@ impl<U: Universe> Simulation<U> {
         let index = self.world.organism_index(id)?;
         Some(&self.world.organisms()[index])
     }
-
-    pub fn items(&self) -> &[Item<U::Kind>] {
-        self.world.items()
-    }
 }
 
 fn begin<U: Universe>(
@@ -187,5 +173,11 @@ fn begin<U: Universe>(
     check_width(width).map_err(SimError::InvalidUniverse)?;
     let mut world = World::new(width, seed);
     let universe = U::start(settings, founders, &mut world);
+    if world.organisms().len() < founders.len() {
+        return Err(SimError::InvalidUniverse(format!(
+            "{} founders do not fit in a world {width} wide",
+            founders.len()
+        )));
+    }
     Ok((universe, world))
 }

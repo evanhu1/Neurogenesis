@@ -26,7 +26,7 @@ and guards file operations with a single activity state.
 The connection belongs to the running and pausing states. A close without
 an acknowledgement leaves the prior saved revision intact. A focused HTTP
 response must belong to the current selection and snapshot. The normalized
-organism and its motor commands always travel together.
+organism and its latest acts always travel together.
 
 `world.ts` owns the transition between complete snapshots and the binary
 search over ordered IDs. The session feeds the display every tick. Only
@@ -42,7 +42,7 @@ While the camera follows an organism, the session compares each turn with the
 last and keeps a diary of what the organism did. The latest entry floats
 beneath it. When it dies, an epitaph says how. The tour searches the current
 turn for scenes worth watching: a chase, a hunter at work, a fresh wound, a
-crowd, an animal on a scent, a birth, the largest animal and the oldest.
+crowd, a birth and the oldest animal.
 Diary and tour read only what the stream already carries.
 
 Saved reports used to freeze during a run. The server now registers the
@@ -61,18 +61,18 @@ a camera reset so the controls reflect the view after a world switch.
 The layer toggles share one immutable default with the renderer. A brain is
 one drawing: senses on the left, actions on the right and a line for each link.
 
-The interface is neutral. Color carries information only: scent and taste,
-what an organism is doing, sensed signals, the followed or primary item,
-and one contrast hue for deaths, attacks and inhibition. The world is water,
-and distant bodies fade into the blue. A body wears the color of its scent and
-its mouth the color of its taste, so a mouth matches whatever it eats best.
-The simulation keeps the true values.
+The interface is neutral. Color carries information only: scents, what an
+organism is doing, sensed signals, the followed or primary item, and one
+contrast hue for deaths, attacks and inhibition. The world is water, and
+distant bodies fade into the blue. A body wears the color of its skin's scent
+and its mouth the color of the scent it suits, so a mouth matches whatever it
+eats best. The simulation keeps the true values.
 
 The Evolution tab lists the living species and lets the camera follow a typical
-member of each. A species is a group that smells and tastes like that member.
+member of each. A species is a group whose skin and mouth are like that member's.
 The `views` crate works this out from the living each time; the simulation
 keeps no register. Each strong link from a sense to an action becomes a
-sentence, such as "speeds up when danger is near", with the share of the
+sentence, such as "speeds up when prey is near", with the share of the
 species that has it. An organism's own sentences light up as they act.
 
 The browser once tracked founder lineages: who descends from which founder.

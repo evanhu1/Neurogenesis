@@ -2,40 +2,40 @@ use crate::output::num;
 use serde::Serialize;
 use universe::parts::Meals;
 
+const MOSTLY: f64 = 0.8;
+
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub(super) struct Diet {
-    plankton: f64,
-    remains: f64,
+    water: f64,
     prey: f64,
 }
 
 impl Diet {
     pub fn add(&mut self, meals: Meals) {
-        self.plankton += f64::from(meals.plankton);
-        self.remains += f64::from(meals.remains);
+        self.water += f64::from(meals.water);
         self.prey += f64::from(meals.prey);
     }
 
     pub fn per_100(self, turns: f64) -> Self {
-        let rate = |bites: f64| 100.0 * bites / turns.max(1.0);
+        let rate = |energy: f64| 100.0 * energy / turns.max(1.0);
         Self {
-            plankton: rate(self.plankton),
-            remains: rate(self.remains),
+            water: rate(self.water),
             prey: rate(self.prey),
         }
     }
 
     pub fn living(self) -> &'static str {
-        if self.plankton >= self.remains.max(self.prey) {
-            "Grazer"
-        } else if self.prey >= self.remains {
+        let all = self.water + self.prey;
+        if self.water >= MOSTLY * all {
+            "Drinker"
+        } else if self.prey >= MOSTLY * all {
             "Hunter"
         } else {
-            "Scavenger"
+            "Omnivore"
         }
     }
 
-    pub fn cells(self) -> [String; 3] {
-        [self.plankton, self.remains, self.prey].map(num)
+    pub fn cells(self) -> [String; 2] {
+        [self.water, self.prey].map(num)
     }
 }

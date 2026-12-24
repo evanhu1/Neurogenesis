@@ -1,4 +1,4 @@
-import type { OrganismId, Position, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
+import type { OrganismId, Vec3, TickDelta, WorldOrganismState, WorldSnapshot } from './types';
 
 export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): WorldSnapshot {
   if (delta.turn !== snapshot.turn + 1) throw new Error('Missing simulation tick');
@@ -9,22 +9,14 @@ export function applyTickDelta(snapshot: WorldSnapshot, delta: TickDelta): World
   }
   for (const child of delta.spawned) organisms.push(child);
   if (organisms.length !== delta.vitals.length) throw new Error('Mismatched organisms');
-
-  const eaten = new Set(delta.food_removed);
-  const foods = [...snapshot.foods, ...delta.food_spawned].filter((food) => !eaten.has(food.id));
-  if (foods.length !== delta.food_energies.length) throw new Error('Mismatched food');
-  foods.forEach((food, index) => {
-    const energy = delta.food_energies[index];
-    if (energy !== food.energy) foods[index] = { ...food, energy };
-  });
-  return { ...snapshot, turn: delta.turn, organisms, foods };
+  return { ...snapshot, turn: delta.turn, organisms };
 }
 
 export function lengthOf(energy: number) {
-  return 0.15 * Math.cbrt(energy);
+  return 0.5 * Math.cbrt(energy);
 }
 
-export function apart({ width }: WorldSnapshot, a: Position, b: Position) {
+export function apart({ width }: WorldSnapshot, a: Vec3, b: Vec3) {
   const wrap = (d: number) => d - width * Math.round(d / width);
   return Math.hypot(wrap(a[0] - b[0]), wrap(a[1] - b[1]), wrap(a[2] - b[2]));
 }

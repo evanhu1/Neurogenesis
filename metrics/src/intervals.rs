@@ -8,9 +8,8 @@ pub const SURVIVAL_AGE: usize = 100;
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
 pub struct Counts {
     pub organism_turns: u64,
-    pub plankton: u64,
-    pub remains: u64,
-    pub prey: u64,
+    pub water: f64,
+    pub prey: f64,
     pub kills: u64,
     pub births: u64,
     pub deaths: u64,
@@ -21,8 +20,7 @@ pub struct Counts {
 impl Counts {
     pub(crate) fn add(&mut self, other: &Self) {
         self.organism_turns += other.organism_turns;
-        self.plankton += other.plankton;
-        self.remains += other.remains;
+        self.water += other.water;
         self.prey += other.prey;
         self.kills += other.kills;
         self.births += other.births;
@@ -32,12 +30,11 @@ impl Counts {
     }
 
     pub fn outcomes(self) -> Outcomes {
-        let rate = |n: u64, d: u64| (d != 0).then(|| n as f64 / d as f64);
+        let rate = |n: f64, d: u64| (d != 0).then(|| n / d as f64);
         Outcomes {
-            plankton_rate: rate(self.plankton, self.organism_turns),
-            remains_rate: rate(self.remains, self.organism_turns),
+            water_rate: rate(self.water, self.organism_turns),
             prey_rate: rate(self.prey, self.organism_turns),
-            offspring_survival_rate: rate(self.survived, self.survival_eligible),
+            offspring_survival_rate: rate(self.survived as f64, self.survival_eligible),
             counts: self,
         }
     }
@@ -46,8 +43,7 @@ impl Counts {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Outcomes {
     pub counts: Counts,
-    pub plankton_rate: Option<f64>,
-    pub remains_rate: Option<f64>,
+    pub water_rate: Option<f64>,
     pub prey_rate: Option<f64>,
     pub offspring_survival_rate: Option<f64>,
 }
@@ -62,9 +58,8 @@ pub struct IntervalMetrics {
 
 pub type Rate = fn(&Outcomes) -> Option<f64>;
 
-pub const RATES: [(&str, Rate); 4] = [
-    ("plankton_rate", |o| o.plankton_rate),
-    ("remains_rate", |o| o.remains_rate),
+pub const RATES: [(&str, Rate); 3] = [
+    ("water_rate", |o| o.water_rate),
     ("prey_rate", |o| o.prey_rate),
     ("offspring_survival_rate", |o| o.offspring_survival_rate),
 ];
@@ -129,9 +124,8 @@ impl IntervalSeries {
         let births = u64::from(sample.births);
         let c = &mut self.open.counts;
         c.organism_turns += u64::from(sample.population);
-        c.plankton += u64::from(sample.meals.plankton);
-        c.remains += u64::from(sample.meals.remains);
-        c.prey += u64::from(sample.meals.prey);
+        c.water += f64::from(sample.meals.water);
+        c.prey += f64::from(sample.meals.prey);
         c.kills += u64::from(sample.predations);
         c.births += births;
         if self.cohorts.len() == SURVIVAL_AGE {

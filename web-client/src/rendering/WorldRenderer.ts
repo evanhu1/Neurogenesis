@@ -1,18 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
-  CUES, type OrganismId, type OrganismState, type Position, type RgbColor, type WorldOrganismState, type WorldSnapshot,
+  CUES, type OrganismId, type OrganismState, type Vec3, type WorldOrganismState, type WorldSnapshot,
 } from '../types';
-import { CUE_COLORS, hue } from '../ui/colors';
-import { INTENTS, intentOf, wound, type Intent } from '../ui/intent';
+import { CUE_COLORS, tone } from '../ui/colors';
+import { harm, INTENTS, intentOf, type Intent } from '../ui/intent';
 import { crowd, findOrganism, lengthOf } from '../world';
-import { animal, arrow, Batch, mouth, plankton, remains, skin } from './creatures';
+import { animal, arrow, Batch, mouth, skin } from './creatures';
 import { CAPACITY, NOBODY, Trails } from './trails';
 import { Water, water } from './water';
 
 export const DEFAULT_VISIBILITY = Object.freeze({
   organisms: true,
-  food: true,
   trails: true,
   pulls: true,
 });
@@ -30,7 +29,6 @@ const PALE = new THREE.Color(0xf6f4f1);
 const WOUNDED = new THREE.Color(0xffd0c0);
 const VIEW = new THREE.Vector3(0.5, 0.16, 1).normalize();
 const PLACE = 10;
-const CRUMB = 0.35;
 const GASH = 0.1;
 const FAINT = 0.05;
 const STILL = 1e-6;
@@ -44,7 +42,7 @@ function near(value: number, center: number, width: number) {
   return value - width * Math.round((value - center) / width);
 }
 
-function locate(target: THREE.Vector3, p: Position, center: THREE.Vector3, width: number) {
+function locate(target: THREE.Vector3, p: Vec3, center: THREE.Vector3, width: number) {
   return target.set(near(p[0], center.x, width), near(p[1], center.y, width), near(p[2], center.z, width));
 }
 
@@ -63,8 +61,6 @@ export class WorldRenderer {
   private readonly sea = new Water(this.scene);
   private readonly animals = new Batch(this.scene, animal(), skin(0.3));
   private readonly mouths = new Batch(this.scene, mouth(), skin(0.5));
-  private readonly plankton = new Batch(this.scene, plankton(), skin(0.12));
-  private readonly remains = new Batch(this.scene, remains(), skin(0.2));
   private readonly arrows = new Batch(this.scene, arrow(), skin(1));
   private readonly trails = new Trails(this.scene);
   private readonly bounds = new THREE.LineSegments(
@@ -80,6 +76,7 @@ export class WorldRenderer {
   private readonly position = new THREE.Vector3();
   private readonly direction = new THREE.Quaternion();
   private readonly quat = new THREE.Quaternion();
+  private readonly euler = new THREE.Euler();
   private readonly size = new THREE.Vector3();
   private readonly matrix = new THREE.Matrix4();
   private readonly viewPos = new THREE.Vector3();
@@ -103,7 +100,6 @@ export class WorldRenderer {
   private dirty = true;
   private overview = false;
   private snapshot: WorldSnapshot | null = null;
-  private newestFood = 0;
   private visibility: RenderVisibility = DEFAULT_VISIBILITY;
 
   constructor(private canvas: HTMLCanvasElement, private options: WorldRendererOptions) {
@@ -150,7 +146,6 @@ export class WorldRenderer {
     this.previous.clear();
     this.trails.clear();
     this.lastTick = this.interpolationMs = 0;
-    this.newestFood = world.foods.at(-1)?.id ?? 0;
     this.pickCount = 0;
     this.setHover(null);
     const { width } = world;
@@ -166,7 +161,7 @@ export class WorldRenderer {
     this.dirty = true;
   }
 
-  showTick(world: WorldSnapshot) {
+  showTick(world: WorldSnapshot, killed: OrganismId[]) {
     if (!this.snapshot) return this.setWorld(world);
     const now = performance.now();
     this.interpolationMs = this.lastTick ? THREE.MathUtils.clamp(now - this.lastTick, 9, 220) : 90;
@@ -174,33 +169,31 @@ export class WorldRenderer {
     this.previous.clear();
     for (const o of this.snapshot.organisms) this.previous.set(o.id, o);
     this.snapshot = world;
-    this.trace(world);
+    this.trace(world, killed);
     this.dirty = true;
   }
 
-  private trace(world: WorldSnapshot) {
+  private trace(world: WorldSnapshot, killed: OrganismId[]) {
     const start = this.trails.cursor, span = Math.min(TRAIL, (0.8 * CAPACITY) / world.organisms.length);
     for (const o of world.organisms) {
       const from = this.previous.get(o.id);
       if (!from) continue;
-      if (wound(o) > GASH) this.scatter(from.position, hue(from.scent), 0.4, world.turn);
+      if (harm(o) > GASH) this.scatter(from, 0.4, world.turn);
       this.position.fromArray(from.position);
       locate(this.temp, o.position, this.position, world.width).sub(this.position);
       if (this.temp.lengthSq() < STILL) continue;
       this.trails.add(o.id, this.position, this.temp, intentColors[intentOf(o)], 0.03 + 0.02 * lengthOf(o.energy), world.turn, span);
     }
-    const seen = this.newestFood;
-    for (let i = world.foods.length - 1; i >= 0 && world.foods[i].id > seen; i--) {
-      const { id, kind, position, color } = world.foods[i];
-      this.newestFood = Math.max(this.newestFood, id);
-      if (kind === 'Remains') this.scatter(position, color, 0.9, world.turn);
+    for (const id of killed) {
+      const victim = this.previous.get(id);
+      if (victim) this.scatter(victim, 0.9, world.turn);
     }
     this.trails.commit(start);
   }
 
-  private scatter(at: Position, scent: RgbColor, reach: number, turn: number) {
-    this.position.fromArray(at);
-    this.paint(scent);
+  private scatter({ position, skin }: WorldOrganismState, reach: number, turn: number) {
+    this.position.fromArray(position);
+    this.paint(skin);
     for (let i = 0; i < 7; i++) {
       this.temp.set(Math.sin(i * 2.4 + turn), Math.cos(i * 1.7 + turn), Math.sin(i * 4.1 + 2 * turn)).setLength(reach);
       this.trails.add(NOBODY, this.position, this.temp, this.color, 0.04, turn, STAIN);
@@ -257,13 +250,15 @@ export class WorldRenderer {
 
   private pose(o: WorldOrganismState, width: number, t: number) {
     locate(this.position, o.position, this.origin, width);
-    this.direction.fromArray(o.facing);
     const from = t < 1 ? this.previous.get(o.id) : undefined;
     if (!from) return o;
-    locate(this.temp, from.position, this.position, width);
-    this.position.lerp(this.temp, 1 - t);
-    this.direction.slerp(this.quat.fromArray(from.facing), 1 - t);
+    this.position.lerp(locate(this.temp, from.position, this.position, width), 1 - t);
     return from;
+  }
+
+  private aim(from: Vec3, to: Vec3, t: number) {
+    const { x, y, z } = this.temp.fromArray(from).lerp(this.offset.fromArray(to), t);
+    this.direction.setFromEuler(this.euler.set(0, Math.atan2(-z, x), Math.atan2(y, Math.hypot(x, z)), 'YZX'));
   }
 
   private animate = (time: number) => {
@@ -309,8 +304,8 @@ export class WorldRenderer {
     this.gl.render(this.scene, this.camera);
   };
 
-  private paint({ r, g, b }: RgbColor) {
-    return this.color.setRGB(r, g, b, THREE.SRGBColorSpace);
+  private paint([red, green, blue]: Vec3) {
+    return this.color.setRGB(tone(red), tone(green), tone(blue), THREE.SRGBColorSpace);
   }
 
   private draw(world: WorldSnapshot, t: number, focus: WorldOrganismState | null) {
@@ -329,22 +324,6 @@ export class WorldRenderer {
           Math.abs(q.y) > depth * halfHeight + r * 1.3) return false;
       return !(focus && depth < distance - r && q.x * q.x + q.y * q.y < (r + 0.26) ** 2);
     };
-    this.plankton.begin(world.foods.length);
-    this.remains.begin(world.foods.length);
-    if (this.visibility.food) {
-      for (const food of world.foods) {
-        locate(this.position, food.position, this.origin, width);
-        const radius = world.food_radius * Math.max(CRUMB, lengthOf(food.energy));
-        if (!visible(radius)) continue;
-        const [x, , z] = food.position;
-        this.direction.set(Math.sin(5.3 * x), Math.cos(2.7 * z), Math.sin(3.1 * z), Math.cos(4.1 * x)).normalize();
-        this.matrix.compose(this.position, this.direction, this.size.setScalar(radius));
-        (food.kind === 'Plankton' ? this.plankton : this.remains).add(this.matrix, this.paint(food.color));
-      }
-    }
-    this.plankton.end();
-    this.remains.end();
-
     this.animals.begin(world.organisms.length);
     this.mouths.begin(world.organisms.length);
     this.arrows.begin(CUES.length);
@@ -358,18 +337,18 @@ export class WorldRenderer {
       for (let index = 0; index < world.organisms.length; index++) {
         const o = world.organisms[index];
         const from = this.pose(o, width, t);
-        const glide = (part: 'energy' | 'thrust' | 'scent' | 'mouth') => THREE.MathUtils.lerp(from[part], o[part], t);
-        const radius = world.organism_radius * lengthOf(glide('energy'));
+        const radius = world.organism_radius * lengthOf(THREE.MathUtils.lerp(from.energy, o.energy, t));
         const focused = o.id === this.focusedId;
         if (!focused && !visible(2 * radius)) continue;
         this.position.toArray(this.pickPoints, this.pickCount);
         this.pickPoints[this.pickCount + 3] = index;
         this.pickCount += 4;
+        this.aim(from.facing, o.facing, t);
         this.matrix.compose(this.position, this.direction, this.size.setScalar(radius));
-        this.paint(hue(glide('scent'))).lerp(WOUNDED, Math.min(0.8, 3 * wound(o)));
+        this.paint(o.skin).lerp(WOUNDED, Math.min(0.8, 3 * harm(o)));
         if (o.id === this.hoverId || focused) this.color.lerp(PALE, 0.3);
-        this.animals.add(this.matrix, this.color, 9 * clock + o.id * 2.4, 0.12 + 0.75 * glide('thrust'));
-        this.mouths.add(this.matrix, this.paint(hue(glide('mouth'))));
+        this.animals.add(this.matrix, this.color, 9 * clock + o.id * 2.4, 0.12 + 0.75 * THREE.MathUtils.lerp(from.thrust, o.thrust, t));
+        this.mouths.add(this.matrix, this.paint(o.mouth));
         if (focused) this.select(radius);
       }
     }
@@ -386,8 +365,7 @@ export class WorldRenderer {
     const mind = this.mind;
     if (!this.visibility.pulls || mind?.id !== this.focusedId) return;
     for (const cue of CUES) {
-      const [right, up] = mind.cues[cue];
-      this.offset.set(0, up, right).applyQuaternion(this.direction).multiplyScalar(mind.drives[cue]);
+      this.offset.fromArray(mind.cues[cue]).multiplyScalar(mind.drives[cue]);
       const pull = this.offset.length();
       if (pull < FAINT) continue;
       this.offset.divideScalar(pull);
@@ -465,7 +443,7 @@ export class WorldRenderer {
     this.controls.removeEventListener('change', this.invalidate);
     this.controls.removeEventListener('start', this.interruptZoom);
     this.controls.dispose();
-    for (const part of [this.animals, this.mouths, this.plankton, this.remains, this.arrows, this.trails, this.sea]) {
+    for (const part of [this.animals, this.mouths, this.arrows, this.trails, this.sea]) {
       part.dispose();
     }
     for (const lines of [this.bounds, this.ring]) {

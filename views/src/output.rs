@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde_json::Value;
 use std::io::Write;
 
 pub(super) fn write_json(out: &mut impl Write, report: impl Serialize) -> anyhow::Result<()> {
@@ -80,7 +81,12 @@ pub(super) fn downsample<T>(rows: &[T], value: impl Fn(&T) -> f64) -> Vec<f64> {
         .collect()
 }
 
+pub fn plain(setting: &Value) -> String {
+    setting.as_f64().map_or(setting.to_string(), num)
+}
+
 pub fn num(value: f64) -> String {
+    let value = value + 0.0;
     if !value.is_finite() {
         return "-".into();
     }

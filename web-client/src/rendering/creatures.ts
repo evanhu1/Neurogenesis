@@ -53,26 +53,6 @@ export function mouth() {
   return tint(new THREE.CylinderGeometry(0.5, 0.2, 0.55, 14, 1, true).rotateZ(-Math.PI / 2).translate(1.35, 0, 0), 1);
 }
 
-export function plankton() {
-  const cells: Geometry[] = [tint(new THREE.IcosahedronGeometry(0.62, 1), 0.85)];
-  for (let i = 0; i < 9; i++) {
-    const y = 1 - (2 * (i + 0.5)) / 9;
-    const ring = Math.sqrt(1 - y * y);
-    const angle = i * 2.39996;
-    cells.push(tint(new THREE.IcosahedronGeometry(0.36, 1)
-      .translate(0.72 * ring * Math.cos(angle), 0.72 * y, 0.72 * ring * Math.sin(angle)), 0.9 + 0.35 * (i % 3) / 2));
-  }
-  return join(cells);
-}
-
-export function remains() {
-  return join([
-    tint(new THREE.IcosahedronGeometry(0.75).scale(1.2, 0.6, 0.9), 0.9),
-    tint(new THREE.OctahedronGeometry().scale(1.1, 0.35, 0.6).rotateY(1.1), 0.7),
-    tint(new THREE.OctahedronGeometry().scale(0.5, 0.9, 0.4).rotateZ(0.7), 1.1),
-  ]);
-}
-
 export function arrow() {
   return join([
     tint(new THREE.CylinderGeometry(0.05, 0.05, 0.8, 8).rotateZ(-Math.PI / 2).translate(0.4, 0, 0), 1),

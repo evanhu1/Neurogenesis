@@ -2,7 +2,7 @@ import type { OrganismState } from '../../types';
 import { Bar, Button, Chevron, CloseIcon, Facts, Section, Swatch } from '../../ui/controls';
 import type { Deed } from '../../ui/diary';
 import { int, num, percent, TRAITS } from '../../ui/format';
-import { INTENTS, intentOf, nameOf, wound } from '../../ui/intent';
+import { harm, INTENTS, intentOf, nameOf } from '../../ui/intent';
 import { founderStatus } from '../sim/founders';
 import type { WorldController } from '../sim/hooks/useWorld';
 import { BrainView } from './BrainView';
@@ -54,37 +54,16 @@ function Doing({ organism }: { organism: OrganismState }) {
   );
 }
 
-function Energy({ organism: { energy, motors: { ripe } } }: { organism: OrganismState }) {
+function Energy({ organism: { energy, ripe } }: { organism: OrganismState }) {
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between gap-3">
         <span>Energy</span>
-        <span className="tabular-nums"><span className="font-semibold">{int(energy)}</span><span className="text-mist"> of {int(ripe)}</span></span>
+        <span className="tabular-nums"><span className="font-semibold">{num(energy)}</span><span className="text-mist"> of {num(ripe)}</span></span>
       </div>
       <Bar value={energy / ripe} />
-      <p className="mt-1 text-xs text-mist">Its energy is its size. When the bar is full, it divides in two, if there is room behind it.</p>
+      <p className="mt-1 text-xs text-mist">Its energy is its size. When the bar is full, it divides in two, if there is room beside it.</p>
     </div>
-  );
-}
-
-function Motors({ motors: { thrust, turn: [right, up] } }: Pick<OrganismState, 'motors'>) {
-  const rows = [
-    ['Thrust', thrust, ''],
-    ['Turn', right, right > 0 ? 'right' : 'left'],
-    ['Tilt', up, up > 0 ? 'up' : 'down'],
-  ] as const;
-  return (
-    <Section title="Motor outputs">
-      <div className="space-y-1.5 tabular-nums">
-        {rows.map(([motor, value, way]) => (
-          <div key={motor} className="grid grid-cols-[5.25rem_1fr_6.25rem] items-center gap-2">
-            <span>{motor}</span>
-            <Bar value={value} signed={way !== ''} />
-            <span className="text-right text-mist">{value !== 0 && way} {percent(Math.abs(value))}</span>
-          </div>
-        ))}
-      </div>
-    </Section>
   );
 }
 
@@ -111,10 +90,10 @@ function Details({ organism, diary, running }: { organism: OrganismState; diary:
     <>
       <Energy organism={organism} />
       <Facts rows={[
-        ['Lost to bites this turn', organism.bitten > 0 ? `${num(organism.bitten)} energy, ${percent(wound(organism))}` : 'None'],
-        ['Bites of plankton', int(organism.plankton)],
-        ['Bites of remains', int(organism.remains)],
-        ['Bites of prey', int(organism.prey)],
+        ['Lost to bites this turn', organism.wound > 0 ? `${num(organism.wound)} energy, ${percent(harm(organism))}` : 'None'],
+        ['Energy from the water', num(organism.water)],
+        ['Energy from prey', num(organism.prey)],
+        ['Speed', percent(organism.thrust)],
         ['Offspring', int(organism.reproductions_count)],
         ['Age', `${int(organism.age_turns)} turns`],
       ]} />
@@ -132,7 +111,6 @@ function Details({ organism, diary, running }: { organism: OrganismState; diary:
         </Section>
       )}
       <Senses organism={organism} />
-      <Motors motors={organism.motors} />
       <BrainView organism={organism} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">

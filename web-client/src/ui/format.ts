@@ -30,7 +30,15 @@ export function words(name: string): string {
 }
 
 export const TRAITS: Record<string, string> = {
-  ripe: 'Energy to divide',
-  cannibal: 'Taste for its own scent',
+  cannibal: 'Taste for its own skin',
+  skin_red: 'Red in its skin',
+  skin_green: 'Green in its skin',
+  skin_blue: 'Blue in its skin',
+  mouth_red: 'Red its mouth wants',
+  mouth_green: 'Green its mouth wants',
+  mouth_blue: 'Blue its mouth wants',
+  nose_red: 'Red its nose knows',
+  nose_green: 'Green its nose knows',
+  nose_blue: 'Blue its nose knows',
   links: 'Connections',
 };

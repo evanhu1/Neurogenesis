@@ -18,7 +18,6 @@ pub fn register_existing(ledger: &mut Ledger, organisms: &[OrganismState]) {
 pub struct EcoSample {
     pub population: u32,
     pub descendants: u32,
-    pub food: u32,
     pub births: u32,
     pub deaths: u32,
     pub starvations: u32,
@@ -32,7 +31,6 @@ pub fn ingest_tick(
     mut lives: Option<&mut Lives>,
     delta: &TickDelta,
     organisms: &[OrganismState],
-    food_count: usize,
 ) -> EcoSample {
     for event in &delta.reproduction_events {
         ledger.record_reproduction(event, delta.turn);
@@ -40,8 +38,7 @@ pub fn ingest_tick(
     let mut meals = Meals::default();
     for organism in organisms.iter().chain(&delta.deaths) {
         let eaten = ledger.record_action(organism.id, organism.life.meals);
-        meals.plankton += eaten.plankton;
-        meals.remains += eaten.remains;
+        meals.water += eaten.water;
         meals.prey += eaten.prey;
     }
     for dead in &delta.deaths {
@@ -52,12 +49,11 @@ pub fn ingest_tick(
             }
         }
     }
-    let bitten = |dead: &&OrganismState| dead.life.bitten > 0.0;
-    let predations = delta.deaths.iter().filter(bitten).count() as u32;
+    let wounded = |dead: &&OrganismState| dead.life.wound > 0.0;
+    let predations = delta.deaths.iter().filter(wounded).count() as u32;
     let sample = EcoSample {
         population: organisms.len() as u32,
         descendants: ledger.descendant_population(),
-        food: food_count as u32,
         births: delta.reproduction_events.len() as u32,
         deaths: delta.deaths.len() as u32,
         starvations: delta.deaths.len() as u32 - predations,

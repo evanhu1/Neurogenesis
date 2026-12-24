@@ -1,6 +1,6 @@
 import type { FounderEntry, OrganismState } from '../../types';
 
-const STORAGE_KEY = 'neurogenesis.3d.selected-founders.v6';
+const STORAGE_KEY = 'neurogenesis.3d.selected-founders.v8';
 export const MAX_FOUNDERS = 32;
 
 export function loadFounders(): FounderEntry[] {
@@ -8,7 +8,7 @@ export function loadFounders(): FounderEntry[] {
     const entries = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
     if (!Array.isArray(entries)) return [];
     return entries.filter(entry =>
-      Array.isArray(entry?.genome?.links) &&
+      Array.isArray(entry?.genome?.nose) &&
       typeof entry.source_world === 'string' &&
       Number.isSafeInteger(entry.source_turn) &&
       Number.isSafeInteger(entry.organism_id) &&

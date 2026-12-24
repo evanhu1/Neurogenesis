@@ -12,7 +12,6 @@ import { useTour } from './useTour';
 
 const layers = [
   ['organisms', 'Organisms'],
-  ['food', 'Food'],
   ['trails', 'Trails, colored by what each organism is doing'],
   ['pulls', 'Pulls on the selected organism'],
 ] as const;

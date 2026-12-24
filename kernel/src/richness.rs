@@ -90,7 +90,7 @@ impl Richness {
         self.lives[id as usize].births.into()
     }
 
-    pub fn observe<G, L, K>(&mut self, delta: &TickDelta<G, L, K>) {
+    pub fn observe<G, L>(&mut self, delta: &TickDelta<G, L>) {
         for event in &delta.reproduction_events {
             debug_assert_eq!(event.child_id.0 as usize, self.lives.len());
             self.lives[event.parent_id.0 as usize].births += 1;

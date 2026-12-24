@@ -9,7 +9,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
-use views::output::{num, table, Format};
+use views::output::{num, plain, table, Format};
 
 const FILE: &str = "kinds.jsonl";
 const SHORT_ID: usize = 8;
@@ -28,6 +28,8 @@ pub struct Record {
     pub seed: u64,
     pub turns: u64,
     pub richness: usize,
+    #[serde(default)]
+    pub late: usize,
     pub variety: f64,
     pub births: u64,
     pub population: usize,
@@ -138,8 +140,7 @@ pub fn describe(settings: &Changes) -> String {
     }
     let pairs = settings.iter().map(|(name, value)| {
         let name = name.rsplit('.').next().unwrap_or(name);
-        let value = value.as_f64().map_or(value.to_string(), num);
-        format!("{name}={value}")
+        format!("{name}={}", plain(value))
     });
     let pairs: Vec<_> = pairs.collect();
     pairs.join(" ")

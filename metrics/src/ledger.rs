@@ -105,8 +105,7 @@ impl Ledger {
         entry.total_actions += 1;
         let before = std::mem::replace(&mut entry.meals, meals);
         Meals {
-            plankton: meals.plankton - before.plankton,
-            remains: meals.remains - before.remains,
+            water: meals.water - before.water,
             prey: meals.prey - before.prey,
         }
     }
@@ -177,17 +176,17 @@ mod tests {
     fn lifetime_row_counts_actions_and_consumptions() {
         let mut ledger = Ledger::new();
         ledger.birth(OrganismId(1), 0);
-        let plankton = |plankton| Meals {
-            plankton,
+        let water = |water| Meals {
+            water,
             ..Meals::default()
         };
-        ledger.record_action(OrganismId(1), plankton(0));
-        ledger.record_action(OrganismId(1), plankton(0));
-        ledger.record_action(OrganismId(1), plankton(1));
+        ledger.record_action(OrganismId(1), water(0.0));
+        ledger.record_action(OrganismId(1), water(0.0));
+        ledger.record_action(OrganismId(1), water(1.0));
 
         let row = ledger.death(OrganismId(1), 10).unwrap();
         assert_eq!(row.total_actions, 3);
-        assert_eq!(row.meals.plankton, 1);
+        assert_eq!(row.meals.water, 1.0);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::genes::traits;
+use crate::genes::{links, traits, Link};
 use crate::kinds::{changed, changed_text, label, meals};
 use crate::output::{num, table, write_json};
 use crate::ReadCtx;
@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::io::Write;
 use strum::VariantArray;
 use universe::parts::{Action, Meals, Sense};
-use universe::{Link, OrganismState};
+use universe::OrganismState;
 
 const ANCESTORS: usize = 12;
 
@@ -25,6 +25,10 @@ pub fn life(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
     }
     if ctx.format.is_json() {
         let past = past.map(|(lives, record)| {
+            let record = LifeRecord {
+                meals: meals(ctx, &record),
+                ..record
+            };
             let ancestors: Vec<_> = lives.ancestors(id)[1..]
                 .iter()
                 .filter_map(|&id| lives.get(id))
@@ -49,20 +53,18 @@ pub fn life(ctx: &ReadCtx, id: u64, out: &mut impl Write) -> Result<()> {
 
 fn write_past(ctx: &ReadCtx, lives: &Lives, life: &LifeRecord, out: &mut impl Write) -> Result<()> {
     let end = life.died.unwrap_or(ctx.sim.turn());
-    let Meals {
-        plankton,
-        remains,
-        prey,
-    } = meals(ctx, life);
+    let Meals { water, prey } = meals(ctx, life);
     writeln!(
         out,
-        "organism {}, kind {}: born turn {}, {} at age {}, {} offspring, {plankton} bites of plankton, {remains} of remains and {prey} of prey",
+        "organism {}, kind {}: born turn {}, {} at age {}, {} offspring, took {} from the water and {} from prey",
         life.id,
         label(ctx.kinds()?.of(life.id)),
         life.born,
         if life.died.is_some() { "died" } else { "alive" },
         end - life.born,
         life.offspring,
+        num(water.into()),
+        num(prey.into()),
     )?;
     let line = lives.ancestors(life.id);
     writeln!(
@@ -87,14 +89,14 @@ fn write_past(ctx: &ReadCtx, lives: &Lives, life: &LifeRecord, out: &mut impl Wr
 }
 
 fn organism_json(o: &OrganismState) -> Value {
-    let traits = traits(o).map(|(name, v)| (name.to_owned(), json!(v)));
+    let traits = traits(&o.genome).map(|(name, v)| (name.to_owned(), json!(v)));
     let named = |values: Vec<(String, f32)>| values.into_iter().collect::<BTreeMap<_, _>>();
     json!({
-        "position": o.position, "forward": o.facing.forward(), "energy": o.energy,
+        "position": o.position, "facing": o.facing, "energy": o.energy,
         "age": o.age_turns, "generation": o.generation, "offspring": o.reproductions_count,
-        "meals": o.life.meals, "bitten": o.life.bitten,
+        "meals": o.life.meals, "wound": o.life.wound,
         "genome": o.genome, "traits": traits.collect::<Map<_, _>>(),
-        "senses": named(senses(o)), "drives": named(drives(o)), "motors": o.life.motors,
+        "senses": named(senses(o)), "drives": named(drives(o)), "thrust": o.life.thrust(),
     })
 }
 
@@ -105,10 +107,10 @@ fn write_organism(o: &OrganismState, out: &mut impl Write) -> Result<()> {
         num(o.energy.into()),
         o.generation,
         o.position,
-        o.facing.forward(),
-        num(o.life.bitten.into()),
+        o.facing,
+        num(o.life.wound.into()),
     )?;
-    let traits = traits(o).map(|(name, value)| format!("{name} {}", num(value)));
+    let traits = traits(&o.genome).map(|(name, value)| format!("{name} {}", num(value)));
     writeln!(out, "traits: {}", traits.collect::<Vec<_>>().join(", "))?;
     let list = |values: Vec<(String, f32)>| {
         let live = values.into_iter().filter(|(_, value)| *value != 0.0);
@@ -135,7 +137,7 @@ fn drives(o: &OrganismState) -> Vec<(String, f32)> {
 
 pub fn brain(ctx: &ReadCtx, id: u64, dot: bool, out: &mut impl Write) -> Result<()> {
     let o = ctx.organism(id)?;
-    let mut links: Vec<_> = o.genome.links.iter().collect();
+    let mut links: Vec<_> = links(&o.genome).collect();
     links.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
     if dot {
         return out.write_all(graph(&links)?.as_bytes()).map_err(Into::into);
@@ -160,7 +162,7 @@ pub fn brain(ctx: &ReadCtx, id: u64, dot: bool, out: &mut impl Write) -> Result<
     table(out, &header, &rows.collect::<Vec<_>>()).map_err(Into::into)
 }
 
-fn graph(links: &[&Link]) -> Result<String> {
+fn graph(links: &[Link]) -> Result<String> {
     let mut dot = String::from("digraph brain {\n  rankdir=LR;\n");
     for link in links {
         let Link { from, to, weight } = link;

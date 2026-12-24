@@ -8,13 +8,14 @@ import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
 
 function Now({ snapshot }: { snapshot: WorldSnapshot }) {
-  let plankton = 0, generation = 0;
-  for (const food of snapshot.foods) if (food.kind === 'Plankton') plankton++;
-  for (const organism of snapshot.organisms) generation = Math.max(generation, organism.generation);
+  let energy = 0, generation = 0;
+  for (const organism of snapshot.organisms) {
+    energy += organism.energy;
+    generation = Math.max(generation, organism.generation);
+  }
   const counts = [
     ['Organisms', snapshot.organisms.length],
-    ['Plankton', plankton],
-    ['Remains', snapshot.foods.length - plankton],
+    ['Their energy', energy],
     ['Top generation', generation],
   ] as const;
   return (
@@ -68,8 +69,6 @@ function History({ history, turn, intervals }: {
     <>
       <TimeChart title="Population" turns={turns} format={int}
         series={[{ name: 'Population', color: SERIES, values: history.population_series }]} />
-      <TimeChart title="Food" note="plankton and remains" turns={turns} format={int}
-        series={[{ name: 'Food', color: SERIES, values: history.food_series }]} />
       {intervals.length > 0 && (
         <TimeChart title="Per turn" turns={intervals.map(row => row.tick)} format={v => v == null ? '–' : v.toFixed(1)} series={[
           { name: 'Births', color: SERIES, values: rate('births') },

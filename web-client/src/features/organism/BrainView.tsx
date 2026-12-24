@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ACTIONS, CELLS, SENSES, type Cue, type Link, type OrganismState } from '../../types';
+import { ACTIONS, SENSES, type Cue, type OrganismState } from '../../types';
 import { CUE_COLORS } from '../../ui/colors';
 import { Button, CloseIcon, Section } from '../../ui/controls';
 import { words } from '../../ui/format';
@@ -7,25 +7,9 @@ import { words } from '../../ui/format';
 type Size = { width: number; height: number; margin: number; numbers?: boolean };
 type Side = { names: readonly string[]; values: Record<string, number>; x: number; toward: 1 | -1 };
 
-const UPPER = ACTIONS.length - CELLS.length;
-
-function rowOf(names: readonly string[], name: string) {
-  const row = names.indexOf(name) + 0.5, others = names.length - CELLS.length;
-  return row < others ? (row * UPPER) / others : row - others + UPPER;
-}
-
-function merged(links: Link[]) {
-  const pairs = new Map<string, Link>();
-  for (const link of links) {
-    const pair = link.from + link.to;
-    pairs.set(pair, { ...link, weight: link.weight + (pairs.get(pair)?.weight ?? 0) });
-  }
-  return [...pairs.values()];
-}
-
 function Picture({ organism, width, height, margin, numbers }: { organism: OrganismState } & Size) {
-  const { id, senses, drives, genome } = organism;
-  const level = (names: readonly string[], name: string) => (height * rowOf(names, name)) / ACTIONS.length;
+  const { id, senses, drives, links } = organism;
+  const level = (names: readonly string[], name: string) => (height * (names.indexOf(name) + 0.5)) / names.length;
   const side = ({ names, values, x, toward }: Side) => names.map((name) => (
     <g key={name} transform={`translate(${x} ${level(names, name)})`}>
       <circle r="5" className="fill-hull" />
@@ -38,7 +22,7 @@ function Picture({ organism, width, height, margin, numbers }: { organism: Organ
   ));
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="h-full w-full text-[13px] tabular-nums text-foam" role="img" aria-label={`Brain of organism ${id}`}>
-      {merged(genome.links).map(({ from, to, weight }, i) => {
+      {links.map(({ from, to, weight }, i) => {
         const [x, y] = [margin, level(SENSES, from)];
         const [dx, dy] = [width - 2 * margin, level(ACTIONS, to) - y];
         const along = 0.2 + 0.15 * (i % 5);

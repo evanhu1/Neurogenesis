@@ -1,6 +1,6 @@
 use crate::dashboards::{generations_view, history};
 use crate::ecology::eco_view;
-use crate::output::{num, opt, table, write_json, Stats};
+use crate::output::{num, opt, plain, table, write_json, Stats};
 use crate::scorecard::scorecard_view;
 use crate::ReadCtx;
 use anyhow::Result;
@@ -73,21 +73,19 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         Neurogenesis::width(sim.settings())
     )?;
     for (name, value, default) in settings {
+        let (value, default) = (plain(&value), plain(&default));
         writeln!(out, "  {name} = {value} (default {default})")?;
     }
     for (turn, change) in changes {
         writeln!(out, "  changed at turn {turn}: {change}")?;
     }
     let census = &eco.census;
-    let food = &census.food;
     writeln!(
         out,
-        "\n{} alive, {} of them founders. {} plankton and {} remains adrift, holding {} energy",
+        "\n{} alive, {} of them founders, holding {} energy",
         census.population,
         census.population - census.descendants,
-        food.plankton,
-        food.remains,
-        num(food.total_energy.round())
+        num(census.energy.round())
     )?;
     let mut header = vec![""];
     header.extend(Stats::COLUMNS);
@@ -102,7 +100,7 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     table(out, &header, &rows)?;
 
     if let Some(trajectory) = &eco.trajectory {
-        writeln!(out, "\nhistory: births onward are counts per turn")?;
+        writeln!(out, "\nhistory: births onward are per turn")?;
         history(ctx, None, None, HISTORY_ROWS, out)?;
         let deaths = &trajectory.deaths_by_cause;
         let share = |count: u64| num((100.0 * count as f64 / deaths.total.max(1) as f64).round());
@@ -117,12 +115,11 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         let outcomes = &card.outcomes;
         writeln!(
             out,
-            "turns {} to {}, bites per organism-turn: {} of plankton, {} of remains, {} of prey\n\
+            "turns {} to {}, energy taken per organism-turn: {} from the water, {} from prey\n\
          {} of young reached age {}",
             card.window_start_tick,
             card.window_end_tick,
-            opt(outcomes.plankton_rate),
-            opt(outcomes.remains_rate),
+            opt(outcomes.water_rate),
             opt(outcomes.prey_rate),
             opt(outcomes.offspring_survival_rate),
             card.survival_age

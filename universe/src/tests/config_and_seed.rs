@@ -5,7 +5,6 @@ use super::*;
 fn motor_control_is_deterministic_for_repeated_runs() {
     let mut cfg = stable_test_config();
     cfg.world_width = 30;
-    cfg.founders = 120;
 
     let mut run_a = Simulation::new(cfg.clone(), 2026).expect("simulation should initialize");
     let mut run_b = Simulation::new(cfg, 2026).expect("simulation should initialize");
@@ -22,7 +21,6 @@ fn motor_control_is_deterministic_for_repeated_runs() {
 fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
     let mut cfg = stable_test_config();
     cfg.world_width = 24;
-    cfg.founders = 32;
 
     let founder_a = test_genome(&[0.1, -0.2]);
     let founder_b = test_genome(&[0.3, -0.4, 0.5]);
@@ -56,7 +54,6 @@ fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
 fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
     let mut cfg = stable_test_config();
     cfg.world_width = 18;
-    cfg.founders = 16;
 
     let founder = test_genome(&[0.0, 0.1, 0.2, 0.3]);
 

@@ -10,7 +10,6 @@ pub trait Universe: Clone + Debug + Send + Serialize + DeserializeOwned {
     type Settings: Data + Default;
     type Genome: Data;
     type Life: Data;
-    type Kind: Data;
 
     fn validate(settings: &Self::Settings) -> Result<(), String>;
 
@@ -23,5 +22,4 @@ pub trait Universe: Clone + Debug + Send + Serialize + DeserializeOwned {
 }
 
 pub type OrganismOf<U> = Organism<<U as Universe>::Genome, <U as Universe>::Life>;
-pub type DeltaOf<U> =
-    TickDelta<<U as Universe>::Genome, <U as Universe>::Life, <U as Universe>::Kind>;
+pub type DeltaOf<U> = TickDelta<<U as Universe>::Genome, <U as Universe>::Life>;

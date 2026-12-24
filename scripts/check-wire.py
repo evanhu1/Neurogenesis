@@ -39,14 +39,13 @@ ALIASES = {
     "ApiError": "ApiErrorData",
     "WorldSnapshotView": "WorldSnapshot",
     "TickDeltaView": "ApiTickDelta",
-    "Vec2": "Way",
-    "Vec3": "Position",
+    "Vec3": "Vec3",
     "Diet": "Meals",
     "Stats": "StatsSummary",
     "Trajectory": "EcoTrajectory",
     "IntervalMetrics": "ScorecardInterval",
 }
-TUPLES = {"Way": "right up", "Position": "x y z", "Orientation": "x y z w"}
+TUPLES = {"Vec3": "x y z"}
 SKIP_NONE = '#[serde(skip_serializing_if = "Option::is_none")]'
 
 

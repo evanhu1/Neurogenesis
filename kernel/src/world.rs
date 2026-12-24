@@ -1,30 +1,24 @@
-use crate::space::{Body, Space};
+use crate::space::Space;
 use crate::{
-    wrap, DeltaOf, EntityId, Item, ItemId, Organism, OrganismId, OrganismMove, OrganismOf,
-    Orientation, ReproductionEvent, RgbColor, SimError, TickDelta, Universe, Vec3, ITEM_RADIUS,
-    ORGANISM_RADIUS,
+    wrap, DeltaOf, Organism, OrganismId, OrganismMove, OrganismOf, ReproductionEvent, SimError,
+    TickDelta, Universe, Vec3,
 };
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
 pub struct Newborn<G, L> {
     pub position: Vec3,
-    pub facing: Orientation,
+    pub facing: Vec3,
     pub energy: f32,
-    pub color: RgbColor,
     pub genome: G,
     pub life: L,
 }
 
 #[derive(Debug, Clone, Default)]
 struct Turn {
-    first_organism_id: u64,
-    first_item_id: u64,
-    dead: Vec<bool>,
-    taken: Vec<bool>,
+    first_id: u64,
     moves: Vec<OrganismMove>,
     births: Vec<ReproductionEvent>,
-    items_removed: Vec<ItemId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,40 +27,14 @@ pub struct World<U: Universe> {
     seed: u64,
     turn: u64,
     width: u32,
-    next_organism_id: u64,
-    next_item_id: u64,
+    next_id: u64,
     organisms: Vec<OrganismOf<U>>,
-    items: Vec<Item<U::Kind>>,
     #[serde(skip)]
     space: Space,
     #[serde(skip)]
     current: Turn,
     #[serde(skip)]
-    deaths: Vec<OrganismOf<U>>,
-}
-
-fn index_of<T, K: Ord>(rows: &[T], id: K, key: impl Fn(&T) -> K) -> Option<usize> {
-    rows.binary_search_by_key(&id, key).ok()
-}
-
-fn extract<T>(rows: &mut Vec<T>, flags: &mut Vec<bool>) -> Vec<T> {
-    if flags.is_empty() {
-        return Vec::new();
-    }
-    let mut flags = flags.drain(..);
-    rows.extract_if(.., |_| flags.next().unwrap_or(false))
-        .collect()
-}
-
-fn flag(flags: &mut Vec<bool>, index: usize) {
-    if flags.len() <= index {
-        flags.resize(index + 1, false);
-    }
-    flags[index] = true;
-}
-
-fn flagged(flags: &[bool], index: usize) -> bool {
-    flags.get(index).copied().unwrap_or(false)
+    dead: Vec<OrganismOf<U>>,
 }
 
 impl<U: Universe> World<U> {
@@ -75,13 +43,11 @@ impl<U: Universe> World<U> {
             seed,
             turn: 0,
             width,
-            next_organism_id: 0,
-            next_item_id: 0,
+            next_id: 0,
             organisms: Vec::new(),
-            items: Vec::new(),
             space: Space::new(width),
             current: Turn::default(),
-            deaths: Vec::new(),
+            dead: Vec::new(),
         }
     }
 
@@ -97,8 +63,20 @@ impl<U: Universe> World<U> {
         self.space.width
     }
 
-    pub fn space(&self) -> &Space {
-        &self.space
+    #[inline(always)]
+    pub fn neighbors(&self, index: usize, reach: f32, mut feel: impl FnMut(usize, Vec3, f32)) {
+        let position = self.organisms[index].position;
+        self.space.any_near(position, reach, |body, way, d2| {
+            if body as usize != index {
+                feel(body as usize, way, d2);
+            }
+            false
+        });
+    }
+
+    pub fn way(&self, from: usize, to: usize) -> Vec3 {
+        let way = self.organisms[to].position - self.organisms[from].position;
+        way - self.width() * (way / self.width()).round()
     }
 
     pub fn organisms(&self) -> &[OrganismOf<U>] {
@@ -109,181 +87,114 @@ impl<U: Universe> World<U> {
         &mut self.organisms
     }
 
-    pub fn items(&self) -> &[Item<U::Kind>] {
-        &self.items
-    }
-
     pub fn organism_index(&self, id: OrganismId) -> Option<usize> {
-        index_of(&self.organisms, id, |o| o.id)
-    }
-
-    pub fn item_index(&self, id: ItemId) -> Option<usize> {
-        index_of(&self.items, id, |i| i.id)
-    }
-
-    pub fn is_present(&self, id: EntityId) -> bool {
-        match id {
-            EntityId::Organism(id) => self
-                .organism_index(id)
-                .is_some_and(|i| !flagged(&self.current.dead, i)),
-            EntityId::Item(id) => self
-                .item_index(id)
-                .is_some_and(|i| !flagged(&self.current.taken, i)),
-        }
-    }
-
-    fn is_dead(&self, index: usize) -> bool {
-        flagged(&self.current.dead, index)
+        self.organisms.binary_search_by_key(&id, |o| o.id).ok()
     }
 
     pub fn newborns(&self) -> &[OrganismOf<U>] {
-        let first = self.current.first_organism_id;
+        let first = self.current.first_id;
         &self.organisms[self.organisms.partition_point(|o| o.id.0 < first)..]
     }
 
-    pub fn found(&mut self, founder: Newborn<U::Genome, U::Life>) -> OrganismId {
-        self.settle(founder, 0)
+    pub fn found(&mut self, founder: Newborn<U::Genome, U::Life>) {
+        self.settle(founder, 0);
     }
 
-    pub fn birth(&mut self, parent: usize, child: Newborn<U::Genome, U::Life>) -> OrganismId {
-        let (energy, birthplace) = (child.energy, child.position);
-        let novel = child.genome != self.organisms[parent].genome;
-        let generation = {
-            let parent = &mut self.organisms[parent];
-            parent.energy -= energy;
-            parent.reproductions_count += 1;
-            parent.generation.saturating_add(1)
-        };
-        let child_id = self.settle(child, generation);
-        let parent = &self.organisms[parent];
+    pub fn birth(&mut self, parent: usize, child: Newborn<U::Genome, U::Life>) {
+        let generation = self.organisms[parent].generation.saturating_add(1);
+        if !self.settle(child, generation) {
+            return;
+        }
+        let (child, others) = self.organisms.split_last_mut().unwrap();
+        let parent = &mut others[parent];
+        parent.energy -= child.energy;
+        parent.reproductions_count += 1;
         self.current.births.push(ReproductionEvent {
             parent_id: parent.id,
             parent_age_turns: parent.age_turns,
             parent_generation: parent.generation,
-            child_id,
-            birthplace,
-            novel,
+            child_id: child.id,
+            birthplace: child.position,
+            novel: child.genome != parent.genome,
         });
-        child_id
     }
 
-    fn settle(&mut self, newborn: Newborn<U::Genome, U::Life>, generation: u64) -> OrganismId {
-        debug_assert!(!self.space.blocked(newborn.position, ORGANISM_RADIUS));
-        let id = OrganismId(self.next_organism_id);
-        self.next_organism_id += 1;
+    fn settle(&mut self, newborn: Newborn<U::Genome, U::Life>, generation: u64) -> bool {
+        let position = wrap(newborn.position, self.width());
+        if self.space.blocked(position, None) {
+            return false;
+        }
+        let id = OrganismId(self.next_id);
+        self.next_id += 1;
         let organism = Organism {
             id,
-            position: newborn.position,
+            position,
             generation,
             age_turns: 0,
             facing: newborn.facing,
             energy: newborn.energy,
             reproductions_count: 0,
-            color: newborn.color,
             genome: newborn.genome,
             life: newborn.life,
         };
-        self.space.insert(Body::organism(&organism));
+        self.space
+            .insert(self.organisms.len() as u32, organism.position);
         self.organisms.push(organism);
-        id
-    }
-
-    pub fn kill(&mut self, index: usize) {
-        debug_assert!(!self.is_dead(index));
-        let Organism { id, position, .. } = self.organisms[index];
-        flag(&mut self.current.dead, index);
-        self.space.remove(position, EntityId::Organism(id));
+        true
     }
 
     pub fn move_to(&mut self, index: usize, to: Vec3) {
         let to = wrap(to, self.width());
         let organism = &mut self.organisms[index];
         let (id, from) = (organism.id, organism.position);
-        if to == from || self.space.stops(id, to) {
+        if to == from || self.space.blocked(to, Some(index as u32)) {
             return;
         }
         organism.position = to;
-        self.space.relocate(from, to, EntityId::Organism(id));
+        self.space.relocate(index as u32, from, to);
         self.current.moves.push(OrganismMove { id, from, to });
     }
 
-    pub fn place(&mut self, position: Vec3, energy: f32, kind: U::Kind, color: RgbColor) -> ItemId {
-        let id = ItemId(self.next_item_id);
-        let item = Item {
-            id,
-            position,
-            energy,
-            kind,
-            color,
-        };
-        self.next_item_id += 1;
-        self.space.insert(Body::item(&item));
-        self.items.push(item);
-        id
-    }
-
-    pub fn take(&mut self, id: ItemId) -> Item<U::Kind> {
-        let index = self.item_index(id).expect("indexed item");
-        debug_assert!(!flagged(&self.current.taken, index));
-        let item = self.items[index].clone();
-        flag(&mut self.current.taken, index);
-        self.space.remove(item.position, EntityId::Item(id));
-        item
-    }
-
-    pub fn nibble(&mut self, id: ItemId, most: f32) -> f32 {
-        let index = self.item_index(id).expect("indexed item");
-        let item = &mut self.items[index];
-        let eaten = most.min(item.energy);
-        item.energy -= eaten;
-        if item.energy == 0.0 {
-            self.take(id);
+    pub fn bury(&mut self, dead: impl Fn(&OrganismOf<U>) -> bool) {
+        let mut names = Vec::with_capacity(self.organisms.len());
+        let mut living = 0;
+        for (body, o) in (0..).zip(&self.organisms) {
+            names.push(living);
+            if dead(o) {
+                self.space.remove(body, o.position);
+            } else {
+                living += 1;
+            }
         }
-        eaten
-    }
-
-    pub fn clear_removed(&mut self) {
-        let now = &mut self.current;
-        self.deaths
-            .extend(extract(&mut self.organisms, &mut now.dead));
-        let taken = extract(&mut self.items, &mut now.taken);
-        now.items_removed.extend(taken.iter().map(|item| item.id));
+        if names.len() > living as usize {
+            self.space.rename(&names);
+            self.dead.extend(self.organisms.extract_if(.., |o| dead(o)));
+        }
     }
 
     pub(crate) fn begin_turn(&mut self) {
-        self.current.first_organism_id = self.next_organism_id;
-        self.current.first_item_id = self.next_item_id;
+        self.current.first_id = self.next_id;
     }
 
     pub(crate) fn end_turn(&mut self) -> DeltaOf<U> {
-        self.clear_removed();
-        debug_assert_eq!(self.space.len, self.organisms.len() + self.items.len());
+        debug_assert_eq!(self.space.len, self.organisms.len());
         let grown = self.organisms.len() - self.newborns().len();
         for organism in &mut self.organisms[..grown] {
             organism.age_turns = organism.age_turns.saturating_add(1);
         }
         self.turn = self.turn.saturating_add(1);
         let now = &mut self.current;
-        let old = self.items.partition_point(|i| i.id.0 < now.first_item_id);
         TickDelta {
             turn: self.turn,
             moves: std::mem::take(&mut now.moves),
-            deaths: std::mem::take(&mut self.deaths),
+            deaths: std::mem::take(&mut self.dead),
             reproduction_events: std::mem::take(&mut now.births),
-            items_removed: std::mem::take(&mut now.items_removed),
-            items_added: self.items[old..].to_vec(),
         }
     }
 
-    pub fn replace_bodies(
-        &mut self,
-        organisms: Vec<OrganismOf<U>>,
-        items: Vec<Item<U::Kind>>,
-    ) -> Result<(), SimError> {
-        self.next_organism_id = organisms.last().map_or(0, |o| o.id.0 + 1);
-        self.next_item_id = items.last().map_or(0, |i| i.id.0 + 1);
+    pub fn replace_organisms(&mut self, organisms: Vec<OrganismOf<U>>) -> Result<(), SimError> {
+        self.next_id = organisms.last().map_or(0, |o| o.id.0 + 1);
         self.organisms = organisms;
-        self.items = items;
         self.turn = 0;
         self.current = Turn::default();
         self.space = self.checked_space()?;
@@ -292,7 +203,7 @@ impl<U: Universe> World<U> {
 
     pub(crate) fn restore_space(&mut self) -> Result<(), SimError> {
         self.space = self.checked_space()?;
-        self.current.first_organism_id = self.next_organism_id;
+        self.current.first_id = self.next_id;
         Ok(())
     }
 
@@ -306,43 +217,27 @@ impl<U: Universe> World<U> {
     fn checked_space(&self) -> Result<Space, SimError> {
         let invalid = |message: String| Err(SimError::InvalidState(message));
         check_width(self.width).map_err(SimError::InvalidState)?;
-        if !self.organisms.is_sorted_by(|a, b| a.id < b.id)
-            || !self.items.is_sorted_by(|a, b| a.id < b.id)
-        {
-            return invalid("organisms and items must be sorted by ascending id".into());
+        if !self.organisms.is_sorted_by(|a, b| a.id < b.id) {
+            return invalid("organisms must be sorted by ascending id".into());
         }
         if self
             .organisms
             .last()
-            .is_some_and(|o| o.id.0 >= self.next_organism_id)
-            || self
-                .items
-                .last()
-                .is_some_and(|i| i.id.0 >= self.next_item_id)
+            .is_some_and(|o| o.id.0 >= self.next_id)
         {
             return invalid("the next id must be greater than every live id".into());
         }
         let mut space = Space::new(self.width);
         let width = space.width;
-        for o in &self.organisms {
+        for (body, o) in (0..).zip(&self.organisms) {
             if wrap(o.position, width) != o.position
-                || !o.facing.0.is_normalized()
+                || !o.facing.is_normalized()
                 || !o.energy.is_finite()
-                || space.blocked(o.position, ORGANISM_RADIUS)
+                || space.blocked(o.position, None)
             {
                 return invalid(format!("invalid or overlapping organism {:?}", o.id));
             }
-            space.insert(Body::organism(o));
-        }
-        for i in &self.items {
-            if wrap(i.position, width) != i.position
-                || !i.energy.is_finite()
-                || i.energy <= 0.0
-                || space.blocked(i.position, ITEM_RADIUS)
-            {
-                return invalid(format!("invalid or overlapping item {:?}", i.id));
-            }
-            space.insert(Body::item(i));
+            space.insert(body, o.position);
         }
         Ok(space)
     }

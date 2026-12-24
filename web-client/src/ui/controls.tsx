@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { css, hue } from './colors';
+import type { Vec3 } from '../types';
+import { css } from './colors';
 
 const kinds = {
   primary: 'bg-lamp font-semibold text-hull hover:bg-[#fff0c4]',
@@ -115,9 +116,9 @@ export function Bar({ value, signed = false, color }: { value: number; signed?: 
   );
 }
 
-export function Swatch({ scent, mouth }: { scent: number; mouth: number }) {
+export function Swatch({ skin, mouth }: { skin: Vec3; mouth: Vec3 }) {
   return (
-    <span title="Its scent, ringed by the scent its mouth fits" className="h-4 w-4 shrink-0 rounded-full border-4"
-      style={{ background: css(hue(scent)), borderColor: css(hue(mouth)) }} />
+    <span title="Its scent, ringed by the scent it eats best" className="h-4 w-4 shrink-0 rounded-full border-4"
+      style={{ background: css(skin), borderColor: css(mouth) }} />
   );
 }

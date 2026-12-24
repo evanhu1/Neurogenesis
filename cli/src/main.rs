@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use universe::{Genome, Settings};
-use views::output::{num, table, Format};
+use views::output::{plain, table, Format};
 use views::{FindOptions, HistoryTable, NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
 const HELP: &str = "\
@@ -34,9 +34,9 @@ Repeat an interrupted run to finish it. With --out and --set, one evolved world 
 futures. `show` lists settings changed this way.";
 
 const KINDS_HELP: &str = "\
-A new kind starts at a birth whose genome differs from its parent's and whose line has more
-children per life than luck explains, next to relatives born at the same time and place. Its name
-is the ID of that first member. `stock` is everyone else. `score` counts the same kinds.
+A new kind starts at a birth whose line has more children per life than luck explains, next to
+relatives born at the same time and place. Its name is the ID of that first member. `stock` is
+everyone else. `score` counts the same kinds.
 Needs a world made by `new`; worlds made in the browser do not record past lives.";
 
 fn filter_help() -> String {
@@ -44,7 +44,8 @@ fn filter_help() -> String {
         "A filter joins comparisons (< <= > >= == !=) with `and` or `or`, read left to right:\n  \
          'kind == 7782 and prey > 3'\n\n\
          kind is a name from `kinds`, or 0 for stock.\n\
-         plankton, remains and prey count bites. scent and mouth are angles in degrees.\n\nFields: {}",
+         water and prey are the energy taken from each so far. Skin, mouth and nose are scents, each\n\
+         made of three odors.\n\nFields: {}",
         views::field_names()
     )
 }
@@ -52,10 +53,11 @@ fn filter_help() -> String {
 fn species_help() -> String {
     format!(
         "A species is a group that smells and eats like one typical member. Those under 1% of the\n\
-         living are left out. A scent is an angle on a wheel: red at 0 degrees, green at 120 and blue\n\
-         at 240. A mouth's angle is the scent it eats best. Under each species stand its instincts,\n\
-         the strong links from a sense to an action, with the share of members that have each one\n\
-         and its mean weight. One without a `when` always holds.\n\n{}",
+         living are left out. Its skin is what it smells of, in red, green and blue. Its mouth is the\n\
+         scent it eats best, and its nose the scent it knows. Drinkers take at least four fifths of\n\
+         their energy from the water, hunters from prey, and omnivores mix the two. Under each\n\
+         species stand its instincts, the strong links from a sense to an action, with the share of\n\
+         members that have each one and its mean weight. One without a `when` always holds.\n\n{}",
         filter_help()
     )
 }
@@ -229,7 +231,7 @@ struct Run {
 }
 
 fn setting(text: &str) -> Result<(String, String), String> {
-    parse_setting(text).ok_or_else(|| "expected KEY=VALUE, such as blooms=40".into())
+    parse_setting(text).ok_or_else(|| "expected KEY=VALUE, such as matter=0.05".into())
 }
 
 fn main() -> ExitCode {
@@ -347,7 +349,6 @@ fn create(new: New, format: Format, out: &mut impl Write) -> Result<()> {
         seed: new.seed,
         report_every: new.report_every,
         threads: new.threads,
-        scale: None,
         sets: &new.set,
         founders: founders.collect::<Result<_>>()?,
         lives: true,
@@ -443,7 +444,7 @@ fn settings(filter: &str, format: Format, out: &mut impl Write) -> Result<()> {
         return writeln!(out, "{}", Value::Object(map)).map_err(Into::into);
     }
     let rows: Vec<_> = list
-        .map(|(name, value)| vec![name, value.as_f64().map_or(value.to_string(), num)])
+        .map(|(name, value)| vec![name, plain(&value)])
         .collect();
     table(out, &["setting", "default"], &rows).map_err(Into::into)
 }

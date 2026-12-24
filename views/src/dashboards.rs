@@ -38,21 +38,19 @@ pub fn generations(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     write_json(out, generations_view(ctx))
 }
 
-const DEFAULT_SERIES: &str = "population,food,plankton_rate,remains_rate,prey_rate";
+const DEFAULT_SERIES: &str = "population,water_rate,prey_rate";
 const INTERVAL_POPULATION: &str = "pop";
 
-type SampleColumn = fn(&EcoSample) -> u32;
+type SampleColumn = fn(&EcoSample) -> f64;
 const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
-    ("population", |x| x.population),
-    ("descendants", |x| x.descendants),
-    ("food", |x| x.food),
-    ("births", |x| x.births),
-    ("deaths", |x| x.deaths),
-    ("starvations", |x| x.starvations),
-    ("predations", |x| x.predations),
-    ("plankton", |x| x.meals.plankton),
-    ("remains", |x| x.meals.remains),
-    ("prey", |x| x.meals.prey),
+    ("population", |x| x.population.into()),
+    ("descendants", |x| x.descendants.into()),
+    ("births", |x| x.births.into()),
+    ("deaths", |x| x.deaths.into()),
+    ("starvations", |x| x.starvations.into()),
+    ("predations", |x| x.predations.into()),
+    ("water", |x| x.meals.water.into()),
+    ("prey", |x| x.meals.prey.into()),
 ];
 
 pub fn column_names() -> String {
@@ -89,7 +87,7 @@ impl Column {
         match self {
             Self::Sample(read) => (rec.started_turn + 1..)
                 .zip(&rec.samples)
-                .map(|(turn, row)| (turn, f64::from(read(row))))
+                .map(|(turn, row)| (turn, read(row)))
                 .collect(),
             Self::Rate(rate) => intervals
                 .map(|row| (row.tick, rate(&row.outcomes).unwrap_or(f64::NAN)))
@@ -118,8 +116,7 @@ pub fn timeseries(
     write_json(out, Value::Object(series))
 }
 
-const HISTORY_COLUMNS: &str =
-    "population,food,births,deaths,starvations,predations,plankton,remains,prey";
+const HISTORY_COLUMNS: &str = "population,births,deaths,starvations,predations,water,prey";
 const SHORT_NAMES: [(&str, &str); 3] = [
     ("starvations", "starved"),
     ("predations", "killed"),

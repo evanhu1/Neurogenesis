@@ -9,7 +9,6 @@ use std::io::Write;
 pub(super) struct ScorecardView {
     #[serde(flatten)]
     pub(super) report: RecordedScorecard,
-    scaled: bool,
     granular: ScorecardHistory,
 }
 
@@ -46,7 +45,6 @@ pub(super) fn scorecard_view(ctx: &ReadCtx) -> ScorecardView {
             intervals: rec.intervals.interval_count(),
             partial: rec.started_turn > 0,
         },
-        scaled: ctx.sim.scaled(),
     }
 }
 

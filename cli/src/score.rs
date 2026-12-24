@@ -25,9 +25,10 @@ kind when its line has far more children per life than relatives born at the sam
   change        difference from the first row on the same seeds. Trust it when it is two or three
                 standard errors or more, and holds on fresh seeds
   up, down      seeds that rose and fell
+  late          new kinds founded in the second half of the run: none, once evolution has stalled
   variety       equal, distinct ways to smell and eat that would be as varied as the living
   alive         final population
-  plankton, remains, prey   bites per organism-turn, over the last tenth of the run
+  water, prey   energy taken from each per organism-turn, over the last tenth of the run
   survival      share of young alive at age 100
 
 Runs are logged, so asking again only runs what is missing, and an interrupted score resumes.
@@ -296,11 +297,11 @@ fn one_run(
     register_founders(&mut ledger, world.organisms());
     let mut ways = 0.0;
     let run = rollout(world, score.to, |sim, delta| {
-        let (organisms, items) = (sim.organisms(), sim.items().len());
+        let organisms = sim.organisms();
         if sim.turn() == score.to {
             ways = variety(organisms);
         }
-        ingest_tick(&mut ledger, &mut intervals, None, delta, organisms, items);
+        ingest_tick(&mut ledger, &mut intervals, None, delta, organisms);
     });
     let outcomes = intervals.scorecard().outcomes;
     let rates = RATES
@@ -317,6 +318,7 @@ fn one_run(
         seed,
         turns: score.to,
         richness: run.richness,
+        late: run.late,
         variety: ways,
         births: run.births,
         population: run.population,
@@ -349,11 +351,11 @@ fn mean(runs: &[Record], read: impl Fn(&Record) -> Option<f64>) -> Mean {
 
 type Reading = (&'static str, fn(&Record) -> Option<f64>);
 const READINGS: [Reading; 7] = [
+    ("late", |run| Some(run.late as f64)),
     ("variety", |run| Some(run.variety)),
     ("births", |run| Some(run.births as f64)),
     ("alive", |run| Some(run.population as f64)),
-    ("plankton", |run| run.rates["plankton_rate"]),
-    ("remains", |run| run.rates["remains_rate"]),
+    ("water", |run| run.rates["water_rate"]),
     ("prey", |run| run.rates["prey_rate"]),
     ("survival", |run| run.rates["offspring_survival_rate"]),
 ];

@@ -1,49 +1,33 @@
-export type Position = [x: number, y: number, z: number];
-export type Orientation = [x: number, y: number, z: number, w: number];
-export type Way = [right: number, up: number];
+export type Vec3 = [x: number, y: number, z: number];
 
 export type OrganismId = number;
-export type ItemId = number;
 
-export type RgbColor = {
-  r: number;
-  g: number;
-  b: number;
-};
-
-export const CUES = ['WantRed', 'WantGreen', 'WantBlue', 'WantNear'] as const;
+export const CUES = ['WantPrey', 'WantScent'] as const;
 export const CELLS = ['Cell1', 'Cell2', 'Cell3', 'Cell4'] as const;
-export const SENSES = ['Prey', 'Danger', 'Always', ...CELLS] as const;
-export const ACTIONS = [...CUES, 'Thrust', 'Grow', 'Skin', 'Mouth', ...CELLS] as const;
+export const SENSES = ['Prey', 'Scent', 'Always', ...CELLS] as const;
+export const ACTIONS = [...CUES, 'Thrust', ...CELLS] as const;
 
 export type Cue = (typeof CUES)[number];
-export type Cell = (typeof CELLS)[number];
-export type Sense = (typeof SENSES)[number];
+type Sense = (typeof SENSES)[number];
 export type Action = (typeof ACTIONS)[number];
 export type Each<List extends readonly unknown[], Value> = { [Index in keyof List]: Value };
 
-export type Motors = {
-  thrust: number;
-  turn: Way;
-  ripe: number;
-  skin: number;
-  mouth: number;
-};
-
 export type Link = { from: Sense; to: Action; weight: number };
-export type Genome = { links: Link[] };
+export type Genome = {
+  skin: Vec3;
+  mouth: Vec3;
+  nose: Vec3;
+  weights: Each<typeof ACTIONS, Each<typeof SENSES, number>>;
+};
 export type TraitValue = { name: string; value: number };
 export type LiveInstinct = { says: string; force: number };
 
 export type Meals = {
-  plankton: number;
-  remains: number;
+  water: number;
   prey: number;
 };
 
 export type Act = {
-  scent: number;
-  mouth: number;
   thrust: number;
   lure: Action | null;
   pull: number;
@@ -51,18 +35,20 @@ export type Act = {
 
 export type WorldOrganismState = Act & Meals & {
   id: OrganismId;
-  position: Position;
+  position: Vec3;
   generation: number;
   age_turns: number;
-  facing: Orientation;
+  facing: Vec3;
   energy: number;
-  bitten: number;
+  wound: number;
   reproductions_count: number;
+  skin: Vec3;
+  mouth: Vec3;
 };
 
 export type ApiOrganismState = WorldOrganismState & {
-  motors: Motors;
-  cues: Each<typeof CUES, Way>;
+  ripe: number;
+  cues: Each<typeof CUES, Vec3>;
   senses: Each<typeof SENSES, number>;
   drives: Each<typeof ACTIONS, number>;
   traits: TraitValue[];
@@ -71,19 +57,10 @@ export type ApiOrganismState = WorldOrganismState & {
 };
 
 export type OrganismState = Omit<ApiOrganismState, 'cues' | 'senses' | 'drives'> & {
-  cues: Record<Cue, Way>;
+  cues: Record<Cue, Vec3>;
   senses: Record<Sense, number>;
   drives: Record<Action, number>;
-};
-
-export type FoodKind = 'Plankton' | 'Remains';
-
-export type FoodState = {
-  id: ItemId;
-  position: Position;
-  energy: number;
-  kind: FoodKind;
-  color: RgbColor;
+  links: Link[];
 };
 
 export type WorldSnapshot = {
@@ -91,16 +68,13 @@ export type WorldSnapshot = {
   rng_seed: number;
   width: number;
   organism_radius: number;
-  food_radius: number;
   organisms: WorldOrganismState[];
-  foods: FoodState[];
 };
 
 export type ApiNewWorldRequest = {
   name?: string;
   seed?: number;
   set?: string[];
-  scale?: [number, number];
   threads?: number;
   report_every?: number;
   founder_genomes?: Genome[];
@@ -111,6 +85,7 @@ export type ApiStepRequest = { count: number };
 export type WorldResponse = {
   name: string;
   snapshot: WorldSnapshot;
+  killed: OrganismId[];
 };
 
 export type FounderEntry = {
@@ -123,16 +98,13 @@ export type FounderEntry = {
 
 export type ApiVitals = [
   id: OrganismId,
-  position: Position,
-  facing: Orientation,
+  position: Vec3,
+  facing: Vec3,
   energy: number,
-  bitten: number,
-  plankton: number,
-  remains: number,
+  wound: number,
+  water: number,
   prey: number,
   reproductions_count: number,
-  scent: number,
-  mouth: number,
   thrust: number,
   lure: Action | null,
   pull: number,
@@ -142,12 +114,10 @@ export type ApiTickDelta = {
   turn: number;
   vitals: ApiVitals[];
   spawned: WorldOrganismState[];
-  food_removed: ItemId[];
-  food_spawned: FoodState[];
-  food_energies: number[];
+  killed: OrganismId[];
 };
 
-export type Vitals = Omit<WorldOrganismState, 'generation' | 'age_turns'>;
+export type Vitals = Omit<WorldOrganismState, 'generation' | 'age_turns' | 'skin' | 'mouth'>;
 export type TickDelta = Omit<ApiTickDelta, 'vitals'> & { vitals: Vitals[] };
 
 export type ApiOrganismDetail = {
@@ -191,8 +161,7 @@ export type StatsSummary = {
 
 type Counts = {
   organism_turns: number;
-  plankton: number;
-  remains: number;
+  water: number;
   prey: number;
   kills: number;
   births: number;
@@ -203,8 +172,7 @@ type Counts = {
 
 type Outcomes = {
   counts: Counts;
-  plankton_rate: number | null;
-  remains_rate: number | null;
+  water_rate: number | null;
   prey_rate: number | null;
   offspring_survival_rate: number | null;
 };
@@ -236,7 +204,6 @@ type ScorecardHistory = {
 };
 
 export type ScorecardView = RecordedScorecard & {
-  scaled: boolean;
   granular: ScorecardHistory;
 };
 
@@ -249,21 +216,19 @@ type Deaths = {
 export type EcoTrajectory = {
   ticks: number;
   population_series: number[];
-  food_series: number[];
   births_per_tick: number;
   deaths_per_tick: number;
-  meals_per_tick: number;
+  drunk_per_tick: number;
+  bitten_per_tick: number;
   deaths_by_cause: Deaths;
   carrying_capacity_est: number;
 };
-
-type Food = { plankton: number; remains: number; total_energy: number };
 
 type Census = {
   turn: number;
   population: number;
   descendants: number;
-  food: Food;
+  energy: number;
 };
 
 export type EcoView = Census & {
@@ -295,17 +260,19 @@ export type SharedInstinct = { says: string; share: number; weight: number };
 export type Species = {
   typical: OrganismId;
   living: number;
-  scent: number;
-  mouth: number;
+  skin: Vec3;
+  mouth: Vec3;
+  nose: Vec3;
   energy: number;
   diet: Meals;
   prey: OrganismId[];
+  known: OrganismId[];
   instincts: SharedInstinct[];
 };
 export type SpeciesView = { turn: number; living: number; species: Species[] };
 
 export const FIND_FIELDS = [
-  'id', 'x', 'y', 'z', 'energy', 'age', 'generation', 'plankton', 'remains', 'prey', 'offspring', 'scent', 'mouth',
+  'id', 'x', 'y', 'z', 'energy', 'age', 'generation', 'water', 'prey', 'offspring', 'thrust',
 ] as const;
 export type FindField = (typeof FIND_FIELDS)[number];
 

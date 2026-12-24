@@ -8,6 +8,7 @@ import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
 
 const perThousand = (v: number | null) => v == null ? '–' : num(v * 1000);
+const taken = (energy: number) => int(energy) + ' energy';
 
 export function BehaviorTab({ worldName, revision, active }: ReadProps) {
   const read = useRead(active ? worldName : null, worldClient.getScorecard, { revision, retain: true });
@@ -26,13 +27,11 @@ export function BehaviorTab({ worldName, revision, active }: ReadProps) {
       <p className="text-mist">
         Totals for turns {int(card.window_start_tick + 1)} to {int(card.window_end_tick)}{intervals.length > 1 && ', shaded in each chart'}.
         {card.partial && ' Part of this history is missing.'}
-        {card.scaled && ' This world does not use the standard size.'}
       </p>
-      <Section title="Bites" aside="per 1,000 organism turns">
+      <Section title="Energy taken" aside="per 1,000 organism turns">
         <div className="space-y-5">
-          {chart('Plankton', 'plankton_rate', int(counts.plankton) + ' bites', perThousand)}
-          {chart('Remains', 'remains_rate', int(counts.remains) + ' bites', perThousand)}
-          {chart('Prey', 'prey_rate', int(counts.prey) + ' bites', perThousand)}
+          {chart('From the water', 'water_rate', taken(counts.water), perThousand)}
+          {chart('From prey', 'prey_rate', taken(counts.prey), perThousand)}
         </div>
       </Section>
       <Section title="Survival">

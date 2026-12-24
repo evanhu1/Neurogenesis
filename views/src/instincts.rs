@@ -1,8 +1,9 @@
+use crate::genes::{links, Link};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
-use universe::parts::{Action, Sense, Senses};
-use universe::{Link, OrganismState};
+use universe::parts::{Action, Sense};
+use universe::OrganismState;
 
 const STRONG: f32 = 0.3;
 const COMMON: f64 = 0.2;
@@ -22,22 +23,12 @@ impl fmt::Display for Instinct {
 
 fn response(to: Action, more: bool) -> &'static str {
     match (to, more) {
-        (Action::WantRed, true) => "seeks red",
-        (Action::WantRed, false) => "avoids red",
-        (Action::WantGreen, true) => "seeks green",
-        (Action::WantGreen, false) => "avoids green",
-        (Action::WantBlue, true) => "seeks blue",
-        (Action::WantBlue, false) => "avoids blue",
-        (Action::WantNear, true) => "approaches its neighbor",
-        (Action::WantNear, false) => "shuns its neighbor",
+        (Action::WantPrey, true) => "chases prey",
+        (Action::WantPrey, false) => "shuns prey",
+        (Action::WantScent, true) => "follows the scent it knows",
+        (Action::WantScent, false) => "flees the scent it knows",
         (Action::Thrust, true) => "speeds up",
         (Action::Thrust, false) => "slows down",
-        (Action::Grow, true) => "grows before it divides",
-        (Action::Grow, false) => "divides small",
-        (Action::Skin, true) => "turns its scent from red to green",
-        (Action::Skin, false) => "turns its scent from red to blue",
-        (Action::Mouth, true) => "turns its taste from red to green",
-        (Action::Mouth, false) => "turns its taste from red to blue",
         (Action::Cell1, true) => "charges cell 1",
         (Action::Cell1, false) => "drains cell 1",
         (Action::Cell2, true) => "charges cell 2",
@@ -51,8 +42,8 @@ fn response(to: Action, more: bool) -> &'static str {
 
 fn moment(from: Sense) -> &'static str {
     match from {
-        Sense::Prey => " when its neighbor suits its mouth",
-        Sense::Danger => " when it suits its neighbor's mouth",
+        Sense::Prey => " when prey is near",
+        Sense::Scent => " when the scent it knows is near",
         Sense::Always => "",
         Sense::Cell1 => " when cell 1 is charged",
         Sense::Cell2 => " when cell 2 is charged",
@@ -62,23 +53,15 @@ fn moment(from: Sense) -> &'static str {
 }
 
 fn strong(o: &OrganismState) -> Vec<Instinct> {
-    let mut links: Vec<Link> = Vec::with_capacity(o.genome.links.len());
-    for link in &o.genome.links {
-        let same = |known: &&mut Link| (known.from, known.to) == (link.from, link.to);
-        match links.iter_mut().find(same) {
-            Some(known) => known.weight += link.weight,
-            None => links.push(*link),
-        }
-    }
-    links.retain(|link| link.weight.abs() >= STRONG);
-    links.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
-    let force =
-        |link: Link, senses: &Senses| senses[link.from as usize].max(0.0) * link.weight.abs();
-    let instincts = links.into_iter().map(|link| Instinct {
-        link,
-        force: force(link, &o.life.senses),
-    });
-    instincts.collect()
+    let links = links(&o.genome).filter(|link| link.weight.abs() >= STRONG);
+    let mut instincts: Vec<_> = links
+        .map(|link| Instinct {
+            link,
+            force: o.life.senses[link.from as usize].max(0.0) * link.weight.abs(),
+        })
+        .collect();
+    instincts.sort_by(|a, b| b.link.weight.abs().total_cmp(&a.link.weight.abs()));
+    instincts
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

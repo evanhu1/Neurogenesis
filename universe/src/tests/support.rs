@@ -1,79 +1,60 @@
 use super::*;
-use crate::organism::{newborn, RIPE};
 
 pub(crate) fn stable_test_config() -> Settings {
-    Settings {
-        world_width: 10,
-        founders: 10,
-        blooms: 5,
-        matter: 100_000.0,
-    }
+    test_config(10)
 }
 
-pub(crate) fn test_config(world_width: u32, founders: u32) -> Settings {
+pub(crate) fn test_config(world_width: u32) -> Settings {
     Settings {
         world_width,
-        founders,
-        ..stable_test_config()
+        ..Settings::default()
     }
 }
 
-pub(crate) fn always(to: Action, weight: f32) -> Link {
-    Link {
-        from: Sense::Always,
-        to,
-        weight,
+pub(crate) fn genome(weights: &[(Sense, Action, f32)]) -> Genome {
+    let mut genome = Genome::default();
+    for &(from, to, weight) in weights {
+        genome.weights[to as usize][from as usize] = weight;
     }
+    genome
 }
 
 pub(crate) fn test_genome(weights: &[f32]) -> Genome {
-    let links = weights.iter().zip(Action::VARIANTS);
-    Genome {
-        links: links.map(|(&weight, &to)| always(to, weight)).collect(),
-    }
+    let weights = weights.iter().zip(Action::VARIANTS);
+    let always = weights.map(|(&weight, &to)| (Sense::Always, to, weight));
+    genome(&always.collect::<Vec<_>>())
 }
 
 pub(crate) fn make_organism(
     id: u64,
     position: Vec3,
-    facing: Orientation,
+    facing: Vec3,
     wants_move: bool,
     size: f32,
 ) -> OrganismState {
     let thrust = if wants_move { 1.0 } else { -1.0 };
-    let genome = Genome {
-        links: vec![always(Action::Thrust, thrust)],
-    };
-    let newborn = newborn(genome, position, facing, 0.5 * RIPE);
     OrganismState {
         id: OrganismId(id),
         position,
         generation: 0,
         age_turns: 0,
         facing,
-        energy: size * newborn.energy,
+        energy: 0.5 * size * RIPE,
         reproductions_count: 0,
-        color: newborn.color,
-        genome: newborn.genome,
-        life: newborn.life,
+        genome: genome(&[(Sense::Always, Action::Thrust, thrust)]),
+        life: Life::default(),
     }
 }
 
 pub(crate) fn configure_sim(sim: &mut Simulation, mut organisms: Vec<OrganismState>) {
     organisms.sort_by_key(|organism| organism.id);
     sim.world_mut()
-        .replace_bodies(organisms, Vec::new())
+        .replace_organisms(organisms)
         .expect("test bodies should not overlap");
 }
 
-pub(super) const FORWARD: Orientation = Orientation(Quat::IDENTITY);
-pub(super) const POS_Y: Orientation = Orientation(Quat::from_xyzw(0.5, 0.5, 0.5, 0.5));
-
-pub(crate) fn plant(sim: &mut Simulation, position: Vec3) {
-    let energy = 0.01 * sim.settings().matter;
-    sim.world_mut()
-        .place(position, energy, FoodKind::Plankton, hue(0.0));
-}
+pub(super) const FORWARD: Vec3 = Vec3::X;
+pub(super) const POS_Y: Vec3 = Vec3::Y;
 
 pub(crate) fn saved(sim: &Simulation) -> Vec<u8> {
     let mut bytes = Vec::new();

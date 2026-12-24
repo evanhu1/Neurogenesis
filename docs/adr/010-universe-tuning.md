@@ -11,8 +11,8 @@ program to edit, a measure of richness and a measure of size.
 
 The first program grew to 146,677 bytes by adding a rule for each behavior we
 hoped to see: sunburn, stamina, swarms, courtship, learning. Most of those
-rules did nothing or did harm. The program that replaced it has 18,246 bytes
-and breeds ten times as many new kinds.
+rules did nothing or did harm. Today's program has 8,658 bytes and breeds
+26 times as many new kinds.
 
 ## Decision
 
@@ -23,62 +23,56 @@ Split the simulation into two crates.
   the count of new kinds.
 - [`universe`](../../universe/) is the program. It holds everything else.
 
-The kernel knows no biology. It moves organisms and items, and it treats
-their genomes, living state and item kinds as opaque data. A program
-implements `kernel::Universe`: `start` places the first life and `step` runs
-one turn. The kernel then hands observers what changed: births, food and the
-dead themselves. The program keeps no counters. Edit it in place and let Git
-hold the variants.
+The kernel knows no biology. It moves bodies and treats their genomes and
+living state as opaque data. A program implements `kernel::Universe`: `start`
+places the first life and `step` runs one turn. The kernel then hands
+observers what changed: moves, births and the dead themselves. Edit the
+program in place and let Git hold the variants.
 
 ### The laws
 
 The universe is open water that wraps in all three directions. It has no
-floor, surface or sun.
+floor, surface, sun, weather or places. It has nine laws.
 
-1. **Matter is conserved.** It is dissolved, adrift as food, or alive.
-2. **Food rises in places.** Each turn a share of what is dissolved rises
-   around fixed blooms, each with its own scent. A share of the food nobody
-   has eaten dissolves again.
-3. **An animal is matter with a genome.** Its size is its energy.
-4. **Scent is an angle on a wheel**, and so is taste. A mouth takes more of
-   what it bites the closer the scent is to its own angle.
-5. **An animal bites whatever is nearest ahead of it**, food or animal, and
-   keeps what it bites off. Its reach grows as a length and its bite as an
-   area.
-6. **Swimming costs energy**, the same share of the body for each length
-   swum. Nothing else does. An animal below the least energy dies, and its
-   body becomes food.
-7. **A ripe animal divides** into two equal halves.
-8. **Scents spread in the water.** An animal smells which way each of the
-   three primary odors grows stronger. It feels which way its nearest neighbor
-   is, how well that neighbor suits its mouth, and how well it suits the
-   neighbor's.
-9. **A brain is a list of links** from a sense to an action, each with a
-   weight. The actions are how strongly to follow each odor and the neighbor,
-   how fast to swim, how large to grow before dividing, and what scent and
-   taste to have now. Four more write into cells that the brain senses a turn
-   later: its memory. At each birth a weight may shift, a link may vanish and
-   a random link may appear.
+1. **Matter is conserved.** It is dissolved or alive, and what is dissolved
+   is spread evenly.
+2. **An animal is matter with a genome.** Its size is its energy, its length
+   the cube root of that, its surface the square of its length.
+3. **It has three scents for life:** the one its skin gives off, the one its
+   mouth suits and the one its nose knows. A scent is three numbers from 0
+   to 1.
+4. **It drinks through its surface**, more where the water holds more.
+5. **It feels two neighbors:** the one whose skin best suits its mouth and the
+   one whose skin best suits its nose. Both count for more the closer they
+   are.
+6. **It bites the first of them** once within its own length. It takes a
+   share of its own surface, more the better that skin suits its mouth.
+7. **Swimming costs energy**, the same for every size.
+8. **Its brain is a table of weights** from every sense to every action. It
+   senses how strongly each of the two is felt, a constant, and four cells.
+   It sets how strongly to turn to or from each of the two, how fast to swim
+   and the four cells, which it senses a turn later: its memory.
+9. **It divides into equal halves** once it has grown enough. One number of
+   the child's genome shifts. An animal smaller than half a newborn dissolves.
 
-The first animals have no links at all. They drift, bite what they meet and
-divide. Every instinct is evolved.
+The first animal is alone. Its three scents are the same and its table is
+blank. It drifts, drinks and divides, and its children eat each other until
+one is born whose skin does not suit their mouths. Every instinct is evolved.
 
 | File in `universe/src` | Holds |
 | --- | --- |
-| `settings.rs` | The width, the founders, the blooms and the matter, settable with `--set` |
-| `parts.rs` | The names that tools share: senses, actions, motors, meals, food |
-| `genome.rs` | The links, how they think and how a birth changes them |
-| `organism.rs` | Scent, taste, costs, sensing and acting |
-| `water.rs` | The spreading odors |
-| `environment.rs` | Blooms, rising food and fading |
-| `turn.rs` | The order of a turn: think, feed, live, breed, swim, renew |
+| `settings.rs` | The width of the sea and its matter, settable with `--set` |
+| `parts.rs` | The names that tools share: senses, actions, meals and a life |
+| `genome.rs` | The three scents and the table, how it thinks and how a birth changes it |
+| `organism.rs` | How well a skin suits a mouth or nose, and what an animal feels |
+| `turn.rs` | The order of a turn: all think, then each feeds, swims and divides |
 
 A new sense or action is one more name in `parts.rs` and the line that
-computes it. Evolution finds the links.
+computes it. Evolution finds the weights.
 
 ### Richness
 
-`cargo cli score` runs one world for each seed and reports two numbers.
+`cargo cli score` runs one world for each seed and reports three numbers.
 
 **New kinds** counts the inventions that inheritance made successful. A line
 of descent is a new kind when all of these hold.
@@ -92,6 +86,9 @@ of descent is a new kind when all of these hold.
 The count takes the clearest line in the family tree, splits it off and looks
 again on both sides. So a kind counts once, however long it lasts. A line
 that wins only by living in a good place or a good time does not count.
+
+**Late** counts only the kinds founded in the second half of the run. It is
+zero once evolution has stalled.
 
 **Variety** counts the ways of life that exist side by side: how many equal
 and entirely distinct ways to smell and eat would be as varied as the living
@@ -107,13 +104,15 @@ scored 587, and 704 when every child was an exact copy of its parent, where
 nothing new can arise. The new count finds nothing in such worlds and nothing
 in shuffled ones, so the twin is gone and a score costs half as much. In
 made-up family trees with known inventions it found 33 of 48 and no false
-ones.
+ones. In a world whose mutations are too small to change an animal it finds no
+kind at all. When mutation all but stopped at half time, it still reported 2.5
+late kinds a world: earlier gains, dated too late. So a late count below three
+means nothing.
 
 It has two limits. It misses small gains: in a toy sea of 800 animals, a line
-that bred 30% better went unseen. And it sees mostly the opening burst, when
-an empty sea fills with kinds. Evolution goes on after that, more slowly. At
-turn 48,000, animals given genomes from turn 12,000 or 24,000 lost to those of
-the day. Genomes from turn 36,000 held their own.
+that bred 30% better went unseen. And it grows with numbers and crowding: half
+as much matter again in the same sea gave two thirds more new kinds and took
+twice as long. So compare programs that take about as long to run.
 
 ### Program size
 
@@ -131,33 +130,48 @@ other has both more richness and fewer bytes.
 5. Commit a program worth keeping and add its row to the log. Log failures too.
    `cargo cli log` has every run, including those never committed.
 
+One rule at a time is slow, and rules depend on each other. It is faster to
+make every doubtful rule a switch and every number a range, run a hundred and
+sixty worlds with random draws, and fit all effects at once. Each world then
+speaks about every rule.
+
 Do not edit `kernel/`, `cli/` or the seeds to raise the score. If the measure
 is wrong, fix it, say so here and score the old programs again.
 
 ## Consequences
 
-Eight worlds of 6,000 turns take about three minutes, one core each. The score
+Sixteen worlds of 6,000 turns take about 80 seconds, one core each. The score
 is noisy, so compare means over several seeds.
 
-Two instincts arise in every world we have read. Nearly all animals approach a
-neighbor that suits their mouth. And nearly all change their scent when they
-suit a neighbor's mouth, so that it no longer finds them good to eat. In some
-worlds a memory cell keeps up this disguise after the hunter has gone. Nobody
-wrote either one.
+No two worlds evolve the same habits. We read eight of them after 12,000
+turns. In each, some animals flee a scent that their nose knows, some chase
+prey, some shun it, and some speed up when it is near. Many of these habits
+hang on a memory cell. The habit that most animals share differs from world
+to world: in one they flee a scent, in another they speed up near prey, in a
+third they slow down while a cell is charged. Nobody wrote any of them.
 
-All species live alike in one respect: they eat each other more than they
-graze. The old program had species of pure grazers, and its animals leaned
-harder on their senses, because it gave them ready-made signals and instincts.
+Evolution goes on. In earlier programs hardly anything new arose after turn
+6,000. In time everyone wore a skin that no mouth suited. Nobody died, so
+nobody could be born, for the living held nearly all matter. A cost of
+swimming keeps matter moving.
+
+The price is in the senses. The first program gave its founders ready-made
+signals and instincts, and its animals leaned harder on them: wits were 357
+there and are about 100 here. And a nose that must learn whom to fear
+makes for fewer escapes than a ready-made sense of danger.
 
 `score --vs` cannot build a program older than this revision, because the
-kernel's interface changed. Worlds saved by older programs do not load.
+kernel's interface changed. Worlds and genomes saved by older programs do not
+load.
 
 ### What went, and why
 
-Each rule was tested by taking it out, most of them in eight worlds. *Wits*
-measures how much animals live by their senses. Half of an evolved world gets
-the senses of random others and mutation stops. Wits of 100 means that the
-odds of that half fall by a factor of *e* each generation.
+Two more measures guided the choice. *Wits* tells how much animals live by
+their senses: half of an evolved world gets the senses of random others,
+mutation stops, and the odds of that half fall by so many percent of a factor
+of *e* each generation. *Ways* does the same with a stranger's way of
+following the two neighbors and choosing its speed. It is high only when
+animals of one world live by different habits.
 
 | Gone | Without it |
 | --- | --- |
@@ -167,32 +181,48 @@ odds of that half fall by a factor of *e* each generation.
 | Courtship and mixed genes | Clones won 10 of 12 contests against mixers |
 | Learning within a life | It never beat none |
 | Hidden neurons, weight limits, splitting links | Nothing lost |
-| Founders born with instincts | Blank founders evolve their own |
+| Founders born with instincts | A blank founder evolves its own |
 | Leaps, alarms, swarms, light, touch | Left out from the start, and not missed |
-| Sensing wakes, pain, one's own energy, the taste and size of what is ahead | Animals given a stranger's did as well |
-| Three free odors for a skin | An angle on a wheel gave 14 ways to live in place of 8 |
 | Agility that falls with size | Wits rose from 92 to 140 |
-| A cost of living | New kinds rose from 12 to 20 |
-| An opening angle for the mouth | New kinds rose from 18 to 25 |
-| The strength of an odor | New kinds rose from 28 to 32 |
-| The distance of a neighbor | Wits rose from 155 to 178 |
-| Blooms that move | No change |
-
-These rules proved necessary, or paid for themselves.
+| A cost of living | New kinds rose by half |
+| An opening angle for the mouth | New kinds rose by a third |
+| Blooms, plankton and remains | As many new kinds, and variety 28 for 31. An animal drinks what is dissolved around it |
+| A map of the water, spreading odors and the senses for them | Nothing lost. Animals only used the neighbor they felt |
+| Feeling only the nearest neighbor | Two, each picked by a sense of its own, gave a fifth more new kinds, a quarter more variety and a third more ways to move |
+| Biting whatever is nearest | Biting the most tempting gave a sixth more new kinds |
+| A scent as an angle on a wheel | Three numbers gave half as many new kinds again and nearly twice the variety |
+| A list of links that grows and shrinks | A full table with one mutation at a birth gave 80% more variety and more wits |
+| A choice of size | New kinds and variety doubled, and ways rose by 40. Giants left room for few others |
+| Drinking less the faster one swims | Wits rose by 82 and ways by 22, though variety fell by a third |
+| Swimming that costs more for a longer body | Nothing lost. One price for all does as well |
+| Water as prey without a scent | Variety tripled |
+| A pool of founders, a limit on turning, headings with a roll | Nothing lost |
+| Skins and mouths that the brain changes from moment to moment | They faked variety: of 35 ways to smell and eat, 8 were left when all were calm. Scents for life give 20 |
+| A sense of whom one tempts | A free nose, which can learn to know hunters, prey or kin, gave late kinds 12 for 5, variety 20 for 12 and ways to move 4.6 for 3.0. But wits fell from 193 to 74 |
 
 | Kept | Without it |
 | --- | --- |
-| Food in places, fading, two rates, remains | Fewer kinds or fewer animals |
-| Sensing what suits the mouth | A quarter as many new kinds |
-| Sensing whom one suits | Wits fell from 155 to 131 |
-| A choice of speed | New kinds fell from 32 to 21, and chases ended |
-| A choice of size | All animals grew alike in size |
-| A cost of swimming | One animal in a hundred still grazed |
-| Reach and bite that grow with size | More kinds, but wits fell from 155 to 110 |
-| Four cells of memory | New kinds fell from 43 to 35. Animals given a stranger's memory leave about half as many descendants each generation |
+| A cost of swimming | Evolution stalled by turn 6,000 |
+| Limits to a scent | Skins fled from mouths without end. Nobody bit, nine in ten stood still, and wits fell from 80 to 1 |
+| A choice of speed | Variety fell by a fifth, and ways by 31 of 90 |
+| Four cells of memory | New kinds fell from 96 to 55, and ways from 41 to 8. Eight cells gave more kinds but halved variety |
+| A least size | New kinds fell from 96 to 73 |
+| Closeness in what is felt | Wits fell by 29 and ways by 13 |
+| Swimming unless told otherwise | Blank animals at rest cost half the new kinds |
+| Bodies that cannot overlap | Fewer new kinds and less variety |
 
-Two faults came to light on the way: food could rise with no energy in it,
-and neighboring seeds shared their founders' mutations. Both are fixed.
+Tried on the new program and dropped, because they earned nothing or cost
+more than they gave: a third felt neighbor that smells like oneself, a second
+nose, hunger and pain as senses, a child's share chosen by the parent, danger
+that counts the hunter's size, speed that grows with length, bites as hard as
+the animal swims, bites at everyone within reach, wants that set the speed,
+mutations of a whole row or with rare great leaps, a copy of the parent's
+memory for the child, a greatest age, a chance of dying, waste in bites, and
+drinking only the water one swims through.
+
+An earlier version of this record said that a wheel of scents beats three free
+odors. That held only while no scent was a color like any other. It also said
+that half of all descendants depend on memory. The loss was two fifths.
 
 ### Log
 
@@ -201,9 +231,12 @@ and neighboring seeds shared their founders' mutations. Both are fixed.
 | Starting universe | 1–8 | 6,000 | 3.6 ± 0.5 | | 114,698 | Counted again |
 | Early ocean | 1–8 | 6,000 | 3.5 ± 0.6 | | 140,739 | Counted again |
 | Layered blooms | 1–8 | 6,000 | 4.6 ± 1.0 | 3 | 146,677 | Counted again |
-| Smaller ocean | 1–16 | 6,000 | 45.6 ± 1.3 | 31 | 18,246 | The nine laws above. 3,048 alive |
+| Smaller ocean | 1–16 | 6,000 | 45.6 ± 1.3 | 31 | 18,246 | Blooms, spreading odors, scents on a wheel, one nearest neighbor. 3,048 alive |
 | Smaller ocean, twice as long | 1–8 | 12,000 | 47.1 ± 2.3 | 36 | 18,246 | |
 | Smaller ocean, four times as long | 1–8 | 24,000 | 48.0 ± 2.1 | 36 | 18,246 | Every world bred 41 or more |
+| Scents for life | 1–16 | 6,000 | 120.5 ± 2.5 | 30 | 8,658 | No blooms, no spreading odors, scents for life, a free nose, a full table of weights. 8,677 alive, 12.1 late |
+| Scents for life, twice as long | 1–8 | 12,000 | 152.6 ± 6.2 | 32 | 8,658 | 16.0 late |
+| Scents for life, four times as long | 1–8 | 24,000 | 188.8 ± 7.4 | 30 | 8,658 | 23.1 late, so new kinds keep coming |
 
 ### Log under the first count
 

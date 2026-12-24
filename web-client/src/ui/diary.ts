@@ -1,6 +1,6 @@
-import type { WorldOrganismState, WorldSnapshot } from '../types';
-import { apart, findOrganism } from '../world';
-import { INTENTS, intentOf, nameOf, wound } from './intent';
+import type { OrganismId, WorldOrganismState, WorldSnapshot } from '../types';
+import { findOrganism } from '../world';
+import { harm, INTENTS, intentOf, nameOf } from './intent';
 
 export type Deed = { says: string; rank: number; turns: number; first: number; last: number };
 
@@ -9,16 +9,13 @@ const PAUSE = 12;
 const FRESH = 8;
 const NIBBLE = 0.02;
 const NEARLY = 0.9;
-const WHOLE = 0.995;
 
 function deeds(was: WorldOrganismState, is: WorldOrganismState, ripe: number) {
   const intent = intentOf(is);
   const list: [string, boolean][] = [
     ['Dividing in two', is.reproductions_count > was.reproductions_count],
-    ['Being bitten', wound(is) > NIBBLE],
-    ['Biting its prey', is.prey > was.prey],
-    ['Eating remains', is.remains > was.remains],
-    ['Eating plankton', is.plankton > was.plankton],
+    ['Being bitten', harm(is) > NIBBLE],
+    ['Biting its prey', is.prey - was.prey > NIBBLE * is.energy],
     ['About to divide', is.energy > NEARLY * ripe],
     [INTENTS[intent].label, intent !== 'roam'],
   ];
@@ -44,10 +41,9 @@ export function lately(diary: Deed[], turn: number) {
   return fresh.length ? fresh.reduce((best, deed) => deed.rank < best.rank ? deed : best).says : null;
 }
 
-export function epitaph(last: WorldOrganismState, after: WorldSnapshot) {
-  const { position, energy, age_turns, reproductions_count } = last;
-  const remains = after.foods.find((food) => food.kind === 'Remains' && apart(after, food.position, position) < 0.01);
-  const fate = remains && remains.energy > WHOLE * energy ? 'starved' : 'was eaten';
+export function epitaph(last: WorldOrganismState, killed: OrganismId[]) {
+  const { id, age_turns, reproductions_count } = last;
+  const fate = killed.includes(id) ? 'was eaten' : 'starved';
   const young = reproductions_count === 1 ? 'one child' : `${reproductions_count || 'no'} children`;
   return `${nameOf(last)} ${fate} at age ${age_turns}. It had ${young}.`;
 }

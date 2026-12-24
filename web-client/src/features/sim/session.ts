@@ -4,7 +4,6 @@ import type {
   OrganismDetail,
   OrganismId,
   OrganismState,
-  WorldOrganismState,
   WorldResponse,
   WorldSnapshot,
 } from '../../types';
@@ -21,7 +20,7 @@ const EPITAPH_MS = 7000;
 
 type WorldDisplay = {
   setWorld: (world: WorldSnapshot) => void;
-  showTick: (world: WorldSnapshot) => void;
+  showTick: (world: WorldSnapshot, killed: OrganismId[]) => void;
   setFocusedOrganismId: (id: number | null) => void;
   showMind: (organism: OrganismState | null) => void;
   resetCamera: () => void;
@@ -142,24 +141,24 @@ export function createWorldSession() {
     update({ snapshot: latest, diary, focus: lost ? null : state.focus });
   }
 
-  function advance(next: WorldSnapshot) {
+  function advance(next: WorldSnapshot, killed: OrganismId[]) {
     const { focus } = state;
     const last = findOrganism(latest, focus?.id ?? null);
     if (latest && focus && last && next.turn === latest.turn + 1) {
-      diary = watch(diary, latest, next, focus.id, focus.detail?.organism.motors.ripe);
-      if (!findOrganism(next, focus.id)) mourn(last, next);
+      diary = watch(diary, latest, next, focus.id, focus.detail?.organism.ripe);
+      if (!findOrganism(next, focus.id)) mourn(epitaph(last, killed));
     }
     latest = next;
   }
 
-  function mourn(last: WorldOrganismState, world: WorldSnapshot) {
+  function mourn(epitaph: string) {
     display?.setFocusedOrganismId(null);
-    update({ focus: null, epitaph: epitaph(last, world) });
+    update({ focus: null, epitaph });
     clearTimeout(epitaphTimer);
     epitaphTimer = setTimeout(() => update({ epitaph: null }), EPITAPH_MS);
   }
 
-  function commit({ name, snapshot }: WorldResponse, mode: 'adopt' | 'advance') {
+  function commit({ name, snapshot, killed }: WorldResponse, mode: 'adopt' | 'advance') {
     if (!mounted) return;
     const switching = mode === 'adopt';
     if (switching) {
@@ -168,7 +167,7 @@ export function createWorldSession() {
       display?.resetCamera();
       update({ focus: null });
     }
-    advance(snapshot);
+    advance(snapshot, killed);
     display?.setWorld(snapshot);
     update({
       worldName: name,
@@ -249,8 +248,8 @@ export function createWorldSession() {
             break;
           case 'TickDelta':
             if (!latest) throw new Error('Missing simulation snapshot');
-            advance(applyTickDelta(latest, frame.data));
-            display?.showTick(latest);
+            advance(applyTickDelta(latest, frame.data), frame.data.killed);
+            display?.showTick(latest, frame.data.killed);
             socket.send({ type: 'Seen' });
             break;
           case 'OrganismDetail':
@@ -337,7 +336,7 @@ export function createWorldSession() {
         const { title, tag } = worldLabel(name);
         throw new Error(`Could not open ${title}${tag && ` ${tag}`}. An older build may have saved it. Details: ${err.message}`);
       }
-      commit({ name, snapshot }, 'adopt');
+      commit({ name, snapshot, killed: [] }, 'adopt');
     });
   }
 
@@ -401,7 +400,7 @@ export function createWorldSession() {
     if (name) {
       try {
         const snapshot = await worldClient.getSnapshot(name);
-        commit({ name, snapshot }, 'adopt');
+        commit({ name, snapshot, killed: [] }, 'adopt');
         return;
       } catch (err) {
         if (!mounted) return;

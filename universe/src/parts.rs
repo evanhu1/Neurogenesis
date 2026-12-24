@@ -1,11 +1,11 @@
-use kernel::{Item, Vec2};
+use kernel::Vec3;
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
 pub enum Sense {
     Prey,
-    Danger,
+    Scent,
     Always,
     Cell1,
     Cell2,
@@ -15,14 +15,9 @@ pub enum Sense {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, VariantArray)]
 pub enum Action {
-    WantRed,
-    WantGreen,
-    WantBlue,
-    WantNear,
+    WantPrey,
+    WantScent,
     Thrust,
-    Grow,
-    Skin,
-    Mouth,
     Cell1,
     Cell2,
     Cell3,
@@ -31,52 +26,37 @@ pub enum Action {
 
 pub const SENSES: usize = Sense::VARIANTS.len();
 pub const ACTIONS: usize = Action::VARIANTS.len();
-pub const CUES: usize = Action::WantNear as usize + 1;
+pub const CUES: usize = Action::WantScent as usize + 1;
+pub const RIPE: f32 = 4.0;
 
 pub type Senses = [f32; SENSES];
 pub type Drives = [f32; ACTIONS];
-pub type Cues = [Vec2; CUES];
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
-pub struct Motors {
-    pub thrust: f32,
-    pub turn: Vec2,
-    pub ripe: f32,
-    pub skin: f32,
-    pub mouth: f32,
-}
+pub type Cues = [Vec3; CUES];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Life {
-    pub cues: Cues,
     pub senses: Senses,
+    pub cues: Cues,
     pub drives: Drives,
-    pub motors: Motors,
-    pub bitten: f32,
+    pub wound: f32,
     pub meals: Meals,
+    #[serde(skip)]
+    pub(crate) prey: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
 pub struct Meals {
-    pub plankton: u32,
-    pub remains: u32,
-    pub prey: u32,
+    pub water: f32,
+    pub prey: f32,
 }
 
-impl Meals {
-    pub(crate) fn add(&mut self, food: Option<FoodKind>) {
-        *match food {
-            Some(FoodKind::Plankton) => &mut self.plankton,
-            Some(FoodKind::Remains) => &mut self.remains,
-            None => &mut self.prey,
-        } += 1;
+impl Life {
+    pub fn thrust(&self) -> f32 {
+        0.5 + 0.5 * self.drives[Action::Thrust as usize].clamp(-1.0, 1.0)
     }
-}
 
-pub type Food = Item<FoodKind>;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum FoodKind {
-    Plankton,
-    Remains,
+    pub fn pull(&self) -> Vec3 {
+        let pulls = self.drives.iter().zip(&self.cues);
+        pulls.map(|(want, way)| *want * *way).sum()
+    }
 }

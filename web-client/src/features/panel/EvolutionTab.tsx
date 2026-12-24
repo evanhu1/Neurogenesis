@@ -51,7 +51,7 @@ function Species({ view: { species, living }, onSelect }: { view: SpeciesView } 
     <Section title="Species" aside={`${species.length} among ${int(living)} living`}>
       <div className="space-y-6">
         {shown.map((kind) => (
-          <Kind key={kind.typical} kind={kind} prey={species.filter(({ typical }) => kind.prey.includes(typical))} onSelect={onSelect} />
+          <Kind key={kind.typical} kind={kind} species={species} onSelect={onSelect} />
         ))}
         {more}
       </div>
@@ -59,8 +59,16 @@ function Species({ view: { species, living }, onSelect }: { view: SpeciesView } 
   );
 }
 
-function Kind({ kind, prey, onSelect }: { kind: Species; prey: Species[] } & Select) {
-  const { typical, living, energy, diet } = kind;
+function Suited({ says, kinds }: { says: string; kinds: Species[] }) {
+  return kinds.length > 0 && (
+    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-mist">
+      {says} {kinds.map((other) => <Swatch key={other.typical} {...other} />)}
+    </p>
+  );
+}
+
+function Kind({ kind, species, onSelect }: { kind: Species; species: Species[] } & Select) {
+  const { typical, living, energy, diet, prey, known } = kind;
   const { shown, more } = useFew(kind.instincts, 5);
   return (
     <article>
@@ -70,13 +78,10 @@ function Kind({ kind, prey, onSelect }: { kind: Species; prey: Species[] } & Sel
         <Button className="ml-auto !h-7 !px-2.5 text-xs" title="Follow a typical member" onClick={() => onSelect(typical)}>Follow one</Button>
       </h4>
       <p className="mt-0.5 tabular-nums text-mist">
-        Energy {int(energy)}. Bites in 100 turns: {int(diet.plankton)} plankton, {int(diet.remains)} remains, {int(diet.prey)} prey
+        Energy {num(energy)}. In 100 turns: {num(diet.water)} from the water, {num(diet.prey)} from prey
       </p>
-      {prey.length > 0 && (
-        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-mist">
-          Its mouth fits {prey.map((other) => <Swatch key={other.typical} {...other} />)}
-        </p>
-      )}
+      <Suited says="Its mouth fits" kinds={species.filter((other) => prey.includes(other.typical))} />
+      <Suited says="Its nose knows" kinds={species.filter((other) => known.includes(other.typical))} />
       <ul className="mt-2 space-y-1">
         {shown.map(({ says, share }) => (
           <li key={says} className="flex items-baseline justify-between gap-4">
