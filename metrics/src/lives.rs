@@ -1,7 +1,8 @@
-use kernel::{EntityId, Kind, Richness};
+use kernel::{Kind, Richness, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ops::Range;
+use universe::parts::Meals;
 use universe::TickDelta;
 
 const ALIVE: u32 = u32::MAX;
@@ -12,8 +13,7 @@ pub struct Lives {
     richness: Richness,
     born: Vec<u32>,
     died: Vec<u32>,
-    plants: Vec<u32>,
-    prey: Vec<u32>,
+    meals: Vec<Meals>,
     traits: Vec<f32>,
 }
 
@@ -24,12 +24,11 @@ pub struct LifeRecord {
     pub born: u64,
     pub died: Option<u64>,
     pub offspring: u64,
-    pub plants: u64,
-    pub prey: u64,
+    pub meals: Meals,
 }
 
 impl Lives {
-    pub fn new(founders: usize) -> Self {
+    pub fn new(founders: impl Iterator<Item = Vec3>) -> Self {
         Self {
             richness: Richness::new(founders),
             ..Self::default()
@@ -43,23 +42,19 @@ impl Lives {
     pub fn birth(&mut self, turn: u64, traits: impl Iterator<Item = f64>) {
         self.born.push(turn as u32);
         self.died.push(ALIVE);
-        self.plants.push(0);
-        self.prey.push(0);
+        self.meals.push(Meals::default());
         self.traits.extend(traits.map(|value| value as f32));
     }
 
     pub fn observe(&mut self, delta: &TickDelta) {
         self.richness.observe(delta);
-        for removed in &delta.removed_positions {
-            if let EntityId::Organism(id) = removed.entity_id {
-                self.died[id.0 as usize] = delta.turn as u32;
-            }
+        for dead in &delta.deaths {
+            self.died[dead.id.0 as usize] = delta.turn as u32;
         }
     }
 
-    pub fn ate(&mut self, id: u64, plants: u64, prey: u64) {
-        self.plants[id as usize] = plants as u32;
-        self.prey[id as usize] = prey as u32;
+    pub fn ate(&mut self, id: u64, meals: Meals) {
+        self.meals[id as usize] = meals;
     }
 
     pub fn traits(&self, id: u64) -> &[f32] {
@@ -77,8 +72,7 @@ impl Lives {
             born: born.into(),
             died: (died != ALIVE).then_some(died.into()),
             offspring: self.richness.births(id),
-            plants: self.plants[index].into(),
-            prey: self.prey[index].into(),
+            meals: self.meals[index],
         })
     }
 
@@ -90,8 +84,8 @@ impl Lives {
         std::iter::successors(Some(id), |&id| self.richness.parent(id)).collect()
     }
 
-    pub fn kinds(&self, living: impl Iterator<Item = u64>) -> Kinds {
-        let mut found = self.richness.new_kinds(living);
+    pub fn kinds(&self) -> Kinds {
+        let mut found = self.richness.new_kinds();
         found.sort_unstable_by_key(|kind| kind.founder);
         let founders: BTreeMap<_, _> = found.iter().map(|kind| (kind.founder, ())).collect();
         let mut of = Vec::with_capacity(self.born.len());

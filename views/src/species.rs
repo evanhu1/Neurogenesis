@@ -1,18 +1,19 @@
+use crate::diet::Diet;
 use crate::instincts::{shared, SharedInstinct};
 use crate::output::{num, write_json};
 use crate::selection::select;
 use crate::ReadCtx;
 use anyhow::Result;
-use kernel::{OrganismId, RgbColor};
+use kernel::OrganismId;
 use serde::Serialize;
 use std::fmt;
 use std::io::Write;
-use universe::parts::{Genome as _, Reproduction as _};
-use universe::{OrganismState, Reproduction};
+use universe::{fit, hue, OrganismState};
 
 const SAMPLE: usize = 400;
 const RARE: usize = 100;
 const FEWEST: usize = 5;
+const ALIKE: f32 = 0.5;
 
 #[derive(Serialize)]
 struct SpeciesView {
@@ -24,48 +25,61 @@ struct SpeciesView {
 #[derive(Serialize)]
 struct Species {
     typical: OrganismId,
-    hunts: bool,
     living: usize,
-    scent: RgbColor,
-    mass: f64,
-    depth: f64,
-    plants_per_100_turns: f64,
-    prey_per_100_turns: f64,
+    scent: f32,
+    mouth: f32,
+    energy: f64,
+    diet: Diet,
+    prey: Vec<OrganismId>,
     instincts: Vec<SharedInstinct>,
 }
 
 impl Species {
-    fn of(typical: &OrganismState, members: &[&OrganismState], surface: f32) -> Self {
+    fn of(typical: &OrganismState, members: &[&OrganismState], others: &[&OrganismState]) -> Self {
         let sum = |read: fn(&OrganismState) -> f64| members.iter().map(|o| read(o)).sum::<f64>();
-        let living = members.len() as f64;
-        let hundreds = sum(|o| o.age_turns as f64).max(1.0) / 100.0;
+        let mut diet = Diet::default();
+        for member in members {
+            diet.add(member.life.meals);
+        }
+        let motors = &typical.life.motors;
+        let prey = others
+            .iter()
+            .filter(|other| fit(motors.mouth, other.color) > ALIKE);
         Self {
             typical: typical.id,
-            hunts: typical.genome.body().diet > 0.5,
             living: members.len(),
-            scent: typical.genome.body().scent,
-            mass: sum(|o| f64::from(o.genome.body().body_mass)) / living,
-            depth: f64::from(surface) - sum(|o| f64::from(o.position.y)) / living,
-            plants_per_100_turns: sum(|o| o.life.plant_consumptions_count as f64) / hundreds,
-            prey_per_100_turns: sum(|o| o.life.prey_consumptions_count as f64) / hundreds,
+            scent: motors.skin,
+            mouth: motors.mouth,
+            energy: sum(|o| o.energy.into()) / members.len() as f64,
+            diet: diet.per_100(sum(|o| o.age_turns as f64)),
+            prey: prey.map(|other| other.id).collect(),
             instincts: shared(members),
         }
     }
 }
 
+pub(super) fn degrees(angle: f32) -> f32 {
+    angle.to_degrees().rem_euclid(360.0)
+}
+
 impl fmt::Display for Species {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let RgbColor { r, g, b } = self.scent;
+        let [plankton, remains, prey] = self.diet.cells();
         writeln!(
             f,
-            "{}, {} living: scent {r:.2} {g:.2} {b:.2}, mass {}, {} deep, {} bites of plankton and {} of flesh per 100 turns",
-            if self.hunts { "Hunters" } else { "Grazers" },
+            "{} {}, {} living: scent {:.0}°, mouth {:.0}°, energy {}. In 100 turns it bites plankton {plankton} times, remains {remains} times and prey {prey} times",
+            self.diet.living(),
+            self.typical.0,
             self.living,
-            num(self.mass),
-            num(self.depth),
-            num(self.plants_per_100_turns),
-            num(self.prey_per_100_turns),
+            degrees(self.scent),
+            degrees(self.mouth),
+            num(self.energy),
         )?;
+        let prey = self.prey.iter().map(|id| id.0.to_string());
+        let prey: Vec<_> = prey.collect();
+        if !prey.is_empty() {
+            writeln!(f, "  its mouth fits {}", prey.join(", "))?;
+        }
         for instinct in &self.instincts {
             let (percent, weight) = (100.0 * instinct.share, num(instinct.weight));
             writeln!(f, "  {percent:>3.0}%  {} ({weight})", instinct.says)?;
@@ -74,18 +88,21 @@ impl fmt::Display for Species {
     }
 }
 
+fn alike(one: &OrganismState, other: &OrganismState) -> bool {
+    let (mine, its) = (&one.life.motors, &other.life.motors);
+    fit(mine.skin, other.color) > ALIKE && fit(mine.mouth, hue(its.mouth)) > ALIKE
+}
+
 fn split(mut living: Vec<&OrganismState>) -> Vec<(&OrganismState, Vec<&OrganismState>)> {
     let fewest = (living.len() / RARE).max(FEWEST);
-    let breeds =
-        |a: &OrganismState, b: &OrganismState| Reproduction::compatible(&a.genome, &b.genome);
     let mut species = Vec::new();
     while !living.is_empty() {
         let sample = living.iter().step_by(living.len().div_ceil(SAMPLE));
-        let mates = |one: &OrganismState| sample.clone().filter(|other| breeds(one, other)).count();
-        let Some(&typical) = sample.clone().max_by_key(|one| mates(one)) else {
+        let like = |one: &OrganismState| sample.clone().filter(|other| alike(one, other)).count();
+        let Some(&typical) = sample.clone().max_by_key(|one| like(one)) else {
             break;
         };
-        let (members, others): (Vec<_>, _) = living.into_iter().partition(|o| breeds(typical, o));
+        let (members, others): (Vec<_>, _) = living.into_iter().partition(|o| alike(typical, o));
         living = others;
         if members.len() < fewest {
             break;
@@ -98,14 +115,15 @@ fn split(mut living: Vec<&OrganismState>) -> Vec<(&OrganismState, Vec<&OrganismS
 
 pub fn species(ctx: &ReadCtx, expression: Option<&str>, out: &mut impl Write) -> Result<()> {
     let living = select(ctx, expression)?;
-    let turn = ctx.sim.turn();
-    let surface = ctx.sim.universe().sunlight(turn).surface;
+    let count = living.len();
+    let found = split(living);
+    let typical: Vec<_> = found.iter().map(|(typical, _)| *typical).collect();
     let view = SpeciesView {
-        turn,
-        living: living.len(),
-        species: split(living)
-            .into_iter()
-            .map(|(typical, members)| Species::of(typical, &members, surface))
+        turn: ctx.sim.turn(),
+        living: count,
+        species: found
+            .iter()
+            .map(|(one, members)| Species::of(one, members, &typical))
             .collect(),
     };
     if ctx.format.is_json() {

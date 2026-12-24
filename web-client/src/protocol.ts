@@ -1,28 +1,33 @@
-import type {
-  ApiStreamFrame,
-  ApiTickDelta,
-  ApiOrganismDetail,
-  OrganismDetail,
-  StreamFrame,
-  TickDelta,
+import {
+  ACTIONS,
+  CUES,
+  SENSES,
+  type ApiOrganismDetail,
+  type ApiStreamFrame,
+  type ApiTickDelta,
+  type Each,
+  type OrganismDetail,
+  type StreamFrame,
+  type TickDelta,
 } from './types';
 
-export function normalizeOrganismDetail(detail: ApiOrganismDetail): OrganismDetail {
-  const { turn, organism, reproduction_ready } = detail;
-  return { turn, organism: { ...organism, reproduction_ready } };
+function named<List extends readonly string[], Value>(names: List, values: Each<List, Value> & readonly Value[]) {
+  return Object.fromEntries(names.map((name, i) => [name, values[i]])) as Record<List[number], Value>;
 }
 
-export function normalizeTickDelta(delta: ApiTickDelta): TickDelta {
-  const vitals = delta.vitals.map(
-    ([id, position, facing, energy, health, damage, plants, prey, offspring, thrust, mouth, lure, pull, calling]) => ({
-      id, position, facing, energy, health, thrust, mouth, lure, pull, calling,
-      damage_taken_last_turn: damage,
-      consumptions_count: plants + prey,
-      plant_consumptions_count: plants,
-      prey_consumptions_count: prey,
-      reproductions_count: offspring,
-    }),
-  );
+export function normalizeOrganismDetail({ turn, organism }: ApiOrganismDetail): OrganismDetail {
+  const cues = named(CUES, organism.cues);
+  const senses = named(SENSES, organism.senses);
+  const drives = named(ACTIONS, organism.drives);
+  return { turn, organism: { ...organism, cues, senses, drives } };
+}
+
+function normalizeTickDelta(delta: ApiTickDelta): TickDelta {
+  const vitals = delta.vitals.map(([
+    id, position, facing, energy, bitten, plankton, remains, prey, reproductions_count, scent, mouth, thrust, lure, pull,
+  ]) => ({
+    id, position, facing, energy, bitten, plankton, remains, prey, reproductions_count, scent, mouth, thrust, lure, pull,
+  }));
   return { ...delta, vitals };
 }
 

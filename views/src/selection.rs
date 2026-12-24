@@ -1,13 +1,13 @@
-use crate::genes::{find_trait, TRAITS};
+use crate::genes::{find_trait, Trait, TRAITS};
 use crate::output::{num, table, write_json};
+use crate::species::degrees;
 use crate::ReadCtx;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::fmt;
 use std::io::Write;
 use strum::{Display, EnumString, VariantNames};
-use universe::parts::{Brain as _, Genome as _, Trait};
-use universe::{Genome, OrganismState};
+use universe::OrganismState;
 
 #[derive(Clone, Copy, Display, EnumString, VariantNames)]
 #[strum(serialize_all = "snake_case")]
@@ -17,64 +17,47 @@ enum Field {
     Y,
     Z,
     Energy,
-    Health,
-    MaxHealth,
     Age,
     Generation,
-    Consumptions,
-    Plant,
+    Plankton,
+    Remains,
     Prey,
-    Reproductions,
-    Neurons,
-    Synapses,
-    Diet,
-    BodyMass,
-    ReproductionReady,
-    Hue,
+    Offspring,
+    Scent,
+    Mouth,
 }
 
 impl Field {
-    fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
+    fn value(self, o: &OrganismState) -> f64 {
         match self {
             Self::Id => o.id.0 as f64,
             Self::X => o.position.x as f64,
             Self::Y => o.position.y as f64,
             Self::Z => o.position.z as f64,
             Self::Energy => o.energy as f64,
-            Self::Health => o.life.health as f64,
-            Self::MaxHealth => o.life.max_health as f64,
             Self::Age => o.age_turns as f64,
             Self::Generation => o.generation as f64,
-            Self::Consumptions => o.life.consumptions_count() as f64,
-            Self::Plant => o.life.plant_consumptions_count as f64,
-            Self::Prey => o.life.prey_consumptions_count as f64,
-            Self::Reproductions => o.reproductions_count as f64,
-            Self::Neurons => o.life.brain.network().map_or(0.0, |n| n.inter.len() as f64),
-            Self::Synapses => (o.life.brain.network()).map_or(0.0, |n| f64::from(n.synapse_count)),
-            Self::Diet => o.genome.body().diet as f64,
-            Self::BodyMass => o.genome.body().body_mass as f64,
-            Self::ReproductionReady => {
-                f64::from(ctx.sim.universe().reproduction_ready(ctx.sim.world(), o))
-            }
-            Self::Hue => o.color.hue() as f64,
+            Self::Plankton => o.life.meals.plankton.into(),
+            Self::Remains => o.life.meals.remains.into(),
+            Self::Prey => o.life.meals.prey.into(),
+            Self::Offspring => o.reproductions_count as f64,
+            Self::Scent => degrees(o.life.motors.skin).floor().into(),
+            Self::Mouth => degrees(o.life.motors.mouth).floor().into(),
         }
     }
 
     fn decimals(self) -> usize {
         match self {
-            Self::X | Self::Y | Self::Z | Self::Energy | Self::Health | Self::MaxHealth => 2,
-            Self::Hue | Self::Diet => 4,
+            Self::X | Self::Y | Self::Z | Self::Energy => 2,
             Self::Id
             | Self::Age
             | Self::Generation
-            | Self::Consumptions
-            | Self::Plant
+            | Self::Plankton
+            | Self::Remains
             | Self::Prey
-            | Self::Reproductions
-            | Self::Neurons
-            | Self::Synapses
-            | Self::BodyMass
-            | Self::ReproductionReady => 0,
+            | Self::Offspring
+            | Self::Scent
+            | Self::Mouth => 0,
         }
     }
 }
@@ -82,7 +65,7 @@ impl Field {
 #[derive(Clone, Copy)]
 enum Quantity {
     Field(Field),
-    Trait(&'static Trait<Genome>),
+    Trait(&'static Trait),
     Kind,
 }
 
@@ -112,8 +95,8 @@ impl Quantity {
 
     fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
         match self {
-            Self::Field(field) => field.value(ctx, o),
-            Self::Trait(gene) => (gene.read)(&o.genome),
+            Self::Field(field) => field.value(o),
+            Self::Trait(gene) => (gene.read)(o),
             Self::Kind => ctx
                 .kinds()
                 .map_or(f64::NAN, |kinds| kinds.of(o.id.0) as f64),
@@ -152,8 +135,10 @@ const DEFAULT_FIND_FIELDS: &[Field] = &[
     Field::Energy,
     Field::Age,
     Field::Generation,
-    Field::Consumptions,
-    Field::Reproductions,
+    Field::Plankton,
+    Field::Remains,
+    Field::Prey,
+    Field::Offspring,
 ];
 
 pub fn field_names() -> String {

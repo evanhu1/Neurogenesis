@@ -1,5 +1,6 @@
 mod checkpoint;
 mod dashboards;
+mod diet;
 mod ecology;
 mod genes;
 mod inspection;
@@ -14,8 +15,8 @@ mod world;
 
 pub use dashboards::{column_names, generations, history, timeseries, HistoryTable};
 pub use ecology::eco;
-pub use genes::genome;
-pub use inspection::{brain, life, BrainView};
+pub use genes::{genome, traits};
+pub use inspection::{brain, life};
 pub use instincts::{instincts_of, LiveInstinct};
 pub use kinds::kinds;
 pub use scorecard::scorecard;
@@ -54,9 +55,6 @@ impl ReadCtx<'_> {
 
     fn kinds(&self) -> Result<&Kinds> {
         let lives = self.lives()?;
-        Ok(self.kinds.get_or_init(|| {
-            let living = self.sim.organisms().iter().map(|o| o.id.0);
-            lives.kinds(living)
-        }))
+        Ok(self.kinds.get_or_init(|| lives.kinds()))
     }
 }

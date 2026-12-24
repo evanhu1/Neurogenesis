@@ -5,22 +5,40 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
-use universe::parts::{self, Trait};
-use universe::{Genome, OrganismState};
+use universe::{fit, OrganismState};
 
-pub(super) const TRAITS: &[Trait<Genome>] = <Genome as parts::Genome>::TRAITS;
+pub(super) struct Trait {
+    pub name: &'static str,
+    group: &'static str,
+    pub read: fn(&OrganismState) -> f64,
+}
 
-pub(super) fn find_trait(name: &str) -> Option<&'static Trait<Genome>> {
+const fn body(name: &'static str, read: fn(&OrganismState) -> f64) -> Trait {
+    let group = "body";
+    Trait { name, group, read }
+}
+
+pub(super) const TRAITS: &[Trait] = &[
+    body("ripe", |o| o.life.motors.ripe.into()),
+    body("cannibal", |o| fit(o.life.motors.mouth, o.color).into()),
+    Trait {
+        name: "links",
+        group: "brain",
+        read: |o| o.genome.links.len() as f64,
+    },
+];
+
+pub(super) fn find_trait(name: &str) -> Option<&'static Trait> {
     TRAITS.iter().find(|t| t.name == name)
 }
 
-pub(super) fn traits(genome: &Genome) -> impl Iterator<Item = (&'static str, f64)> + '_ {
-    TRAITS.iter().map(|t| (t.name, (t.read)(genome)))
+pub fn traits(organism: &OrganismState) -> impl Iterator<Item = (&'static str, f64)> + '_ {
+    TRAITS.iter().map(|t| (t.name, (t.read)(organism)))
 }
 
 pub(super) fn means(organisms: &[OrganismState]) -> BTreeMap<String, f64> {
-    let mean = |t: &Trait<Genome>| {
-        let total: f64 = organisms.iter().map(|o| (t.read)(&o.genome)).sum();
+    let mean = |t: &Trait| {
+        let total: f64 = organisms.iter().map(t.read).sum();
         (t.name.to_owned(), total / organisms.len() as f64)
     };
     if organisms.is_empty() {
@@ -55,7 +73,7 @@ pub fn genome(ctx: &ReadCtx, expression: Option<&str>, out: &mut impl Write) -> 
     let genes: BTreeMap<_, _> = TRAITS
         .iter()
         .map(|t| {
-            let stats = Stats::of(chosen.iter().map(|o| (t.read)(&o.genome)));
+            let stats = Stats::of(chosen.iter().map(|o| (t.read)(o)));
             let group = t.group;
             (t.name, GenomeGeneStat { group, stats })
         })

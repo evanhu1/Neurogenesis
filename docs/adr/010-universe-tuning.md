@@ -1,128 +1,214 @@
 # ADR 010 · Tune the universe as a program
 
-**Status** Accepted on 2026-12-22
+**Status** Accepted on 2026-12-22, revised on 2026-12-23
 
 ## Context
 
 The tuner in the fine-tuning argument chooses the laws of a universe. Here
-the tuner is a language model and the laws are source code. It needs one
-program to edit, one number to raise and one cost to lower. The old engine
-spread the laws over four crates and two TOML files. Its scorecard rewarded
-particular behaviors, such as eating prey, which a program can fake.
+the tuner is a language model and the laws are source code. The aim is the
+richest life from the fewest and most general rules. The tuner needs one
+program to edit, a measure of richness and a measure of size.
+
+The first program grew to 146,677 bytes by adding a rule for each behavior we
+hoped to see: sunburn, stamina, swarms, courtship, learning. Most of those
+rules did nothing or did harm. The program that replaced it has 18,246 bytes
+and breeds ten times as many new kinds.
 
 ## Decision
 
 Split the simulation into two crates.
 
 - [`kernel`](../../kernel/) holds what every universe shares: periodic 3D
-  space, bodies, time, births, deaths, saving, threads and the score.
+  space, bodies that cannot overlap, time, births, deaths, saving, threads and
+  the count of new kinds.
 - [`universe`](../../universe/) is the program. It holds everything else.
-  Its first version reproduces the earlier simulation exactly.
 
 The kernel knows no biology. It moves organisms and items, and it treats
-their genomes, living state, item kinds and counters as opaque data. What a
-plant is, how an organism dies and what counts as a meal are the universe's
-business.
+their genomes, living state and item kinds as opaque data. A program
+implements `kernel::Universe`: `start` places the first life and `step` runs
+one turn. The kernel then hands observers what changed: births, food and the
+dead themselves. The program keeps no counters. Edit it in place and let Git
+hold the variants.
 
-A program implements `kernel::Universe`. `start` places the first life and
-`step` runs one turn. The kernel advances time, applies the changes and
-records them. The program is linked at compile time. Edit it in place and let
-Git hold the variants.
+### The laws
 
-### The six parts
+The universe is open water that wraps in all three directions. It has no
+floor, surface or sun.
 
-A universe has six parts. Each has a small trait in
-[`parts/mod.rs`](../../universe/src/parts/mod.rs), its own source and, except
-reproduction, its own group of constants.
+1. **Matter is conserved.** It is dissolved, adrift as food, or alive.
+2. **Food rises in places.** Each turn a share of what is dissolved rises
+   around fixed blooms, each with its own scent. A share of the food nobody
+   has eaten dissolves again.
+3. **An animal is matter with a genome.** Its size is its energy.
+4. **Scent is an angle on a wheel**, and so is taste. A mouth takes more of
+   what it bites the closer the scent is to its own angle.
+5. **An animal bites whatever is nearest ahead of it**, food or animal, and
+   keeps what it bites off. Its reach grows as a length and its bite as an
+   area.
+6. **Swimming costs energy**, the same share of the body for each length
+   swum. Nothing else does. An animal below the least energy dies, and its
+   body becomes food.
+7. **A ripe animal divides** into two equal halves.
+8. **Scents spread in the water.** An animal smells which way each of the
+   three primary odors grows stronger. It feels which way its nearest neighbor
+   is, how well that neighbor suits its mouth, and how well it suits the
+   neighbor's.
+9. **A brain is a list of links** from a sense to an action, each with a
+   weight. The actions are how strongly to follow each odor and the neighbor,
+   how fast to swim, how large to grow before dividing, and what scent and
+   taste to have now. Four more write into cells that the brain senses a turn
+   later: its memory. At each birth a weight may shift, a link may vanish and
+   a random link may appear.
 
-| Part | Decides | Today | Constants |
-| --- | --- | --- | --- |
-| Environment | World size, sunlight by hour, depth and latitude, vents, blooms of plankton and their scents, what a body leaves behind | `Sea` | `environment` |
-| Genome | Founders, valid genomes, body, diet and scent, the traits reports show | `OrganismGenome` | `genome` |
-| Organism | Living costs, sensing, steering, leaping, stamina, digesting, healing, biting | `kernel::Organism` | `organism` |
-| Brain | Senses in, five motor drives and five wants out; learning; upkeep | `BrainState` | `brain` |
-| Reproduction | When to breed, with whom or alone, where, the energy given, how genes mix | `Splitting` | none |
-| Mutation | How a genome changes at birth | `MutationRates` | `mutation` |
+The first animals have no links at all. They drift, bite what they meet and
+divide. Every instinct is evolved.
 
-[`lib.rs`](../../universe/src/lib.rs) names the type that fills each part, and
-[`turn/`](../../universe/src/turn/) runs them in order. To change a part, edit
-it. To replace one, implement its trait and change its alias:
+| File in `universe/src` | Holds |
+| --- | --- |
+| `settings.rs` | The width, the founders, the blooms and the matter, settable with `--set` |
+| `parts.rs` | The names that tools share: senses, actions, motors, meals, food |
+| `genome.rs` | The links, how they think and how a birth changes them |
+| `organism.rs` | Scent, taste, costs, sensing and acting |
+| `water.rs` | The spreading odors |
+| `environment.rs` | Blooms, rising food and fading |
+| `turn.rs` | The order of a turn: think, feed, live, breed, swim, renew |
 
-```rust
-pub type Brain = Reflex;
-```
+A new sense or action is one more name in `parts.rs` and the line that
+computes it. Evolution finds the links.
 
-`parts/mod.rs` also holds the plain data every part and tool shares: `Life`,
-`Senses`, `Drives`, `MotorCommand` and `Food`. An organism always has health,
-stamina, a gut, a mouth, five motors and a want for each of the five signals it
-can follow: food, mates, its own kind, threats and light. It need not have neurons:
-`Brain::network` returns a neural network only if there is one.
+### Richness
 
-The commands, reports, server and browser read a universe only through these
-traits and shared data. Trait names come from `Genome::TRAITS`. The Brain
-panel appears only when there is a network. We checked this by replacing the
-genome, brain and mutation with a 30-number reflex table. Every tool worked
-without an edit.
+`cargo cli score` runs one world for each seed and reports two numbers.
 
-### Net richness
+**New kinds** counts the inventions that inheritance made successful. A line
+of descent is a new kind when all of these hold.
 
-Richness counts **new kinds of life that inheritance made successful**. A
-birth starts a new kind when both of these hold.
+1. It starts with a mutant.
+2. Its members had more offspring per life than relatives of their own family
+   that were born in the same 100 turns and the same part of the sea.
+3. The gain is larger than luck explains, given how unevenly that family
+   breeds and how many lines were tried.
 
-1. The child's genome differs from its parent's.
-2. Its descendants breed faster than the rest of the living population by
-   more than luck explains. The test discounts any head start its founding
-   lineage already had.
+The count takes the clearest line in the family tree, splits it off and looks
+again on both sides. So a kind counts once, however long it lasts. A line
+that wins only by living in a good place or a good time does not count.
 
-Net richness subtracts the same count from a twin run. The twin has the same
-seed, but each newborn gets the inheritance of a random stranger. Success
-cannot pass from parent to child there, so any kinds it finds are luck.
+**Variety** counts the ways of life that exist side by side: how many equal
+and entirely distinct ways to smell and eat would be as varied as the living
+animals are. It is the inverse of the mean likeness of two animals.
 
-`cargo cli score` runs both worlds for each seed and reports the mean. See
-`cargo cli help score`.
+The kernel observes births, places and mutations itself, so a program cannot
+fake a new kind.
 
-The score reads only births, deaths and whether two genomes are equal. The
-kernel observes all three itself. More births alone earn nothing, and neither
-do meaningless mutations.
+The first version of the count compared each line with the average of the
+whole world and subtracted the same count from a twin world with shuffled
+inheritance. It counted one fast breeder again and again: a small program
+scored 587, and 704 when every child was an exact copy of its parent, where
+nothing new can arise. The new count finds nothing in such worlds and nothing
+in shuffled ones, so the twin is gone and a score costs half as much. In
+made-up family trees with known inventions it found 33 of 48 and no false
+ones.
+
+It has two limits. It misses small gains: in a toy sea of 800 animals, a line
+that bred 30% better went unseen. And it sees mostly the opening burst, when
+an empty sea fills with kinds. Evolution goes on after that, more slowly. At
+turn 48,000, animals given genomes from turn 12,000 or 24,000 lost to those of
+the day. Genomes from turn 36,000 held their own.
 
 ### Program size
 
-A program's bytes are the size of `universe/src` without its tests and profiling
-counters. Report it beside richness. Do not blend them into one number. Keep
-a program when no other has both higher richness and fewer bytes.
+A program's bytes are the size of `universe/src` without its tests. Report it
+beside richness. Do not blend them into one number. Keep a program when no
+other has both more richness and fewer bytes.
 
 ### The loop
 
-1. Read the log below. Choose one change to `universe/src`.
+1. Read the log below. Choose one change to `universe/src`. Try to delete
+   before adding.
 2. Run `cargo test -p universe`, then `cargo cli score --vs main --note "..."`.
 3. Look at a world with `show`, `kinds` and `species` to learn why the score moved.
 4. Repeat a gain on fresh seeds, such as `--seeds 9-24`, before believing it.
 5. Commit a program worth keeping and add its row to the log. Log failures too.
    `cargo cli log` has every run, including those never committed.
 
-A generation in the ocean lasts about 240 turns, so 1,500 turns hold only six.
-Score with `--to 6000` before judging a program there: the last rows of
-the log show what the shorter run hides.
-
-Do not edit `kernel/`, `cli/` or the seeds to raise the score.
+Do not edit `kernel/`, `cli/` or the seeds to raise the score. If the measure
+is wrong, fix it, say so here and score the old programs again.
 
 ## Consequences
 
-One command scores a program in about ten seconds. A program can replace any
-part without touching the tools. A program that changes the shared data, such
-as adding a sixth motor, must update the tools that show it.
+Eight worlds of 6,000 turns take about three minutes, one core each. The score
+is noisy, so compare means over several seeds.
 
-A brain and its genome fit each other, so replacing one usually means
-replacing both, and the mutation with them. The traits and shared data cost
-about 5 KB, and every program carries them.
+Two instincts arise in every world we have read. Nearly all animals approach a
+neighbor that suits their mouth. And nearly all change their scent when they
+suit a neighbor's mouth, so that it no longer finds them good to eat. In some
+worlds a memory cell keeps up this disguise after the hunter has gone. Nobody
+wrote either one.
 
-The score is noisy. In calibration it was zero on all 28 runs with neutral
-mutations, random actions or no mutation at normal food. Very rich food makes
-populations boom and adds noise in both directions, up to 18 kinds for one
-seed with neutral mutations. Compare means over several seeds, and treat a
-gain that comes with a boom as unproven. A score can be negative.
+All species live alike in one respect: they eat each other more than they
+graze. The old program had species of pure grazers, and its animals leaned
+harder on their senses, because it gave them ready-made signals and instincts.
+
+`score --vs` cannot build a program older than this revision, because the
+kernel's interface changed. Worlds saved by older programs do not load.
+
+### What went, and why
+
+Each rule was tested by taking it out, most of them in eight worlds. *Wits*
+measures how much animals live by their senses. Half of an evolved world gets
+the senses of random others and mutation stops. Wits of 100 means that the
+odds of that half fall by a factor of *e* each generation.
+
+| Gone | Without it |
+| --- | --- |
+| Sunburn | 60% more births and 13% more animals. It killed and taught nothing |
+| Sunlight, depth, latitude | 90% more births, twice the animals |
+| Health, stamina and a gut | Energy alone does the work of all three |
+| Courtship and mixed genes | Clones won 10 of 12 contests against mixers |
+| Learning within a life | It never beat none |
+| Hidden neurons, weight limits, splitting links | Nothing lost |
+| Founders born with instincts | Blank founders evolve their own |
+| Leaps, alarms, swarms, light, touch | Left out from the start, and not missed |
+| Sensing wakes, pain, one's own energy, the taste and size of what is ahead | Animals given a stranger's did as well |
+| Three free odors for a skin | An angle on a wheel gave 14 ways to live in place of 8 |
+| Agility that falls with size | Wits rose from 92 to 140 |
+| A cost of living | New kinds rose from 12 to 20 |
+| An opening angle for the mouth | New kinds rose from 18 to 25 |
+| The strength of an odor | New kinds rose from 28 to 32 |
+| The distance of a neighbor | Wits rose from 155 to 178 |
+| Blooms that move | No change |
+
+These rules proved necessary, or paid for themselves.
+
+| Kept | Without it |
+| --- | --- |
+| Food in places, fading, two rates, remains | Fewer kinds or fewer animals |
+| Sensing what suits the mouth | A quarter as many new kinds |
+| Sensing whom one suits | Wits fell from 155 to 131 |
+| A choice of speed | New kinds fell from 32 to 21, and chases ended |
+| A choice of size | All animals grew alike in size |
+| A cost of swimming | One animal in a hundred still grazed |
+| Reach and bite that grow with size | More kinds, but wits fell from 155 to 110 |
+| Four cells of memory | New kinds fell from 43 to 35. Animals given a stranger's memory leave about half as many descendants each generation |
+
+Two faults came to light on the way: food could rise with no energy in it,
+and neighboring seeds shared their founders' mutations. Both are fixed.
 
 ### Log
+
+| Program | Seeds | Turns | New kinds | Variety | Bytes | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| Starting universe | 1–8 | 6,000 | 3.6 ± 0.5 | | 114,698 | Counted again |
+| Early ocean | 1–8 | 6,000 | 3.5 ± 0.6 | | 140,739 | Counted again |
+| Layered blooms | 1–8 | 6,000 | 4.6 ± 1.0 | 3 | 146,677 | Counted again |
+| Smaller ocean | 1–16 | 6,000 | 45.6 ± 1.3 | 31 | 18,246 | The nine laws above. 3,048 alive |
+| Smaller ocean, twice as long | 1–8 | 12,000 | 47.1 ± 2.3 | 36 | 18,246 | |
+| Smaller ocean, four times as long | 1–8 | 24,000 | 48.0 ± 2.1 | 36 | 18,246 | Every world bred 41 or more |
+
+### Log under the first count
+
+These scores overstate, as told above, and cannot be compared with those of
+today. The notes still tell what was tried.
 
 | Program | Seeds | Turns | Richness | Bytes | Note |
 | --- | --- | --- | --- | --- | --- |

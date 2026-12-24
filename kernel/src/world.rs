@@ -1,8 +1,8 @@
 use crate::space::{Body, Space};
 use crate::{
-    wrap, Changes, EntityId, Item, ItemDrift, ItemId, Organism, OrganismFacing, OrganismId,
-    OrganismMove, OrganismOf, Orientation, RemovedEntityPosition, ReproductionEvent, RgbColor,
-    SimError, TickDelta, Universe, Vec3, ITEM_RADIUS, ORGANISM_RADIUS,
+    wrap, DeltaOf, EntityId, Item, ItemId, Organism, OrganismId, OrganismMove, OrganismOf,
+    Orientation, ReproductionEvent, RgbColor, SimError, TickDelta, Universe, Vec3, ITEM_RADIUS,
+    ORGANISM_RADIUS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,28 +16,15 @@ pub struct Newborn<G, L> {
     pub life: L,
 }
 
-type Scene<'a, U> = (
-    &'a mut [OrganismOf<U>],
-    &'a [Item<<U as Universe>::Kind>],
-    &'a Space,
-);
-
-const STRANGERS: usize = 64;
-
-#[derive(Debug, Clone)]
-struct Inheritance<G, L> {
-    genome: G,
-    life: L,
-    color: RgbColor,
-}
-
 #[derive(Debug, Clone, Default)]
 struct Turn {
     first_organism_id: u64,
     first_item_id: u64,
     dead: Vec<bool>,
     taken: Vec<bool>,
-    changes: Changes,
+    moves: Vec<OrganismMove>,
+    births: Vec<ReproductionEvent>,
+    items_removed: Vec<ItemId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,25 +37,25 @@ pub struct World<U: Universe> {
     next_item_id: u64,
     organisms: Vec<OrganismOf<U>>,
     items: Vec<Item<U::Kind>>,
-    pub metrics: U::Metrics,
     #[serde(skip)]
     space: Space,
     #[serde(skip)]
     current: Turn,
     #[serde(skip)]
-    strangers: Option<Vec<Inheritance<U::Genome, U::Life>>>,
+    deaths: Vec<OrganismOf<U>>,
 }
 
 fn index_of<T, K: Ord>(rows: &[T], id: K, key: impl Fn(&T) -> K) -> Option<usize> {
     rows.binary_search_by_key(&id, key).ok()
 }
 
-fn compact<T>(rows: &mut Vec<T>, removed: &mut Vec<bool>) {
-    if !removed.is_empty() {
-        let mut flags = removed.iter();
-        rows.retain(|_| !flags.next().copied().unwrap_or(false));
-        removed.clear();
+fn extract<T>(rows: &mut Vec<T>, flags: &mut Vec<bool>) -> Vec<T> {
+    if flags.is_empty() {
+        return Vec::new();
     }
+    let mut flags = flags.drain(..);
+    rows.extract_if(.., |_| flags.next().unwrap_or(false))
+        .collect()
 }
 
 fn flag(flags: &mut Vec<bool>, index: usize) {
@@ -92,15 +79,10 @@ impl<U: Universe> World<U> {
             next_item_id: 0,
             organisms: Vec::new(),
             items: Vec::new(),
-            metrics: U::Metrics::default(),
             space: Space::new(width),
             current: Turn::default(),
-            strangers: None,
+            deaths: Vec::new(),
         }
-    }
-
-    pub(crate) fn swap_inheritance(&mut self) {
-        self.strangers = Some(Vec::with_capacity(STRANGERS));
     }
 
     pub fn seed(&self) -> u64 {
@@ -115,10 +97,6 @@ impl<U: Universe> World<U> {
         self.space.width
     }
 
-    pub fn volume(&self) -> u32 {
-        self.width.pow(3)
-    }
-
     pub fn space(&self) -> &Space {
         &self.space
     }
@@ -129,10 +107,6 @@ impl<U: Universe> World<U> {
 
     pub fn organisms_mut(&mut self) -> &mut [OrganismOf<U>] {
         &mut self.organisms
-    }
-
-    pub fn organisms_in_space(&mut self) -> Scene<'_, U> {
-        (&mut self.organisms, &self.items, &self.space)
     }
 
     pub fn items(&self) -> &[Item<U::Kind>] {
@@ -158,12 +132,8 @@ impl<U: Universe> World<U> {
         }
     }
 
-    pub fn is_dead(&self, index: usize) -> bool {
+    fn is_dead(&self, index: usize) -> bool {
         flagged(&self.current.dead, index)
-    }
-
-    pub fn is_newborn(&self, index: usize) -> bool {
-        self.organisms[index].id.0 >= self.current.first_organism_id
     }
 
     pub fn newborns(&self) -> &[OrganismOf<U>] {
@@ -176,8 +146,7 @@ impl<U: Universe> World<U> {
     }
 
     pub fn birth(&mut self, parent: usize, child: Newborn<U::Genome, U::Life>) -> OrganismId {
-        let child = self.inherit(child);
-        let energy = child.energy;
+        let (energy, birthplace) = (child.energy, child.position);
         let novel = child.genome != self.organisms[parent].genome;
         let generation = {
             let parent = &mut self.organisms[parent];
@@ -186,42 +155,16 @@ impl<U: Universe> World<U> {
             parent.generation.saturating_add(1)
         };
         let child_id = self.settle(child, generation);
-        if novel {
-            self.current.changes.novel_births.push(child_id);
-        }
         let parent = &self.organisms[parent];
-        self.current
-            .changes
-            .reproduction_events
-            .push(ReproductionEvent {
-                parent_id: parent.id,
-                parent_age_turns: parent.age_turns,
-                parent_generation: parent.generation,
-                investment_energy: energy,
-                parent_energy_after_event: parent.energy,
-                child_id,
-            });
+        self.current.births.push(ReproductionEvent {
+            parent_id: parent.id,
+            parent_age_turns: parent.age_turns,
+            parent_generation: parent.generation,
+            child_id,
+            birthplace,
+            novel,
+        });
         child_id
-    }
-
-    fn inherit(&mut self, mut child: Newborn<U::Genome, U::Life>) -> Newborn<U::Genome, U::Life> {
-        let Some(strangers) = &mut self.strangers else {
-            return child;
-        };
-        if strangers.len() < STRANGERS {
-            strangers.push(Inheritance {
-                genome: child.genome.clone(),
-                life: child.life.clone(),
-                color: child.color,
-            });
-            return child;
-        }
-        let draw = (self.seed ^ self.next_organism_id).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
-        let stranger = &mut strangers[draw as usize % STRANGERS];
-        std::mem::swap(&mut child.genome, &mut stranger.genome);
-        std::mem::swap(&mut child.life, &mut stranger.life);
-        std::mem::swap(&mut child.color, &mut stranger.color);
-        child
     }
 
     fn settle(&mut self, newborn: Newborn<U::Genome, U::Life>, generation: u64) -> OrganismId {
@@ -248,29 +191,20 @@ impl<U: Universe> World<U> {
     pub fn kill(&mut self, index: usize) {
         debug_assert!(!self.is_dead(index));
         let Organism { id, position, .. } = self.organisms[index];
-        let entity_id = EntityId::Organism(id);
         flag(&mut self.current.dead, index);
-        self.space.remove(position, entity_id);
-        self.remember_removal(entity_id, position);
-    }
-
-    pub fn turn_to(&mut self, index: usize, facing: Orientation) {
-        let organism = &mut self.organisms[index];
-        if organism.facing != facing {
-            organism.facing = facing;
-            let id = organism.id;
-            let updates = &mut self.current.changes.facing_updates;
-            updates.push(OrganismFacing { id, facing });
-        }
+        self.space.remove(position, EntityId::Organism(id));
     }
 
     pub fn move_to(&mut self, index: usize, to: Vec3) {
+        let to = wrap(to, self.width());
         let organism = &mut self.organisms[index];
         let (id, from) = (organism.id, organism.position);
+        if to == from || self.space.stops(id, to) {
+            return;
+        }
         organism.position = to;
         self.space.relocate(from, to, EntityId::Organism(id));
-        let moves = &mut self.current.changes.moves;
-        moves.push(OrganismMove { id, from, to });
+        self.current.moves.push(OrganismMove { id, from, to });
     }
 
     pub fn place(&mut self, position: Vec3, energy: f32, kind: U::Kind, color: RgbColor) -> ItemId {
@@ -294,34 +228,26 @@ impl<U: Universe> World<U> {
         let item = self.items[index].clone();
         flag(&mut self.current.taken, index);
         self.space.remove(item.position, EntityId::Item(id));
-        self.remember_removal(EntityId::Item(id), item.position);
         item
     }
 
-    pub fn drift(&mut self, index: usize, to: Vec3) {
-        let item = &mut self.items[index];
-        let (id, from) = (item.id, item.position);
-        item.position = to;
-        self.space.relocate(from, to, EntityId::Item(id));
-        self.current.changes.drifts.push(ItemDrift { id, to });
-    }
-
-    pub fn nibble(&mut self, id: ItemId, energy: f32) {
+    pub fn nibble(&mut self, id: ItemId, most: f32) -> f32 {
         let index = self.item_index(id).expect("indexed item");
-        self.items[index].energy -= energy;
-    }
-
-    fn remember_removal(&mut self, entity_id: EntityId, position: Vec3) {
-        let removed = &mut self.current.changes.removed_positions;
-        removed.push(RemovedEntityPosition {
-            entity_id,
-            position,
-        });
+        let item = &mut self.items[index];
+        let eaten = most.min(item.energy);
+        item.energy -= eaten;
+        if item.energy == 0.0 {
+            self.take(id);
+        }
+        eaten
     }
 
     pub fn clear_removed(&mut self) {
-        compact(&mut self.organisms, &mut self.current.dead);
-        compact(&mut self.items, &mut self.current.taken);
+        let now = &mut self.current;
+        self.deaths
+            .extend(extract(&mut self.organisms, &mut now.dead));
+        let taken = extract(&mut self.items, &mut now.taken);
+        now.items_removed.extend(taken.iter().map(|item| item.id));
     }
 
     pub(crate) fn begin_turn(&mut self) {
@@ -329,7 +255,7 @@ impl<U: Universe> World<U> {
         self.current.first_item_id = self.next_item_id;
     }
 
-    pub(crate) fn end_turn(&mut self) -> TickDelta<U::Kind, U::Metrics> {
+    pub(crate) fn end_turn(&mut self) -> DeltaOf<U> {
         self.clear_removed();
         debug_assert_eq!(self.space.len, self.organisms.len() + self.items.len());
         let grown = self.organisms.len() - self.newborns().len();
@@ -337,26 +263,15 @@ impl<U: Universe> World<U> {
             organism.age_turns = organism.age_turns.saturating_add(1);
         }
         self.turn = self.turn.saturating_add(1);
-        let first = self.current.first_item_id;
-        let Changes {
-            moves,
-            facing_updates,
-            removed_positions,
-            reproduction_events,
-            novel_births,
-            drifts,
-        } = std::mem::take(&mut self.current.changes);
+        let now = &mut self.current;
+        let old = self.items.partition_point(|i| i.id.0 < now.first_item_id);
         TickDelta {
             turn: self.turn,
-            population: self.organisms.len(),
-            moves,
-            facing_updates,
-            removed_positions,
-            reproduction_events,
-            novel_births,
-            drifts,
-            items_added: self.items[self.items.partition_point(|i| i.id.0 < first)..].to_vec(),
-            metrics: self.metrics.clone(),
+            moves: std::mem::take(&mut now.moves),
+            deaths: std::mem::take(&mut self.deaths),
+            reproduction_events: std::mem::take(&mut now.births),
+            items_removed: std::mem::take(&mut now.items_removed),
+            items_added: self.items[old..].to_vec(),
         }
     }
 
@@ -371,7 +286,6 @@ impl<U: Universe> World<U> {
         self.items = items;
         self.turn = 0;
         self.current = Turn::default();
-        self.metrics = U::Metrics::default();
         self.space = self.checked_space()?;
         Ok(())
     }

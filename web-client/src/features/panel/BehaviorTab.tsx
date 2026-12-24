@@ -28,18 +28,15 @@ export function BehaviorTab({ worldName, revision, active }: ReadProps) {
         {card.partial && ' Part of this history is missing.'}
         {card.scaled && ' This world does not use the standard size.'}
       </p>
-      <Section title="Meals" aside="per 1,000 organism turns">
+      <Section title="Bites" aside="per 1,000 organism turns">
         <div className="space-y-5">
-          {chart('Plants', 'plant_consumption_rate', int(counts.plant_meals) + ' eaten', perThousand)}
-          {chart('Live prey', 'prey_consumption_rate', int(counts.prey_meals) + ' eaten', perThousand)}
-          {chart('Remains', 'carrion_consumption_rate', int(counts.carrion_meals) + ' eaten', perThousand)}
+          {chart('Plankton', 'plankton_rate', int(counts.plankton) + ' bites', perThousand)}
+          {chart('Remains', 'remains_rate', int(counts.remains) + ' bites', perThousand)}
+          {chart('Prey', 'prey_rate', int(counts.prey) + ' bites', perThousand)}
         </div>
       </Section>
-      <Section title="Choices and survival">
-        <div className="space-y-5">
-          {chart('Attacks when prey is in reach', 'attack_opportunity_rate', '', percent)}
-          {chart(`Young that reach age ${card.survival_age}`, 'offspring_survival_rate', '', percent)}
-        </div>
+      <Section title="Survival">
+        {chart(`Young that reach age ${card.survival_age}`, 'offspring_survival_rate', '', percent)}
       </Section>
       <Section title="Totals">
         <Facts rows={[

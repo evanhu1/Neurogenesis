@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { css, hue } from './colors';
 
 const kinds = {
   primary: 'bg-lamp font-semibold text-hull hover:bg-[#fff0c4]',
@@ -99,5 +100,24 @@ export function Facts({ rows }: { rows: [label: string, value: ReactNode][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+export function Bar({ value, signed = false, color }: { value: number; signed?: boolean; color?: string }) {
+  const size = Math.min(1, Math.abs(value)) * (signed ? 50 : 100);
+  const left = signed ? 50 - (value < 0 ? size : 0) : 0;
+  return (
+    <span className="relative block h-1.5 bg-ledge">
+      {signed && <span className="absolute -inset-y-0.5 left-1/2 w-px bg-mist" />}
+      <span className={`absolute h-full ${value < 0 ? 'bg-ember' : 'bg-foam'}`}
+        style={{ left: `${left}%`, width: `${size}%`, background: color }} />
+    </span>
+  );
+}
+
+export function Swatch({ scent, mouth }: { scent: number; mouth: number }) {
+  return (
+    <span title="Its scent, ringed by the scent its mouth fits" className="h-4 w-4 shrink-0 rounded-full border-4"
+      style={{ background: css(hue(scent)), borderColor: css(hue(mouth)) }} />
   );
 }

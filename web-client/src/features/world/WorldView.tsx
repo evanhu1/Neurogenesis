@@ -3,7 +3,7 @@ import { DEFAULT_VISIBILITY, WorldRenderer, type RenderVisibility } from '../../
 import { Button, Chevron, CloseIcon, Popover } from '../../ui/controls';
 import { lately } from '../../ui/diary';
 import { int } from '../../ui/format';
-import { byIntent, INTENTS, intentOf, isHunter, type Intent } from '../../ui/intent';
+import { byIntent, INTENTS, intentOf, nameOf, type Intent } from '../../ui/intent';
 import { findOrganism } from '../../world';
 import type { WorldOrganismState } from '../../types';
 import { loadPersistedWorldName } from '../sim/storage';
@@ -131,7 +131,7 @@ export function WorldView({ world }: { world: WorldController }) {
         className="block h-full w-full touch-none select-none" />
       <div ref={hoverLabel} hidden={hover == null}
         className="pointer-events-none absolute left-0 top-0 rounded bg-hull/90 px-2 py-0.5 text-xs tabular-nums">
-        {hovered && `${isHunter(hovered) ? 'Hunter' : 'Grazer'} ${hovered.id}, ${INTENTS[intentOf(hovered)].label.toLowerCase()}`}
+        {hovered && `${nameOf(hovered)}, ${INTENTS[intentOf(hovered)].label.toLowerCase()}`}
       </div>
 
       {unsupported ? (

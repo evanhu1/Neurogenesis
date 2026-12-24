@@ -38,8 +38,7 @@ pub fn generations(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     write_json(out, generations_view(ctx))
 }
 
-const DEFAULT_SERIES: &str =
-    "population,food,plant_consumption_rate,prey_consumption_rate,carrion_consumption_rate";
+const DEFAULT_SERIES: &str = "population,food,plankton_rate,remains_rate,prey_rate";
 const INTERVAL_POPULATION: &str = "pop";
 
 type SampleColumn = fn(&EcoSample) -> u32;
@@ -50,13 +49,10 @@ const SAMPLE_COLUMNS: &[(&str, SampleColumn)] = &[
     ("births", |x| x.births),
     ("deaths", |x| x.deaths),
     ("starvations", |x| x.starvations),
-    ("sunburns", |x| x.sunburns),
-    ("age_deaths", |x| x.age_deaths),
-    ("consumptions", |x| x.consumptions),
     ("predations", |x| x.predations),
-    ("reproductions", |x| x.reproductions),
-    ("plant_meals", |x| x.plant_meals),
-    ("prey_meals", |x| x.prey_meals),
+    ("plankton", |x| x.meals.plankton),
+    ("remains", |x| x.meals.remains),
+    ("prey", |x| x.meals.prey),
 ];
 
 pub fn column_names() -> String {
@@ -123,16 +119,10 @@ pub fn timeseries(
 }
 
 const HISTORY_COLUMNS: &str =
-    "population,food,births,deaths,starvations,sunburns,age_deaths,predations,plant_meals,prey_meals";
-const SHORT_NAMES: [(&str, &str); 9] = [
+    "population,food,births,deaths,starvations,predations,plankton,remains,prey";
+const SHORT_NAMES: [(&str, &str); 3] = [
     ("starvations", "starved"),
-    ("sunburns", "burned"),
-    ("age_deaths", "aged"),
     ("predations", "killed"),
-    ("plant_consumption_rate", "plant_rate"),
-    ("prey_consumption_rate", "prey_rate"),
-    ("carrion_consumption_rate", "carrion_rate"),
-    ("attack_opportunity_rate", "attack_rate"),
     ("offspring_survival_rate", "survival"),
 ];
 

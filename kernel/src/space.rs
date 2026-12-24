@@ -1,4 +1,4 @@
-use crate::{EntityId, Item, ItemId, Organism, Vec3, ITEM_RADIUS, ORGANISM_RADIUS};
+use crate::{EntityId, Item, ItemId, Organism, OrganismId, Vec3, ITEM_RADIUS, ORGANISM_RADIUS};
 
 #[macro_export]
 macro_rules! vectorized {
@@ -21,6 +21,7 @@ macro_rules! vectorized {
         }
     };
 }
+const GLANCE: f32 = 0.25;
 pub(crate) const MAX_BODY_RADIUS: f32 = ORGANISM_RADIUS.max(ITEM_RADIUS);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,38 +62,8 @@ pub fn wrap(p: Vec3, width: f32) -> Vec3 {
     Vec3::new(component(p.x), component(p.y), component(p.z))
 }
 
-#[inline]
-pub fn swept_distance_squared(offset: Vec3, travel: Vec3, width: f32) -> f32 {
-    let d2 = travel.length_squared();
-    if d2 == 0.0 {
-        return offset.length_squared();
-    }
-    let closest = |image: Vec3| {
-        let t = (image.dot(travel) / d2).clamp(0.0, 1.0);
-        (image - t * travel).length_squared()
-    };
-    let mut best = closest(offset);
-    let end = offset - travel;
-    if end.abs().max_element() <= width * 0.5 {
-        return best;
-    }
-    let shifts = |v: f32| {
-        [0.0, -width.copysign(v)]
-            .into_iter()
-            .take(if v.abs() > width * 0.5 { 2 } else { 1 })
-    };
-    for x in shifts(end.x) {
-        for y in shifts(end.y) {
-            for z in shifts(end.z) {
-                best = best.min(closest(offset + Vec3::new(x, y, z)));
-            }
-        }
-    }
-    best
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Traits {
+pub(crate) struct Traits {
     pub kind: EntityId,
     pub radius: f32,
 }
@@ -432,7 +403,7 @@ impl Space {
     }
 
     #[inline(always)]
-    pub fn any_near(
+    pub(crate) fn any_near(
         &self,
         center: Vec3,
         distance: f32,
@@ -486,25 +457,53 @@ impl Space {
     }
 
     pub fn blocked(&self, position: Vec3, radius: f32) -> bool {
-        blocked(self, position, radius)
+        blocked(self, position, radius, None)
     }
 
-    pub fn nearest_ahead<G, L>(
+    pub(crate) fn stops(&self, id: OrganismId, to: Vec3) -> bool {
+        blocked(self, to, ORGANISM_RADIUS, Some(EntityId::Organism(id)))
+    }
+
+    pub fn nearest_ahead<G, L>(&self, o: &Organism<G, L>, reach: f32) -> Option<EntityId> {
+        nearest_ahead(self, o.position, o.id, o.facing.forward(), reach)
+    }
+
+    pub fn nearest_organism<G, L>(
         &self,
-        viewer: &Organism<G, L>,
+        o: &Organism<G, L>,
         reach: f32,
-        cos_squared: f32,
-    ) -> Option<EntityId> {
-        let forward = viewer.facing.forward();
-        let exclude = EntityId::Organism(viewer.id);
-        nearest_ahead(self, viewer.position, forward, exclude, reach, cos_squared)
+    ) -> Option<(OrganismId, Vec3)> {
+        nearest_organism(self, o.position, o.id, reach)
+    }
+
+    #[inline(always)]
+    fn nearest<T: Copy + PartialOrd>(
+        &self,
+        center: Vec3,
+        reach: f32,
+        suits: impl Fn(EntityId, Vec3) -> Option<T>,
+    ) -> Option<(T, Vec3)> {
+        let search = |reach| {
+            let mut nearest = None;
+            self.any_near(center, reach, |body, way, d2| {
+                if let Some(found) = suits(body.kind, way) {
+                    if nearest.is_none_or(|(least, one, _)| (d2, found) < (least, one)) {
+                        nearest = Some((d2, found, way));
+                    }
+                }
+                false
+            });
+            nearest
+        };
+        let (_, found, way) = search(reach * GLANCE).or_else(|| search(reach))?;
+        Some((found, way))
     }
 }
 
 vectorized! {
-    fn blocked(space: &Space, position: Vec3, radius: f32) -> bool {
+    fn blocked(space: &Space, position: Vec3, radius: f32, except: Option<EntityId>) -> bool {
         space.any_near(position, radius + MAX_BODY_RADIUS, |body, _, d2| {
-            d2 < (radius + body.radius).powi(2)
+            Some(body.kind) != except && d2 < (radius + body.radius).powi(2)
         })
     }
 }
@@ -513,25 +512,27 @@ vectorized! {
     fn nearest_ahead(
         space: &Space,
         position: Vec3,
+        id: OrganismId,
         forward: Vec3,
-        exclude: EntityId,
         reach: f32,
-        cos_squared: f32,
     ) -> Option<EntityId> {
-        let mut best: Option<(f32, EntityId)> = None;
-        space.any_near(position, reach, |b, d, d2| {
-            if b.kind == exclude {
-                return false;
-            }
-            let along = forward.dot(d);
-            if along > 0.0
-                && along * along >= cos_squared * d2
-                && best.is_none_or(|hit| (d2, b.kind) < hit)
-            {
-                best = Some((d2, b.kind));
-            }
-            false
-        });
-        best.map(|(_, kind)| kind)
+        let ahead = |kind, way: Vec3| {
+            (kind != EntityId::Organism(id) && forward.dot(way) > 0.0).then_some(kind)
+        };
+        space.nearest(position, reach, ahead).map(|(kind, _)| kind)
+    }
+}
+
+vectorized! {
+    fn nearest_organism(
+        space: &Space,
+        position: Vec3,
+        id: OrganismId,
+        reach: f32,
+    ) -> Option<(OrganismId, Vec3)> {
+        space.nearest(position, reach, |kind, _| match kind {
+            EntityId::Organism(other) if other != id => Some(other),
+            _ => None,
+        })
     }
 }

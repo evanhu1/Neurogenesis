@@ -1,87 +1,84 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
-use universe::parts::{ActionType, Brain as _, SensoryReceptor};
-use universe::{BrainState, OrganismState};
+use universe::parts::{Action, Sense, Senses};
+use universe::{Link, OrganismState};
 
 const STRONG: f32 = 0.3;
 const COMMON: f64 = 0.2;
 
 #[derive(Clone, Copy)]
 struct Instinct {
-    sense: SensoryReceptor,
-    act: ActionType,
-    weight: f32,
+    link: Link,
     force: f32,
 }
 
 impl fmt::Display for Instinct {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let response = response(self.act, self.weight > 0.0);
-        write!(f, "{response} when {}", moment(self.sense))
+        let Link { from, to, weight } = self.link;
+        write!(f, "{}{}", response(to, weight > 0.0), moment(from))
     }
 }
 
-fn response(act: ActionType, more: bool) -> &'static str {
-    match (act, more) {
-        (ActionType::Thrust, true) => "speeds up",
-        (ActionType::Thrust, false) => "slows down",
-        (ActionType::Yaw, true) => "veers right",
-        (ActionType::Yaw, false) => "veers left",
-        (ActionType::Pitch, true) => "climbs",
-        (ActionType::Pitch, false) => "dives",
-        (ActionType::Mouth, true) => "eats",
-        (ActionType::Mouth, false) => "attacks",
-        (ActionType::Reproduce, true) => "is keener to breed",
-        (ActionType::Reproduce, false) => "puts off breeding",
-        (ActionType::WantFood, true) => "seeks food harder",
-        (ActionType::WantFood, false) => "forgets food",
-        (ActionType::WantMate, true) => "seeks a mate",
-        (ActionType::WantMate, false) => "avoids mates",
-        (ActionType::WantKin, true) => "draws close to its kind",
-        (ActionType::WantKin, false) => "keeps apart from its kind",
-        (ActionType::WantThreat, true) => "braves danger",
-        (ActionType::WantThreat, false) => "turns from danger",
-        (ActionType::WantLight, true) => "makes for the light",
-        (ActionType::WantLight, false) => "makes for the dark",
+fn response(to: Action, more: bool) -> &'static str {
+    match (to, more) {
+        (Action::WantRed, true) => "seeks red",
+        (Action::WantRed, false) => "avoids red",
+        (Action::WantGreen, true) => "seeks green",
+        (Action::WantGreen, false) => "avoids green",
+        (Action::WantBlue, true) => "seeks blue",
+        (Action::WantBlue, false) => "avoids blue",
+        (Action::WantNear, true) => "approaches its neighbor",
+        (Action::WantNear, false) => "shuns its neighbor",
+        (Action::Thrust, true) => "speeds up",
+        (Action::Thrust, false) => "slows down",
+        (Action::Grow, true) => "grows before it divides",
+        (Action::Grow, false) => "divides small",
+        (Action::Skin, true) => "turns its scent from red to green",
+        (Action::Skin, false) => "turns its scent from red to blue",
+        (Action::Mouth, true) => "turns its taste from red to green",
+        (Action::Mouth, false) => "turns its taste from red to blue",
+        (Action::Cell1, true) => "charges cell 1",
+        (Action::Cell1, false) => "drains cell 1",
+        (Action::Cell2, true) => "charges cell 2",
+        (Action::Cell2, false) => "drains cell 2",
+        (Action::Cell3, true) => "charges cell 3",
+        (Action::Cell3, false) => "drains cell 3",
+        (Action::Cell4, true) => "charges cell 4",
+        (Action::Cell4, false) => "drains cell 4",
     }
 }
 
-fn moment(sense: SensoryReceptor) -> &'static str {
-    match sense {
-        SensoryReceptor::Food => "food is near",
-        SensoryReceptor::Mate => "a mate is calling",
-        SensoryReceptor::Kin => "its kind is near",
-        SensoryReceptor::Threat => "danger is near",
-        SensoryReceptor::Light => "the light is strong",
-        SensoryReceptor::Course => "its goal lies straight ahead",
-        SensoryReceptor::Taste => "it touches food",
-        SensoryReceptor::Likeness => "it touches its own kind",
-        SensoryReceptor::Size => "it touches something bigger",
-        SensoryReceptor::Energy => "it has energy to spare",
-        SensoryReceptor::Fullness => "its gut is full",
-        SensoryReceptor::Health => "it is fit and rested",
-        SensoryReceptor::Pain => "it is hurt",
+fn moment(from: Sense) -> &'static str {
+    match from {
+        Sense::Prey => " when its neighbor suits its mouth",
+        Sense::Danger => " when it suits its neighbor's mouth",
+        Sense::Always => "",
+        Sense::Cell1 => " when cell 1 is charged",
+        Sense::Cell2 => " when cell 2 is charged",
+        Sense::Cell3 => " when cell 3 is charged",
+        Sense::Cell4 => " when cell 4 is charged",
     }
 }
 
-fn strong(network: &BrainState) -> Vec<Instinct> {
-    let mut strong = Vec::new();
-    for sensor in &network.sensory {
-        for edge in &sensor.synapses {
-            let act = ActionType::from_neuron_id(edge.post_neuron_id);
-            if let Some(act) = act.filter(|_| edge.weight.abs() >= STRONG) {
-                strong.push(Instinct {
-                    sense: sensor.receptor,
-                    act,
-                    weight: edge.weight,
-                    force: sensor.neuron.activation.max(0.0) * edge.weight.abs(),
-                });
-            }
+fn strong(o: &OrganismState) -> Vec<Instinct> {
+    let mut links: Vec<Link> = Vec::with_capacity(o.genome.links.len());
+    for link in &o.genome.links {
+        let same = |known: &&mut Link| (known.from, known.to) == (link.from, link.to);
+        match links.iter_mut().find(same) {
+            Some(known) => known.weight += link.weight,
+            None => links.push(*link),
         }
     }
-    strong.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
-    strong
+    links.retain(|link| link.weight.abs() >= STRONG);
+    links.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
+    let force =
+        |link: Link, senses: &Senses| senses[link.from as usize].max(0.0) * link.weight.abs();
+    let instincts = links.into_iter().map(|link| Instinct {
+        link,
+        force: force(link, &o.life.senses),
+    });
+    instincts.collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -90,8 +87,8 @@ pub struct LiveInstinct {
     pub force: f32,
 }
 
-pub fn instincts_of(network: &BrainState) -> Vec<LiveInstinct> {
-    let live = strong(network).into_iter().map(|instinct| LiveInstinct {
+pub fn instincts_of(organism: &OrganismState) -> Vec<LiveInstinct> {
+    let live = strong(organism).into_iter().map(|instinct| LiveInstinct {
         says: instinct.to_string(),
         force: instinct.force.min(1.0),
     });
@@ -107,13 +104,12 @@ pub(super) struct SharedInstinct {
 
 pub(super) fn shared(living: &[&OrganismState]) -> Vec<SharedInstinct> {
     let mut found: BTreeMap<_, (Instinct, usize, f64)> = BTreeMap::new();
-    let networks = living.iter().filter_map(|o| o.life.brain.network());
-    for instinct in networks.flat_map(strong) {
-        let more = instinct.weight > 0.0;
-        let key = (instinct.sense as usize, instinct.act as usize, more);
+    for instinct in living.iter().flat_map(|o| strong(o)) {
+        let Link { from, to, weight } = instinct.link;
+        let key = (from as usize, to as usize, weight > 0.0);
         let (_, holders, total) = found.entry(key).or_insert((instinct, 0, 0.0));
         *holders += 1;
-        *total += f64::from(instinct.weight);
+        *total += f64::from(weight);
     }
     let shared = found.into_values().map(|(instinct, holders, total)| {
         let holders = holders as f64;

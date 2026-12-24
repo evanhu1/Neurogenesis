@@ -1,9 +1,9 @@
 export type Position = [x: number, y: number, z: number];
 export type Orientation = [x: number, y: number, z: number, w: number];
+export type Way = [right: number, up: number];
 
 export type OrganismId = number;
 export type ItemId = number;
-export type NeuronId = number;
 
 export type RgbColor = {
   r: number;
@@ -11,147 +11,72 @@ export type RgbColor = {
   b: number;
 };
 
-export type ActionType =
-  | 'Thrust' | 'Yaw' | 'Pitch' | 'Mouth' | 'Reproduce'
-  | 'WantFood' | 'WantMate' | 'WantKin' | 'WantThreat' | 'WantLight';
-export type Signal = 'Food' | 'Mate' | 'Kin' | 'Threat' | 'Light';
-export type Smell = {
-  level: number;
-  ahead: number;
-  right: number;
-  up: number;
-};
-export type MouthAction = 'Eat' | 'Attack';
-export type MotorCommand = {
+export const CUES = ['WantRed', 'WantGreen', 'WantBlue', 'WantNear'] as const;
+export const CELLS = ['Cell1', 'Cell2', 'Cell3', 'Cell4'] as const;
+export const SENSES = ['Prey', 'Danger', 'Always', ...CELLS] as const;
+export const ACTIONS = [...CUES, 'Thrust', 'Grow', 'Skin', 'Mouth', ...CELLS] as const;
+
+export type Cue = (typeof CUES)[number];
+export type Cell = (typeof CELLS)[number];
+export type Sense = (typeof SENSES)[number];
+export type Action = (typeof ACTIONS)[number];
+export type Each<List extends readonly unknown[], Value> = { [Index in keyof List]: Value };
+
+export type Motors = {
   thrust: number;
-  yaw: number;
-  pitch: number;
-  mouth: MouthAction | null;
-  reproduce: boolean;
+  turn: Way;
+  ripe: number;
+  skin: number;
+  mouth: number;
 };
 
-export type FoodKind = 'Plant' | 'Corpse';
-export type Genome = unknown;
+export type Link = { from: Sense; to: Action; weight: number };
+export type Genome = { links: Link[] };
 export type TraitValue = { name: string; value: number };
+export type LiveInstinct = { says: string; force: number };
 
-export type NeuronType = 'Sensory' | 'Inter' | 'Action';
-
-export type LifecycleGenes = {
-  scent: RgbColor;
-  diet: number;
-  body_mass: number;
-  max_organism_age: number;
-};
-
-export const MOTORS = ['Thrust', 'Yaw', 'Pitch', 'Mouth', 'Reproduce'] as const;
-export const SIGNALS = ['Food', 'Mate', 'Kin', 'Threat', 'Light'] as const;
-
-export type SynapseEdge = {
-  pre_neuron_id: NeuronId;
-  post_neuron_id: NeuronId;
-  weight: number;
-  eligibility: number;
-};
-
-export type NeuronState = {
-  neuron_id: NeuronId;
-  neuron_type: NeuronType;
-  bias: number;
-  activation: number;
-};
-
-export type SensoryReceptor =
-  | { receptor_type: 'Food' }
-  | { receptor_type: 'Mate' }
-  | { receptor_type: 'Kin' }
-  | { receptor_type: 'Threat' }
-  | { receptor_type: 'Light' }
-  | { receptor_type: 'Course' }
-  | { receptor_type: 'Taste' }
-  | { receptor_type: 'Likeness' }
-  | { receptor_type: 'Size' }
-  | { receptor_type: 'Energy' }
-  | { receptor_type: 'Fullness' }
-  | { receptor_type: 'Health' }
-  | { receptor_type: 'Pain' };
-
-export type SensoryNeuronState = {
-  neuron: NeuronState;
-  synapses: SynapseEdge[];
-  action_synapse_start: number;
-} & SensoryReceptor;
-
-export type InterNeuronState = {
-  neuron: NeuronState;
-  alpha: number;
-  state: number;
-  synapses: SynapseEdge[];
-  action_synapse_start: number;
-};
-
-export type ActionNeuronState = {
-  neuron_id: NeuronId;
-  bias: number;
-  activation: number;
-  action_type: ActionType;
-};
-
-export type BrainState = {
-  sensory: SensoryNeuronState[];
-  inter: InterNeuronState[];
-  action: ActionNeuronState[];
-  synapse_count: number;
-  sensory_mean_activation: number[];
-  inter_mean_activation: number[];
-  action_mean_activation: number[];
-  means_initialized: boolean;
+export type Meals = {
+  plankton: number;
+  remains: number;
+  prey: number;
 };
 
 export type Act = {
+  scent: number;
+  mouth: number;
   thrust: number;
-  mouth: MouthAction | null;
-  lure: Signal | null;
+  lure: Action | null;
   pull: number;
-  calling: boolean;
 };
 
-export type WorldOrganismState = Act & {
+export type WorldOrganismState = Act & Meals & {
   id: OrganismId;
   position: Position;
   generation: number;
   age_turns: number;
   facing: Orientation;
   energy: number;
-  health: number;
-  max_health: number;
-  damage_taken_last_turn: number;
-  consumptions_count: number;
-  plant_consumptions_count: number;
-  prey_consumptions_count: number;
+  bitten: number;
   reproductions_count: number;
-  color: RgbColor;
-  diet: number;
-  length: number;
 };
 
 export type ApiOrganismState = WorldOrganismState & {
-  last_motors: MotorCommand;
-  smells: [Smell, Smell, Smell, Smell, Smell];
-  drives: [number, number, number, number, number, number, number, number, number, number];
-  base_metabolic_cost: number;
-  lifecycle: LifecycleGenes;
-  gut: number;
-  stamina: number;
-  reserve: number;
+  motors: Motors;
+  cues: Each<typeof CUES, Way>;
+  senses: Each<typeof SENSES, number>;
+  drives: Each<typeof ACTIONS, number>;
   traits: TraitValue[];
   instincts: LiveInstinct[];
-  network: BrainState | null;
   genome: Genome;
 };
 
-export type OrganismState = ApiOrganismState & {
-  reproduction_ready: boolean;
+export type OrganismState = Omit<ApiOrganismState, 'cues' | 'senses' | 'drives'> & {
+  cues: Record<Cue, Way>;
+  senses: Record<Sense, number>;
+  drives: Record<Action, number>;
 };
+
+export type FoodKind = 'Plankton' | 'Remains';
 
 export type FoodState = {
   id: ItemId;
@@ -161,36 +86,14 @@ export type FoodState = {
   color: RgbColor;
 };
 
-export type MetricsSnapshot = {
-  turns: number;
-  organisms: number;
-  actions_applied_last_turn: number;
-  consumptions_last_turn: number;
-  predations_last_turn: number;
-  total_consumptions: number;
-  reproductions_last_turn: number;
-  starvations_last_turn: number;
-  sunburns_last_turn: number;
-  age_deaths_last_turn: number;
-};
-
-export type Sunlight = { hour: number; brightness: number; surface: number; clarity: number; width: number };
-
 export type WorldSnapshot = {
   turn: number;
   rng_seed: number;
-  universe: string;
   width: number;
   organism_radius: number;
   food_radius: number;
-  interaction_half_angle_deg: number;
-  interaction_reach: number;
-  motor_energy_cost: number;
-  sunlight: Sunlight;
-  vents: Position[];
   organisms: WorldOrganismState[];
   foods: FoodState[];
-  metrics: MetricsSnapshot;
 };
 
 export type ApiNewWorldRequest = {
@@ -204,7 +107,6 @@ export type ApiNewWorldRequest = {
 };
 
 export type ApiStepRequest = { count: number };
-export type ApiRunToRequest = { turn: number };
 
 export type WorldResponse = {
   name: string;
@@ -219,61 +121,41 @@ export type FounderEntry = {
   source_turn: number;
 };
 
-export type EntityId =
-  | { entity_type: 'Organism'; id: OrganismId }
-  | { entity_type: 'Item'; id: ItemId };
-
-export type RemovedEntityPosition = {
-  entity_id: EntityId;
-  position: Position;
-};
-
-export type ItemDrift = { id: ItemId; to: Position };
-
 export type ApiVitals = [
   id: OrganismId,
   position: Position,
   facing: Orientation,
   energy: number,
-  health: number,
-  damage_taken_last_turn: number,
-  plant_consumptions_count: number,
-  prey_consumptions_count: number,
+  bitten: number,
+  plankton: number,
+  remains: number,
+  prey: number,
   reproductions_count: number,
+  scent: number,
+  mouth: number,
   thrust: number,
-  mouth: MouthAction | null,
-  lure: Signal | null,
+  lure: Action | null,
   pull: number,
-  calling: boolean,
 ];
 
 export type ApiTickDelta = {
-  vitals: ApiVitals[];
   turn: number;
-  removed_positions: RemovedEntityPosition[];
+  vitals: ApiVitals[];
   spawned: WorldOrganismState[];
+  food_removed: ItemId[];
   food_spawned: FoodState[];
-  food_drifts: ItemDrift[];
   food_energies: number[];
-  sunlight: Sunlight;
-  metrics: MetricsSnapshot;
 };
 
-export type Vitals = Act & Pick<WorldOrganismState,
-  'id' | 'position' | 'facing' | 'energy' | 'health' | 'damage_taken_last_turn' |
-  'consumptions_count' | 'plant_consumptions_count' | 'prey_consumptions_count' |
-  'reproductions_count'>;
+export type Vitals = Omit<WorldOrganismState, 'generation' | 'age_turns'>;
 export type TickDelta = Omit<ApiTickDelta, 'vitals'> & { vitals: Vitals[] };
 
 export type ApiOrganismDetail = {
   turn: number;
   organism: ApiOrganismState;
-  reproduction_ready: boolean;
 };
 
-export type OrganismDetail = Omit<ApiOrganismDetail, 'organism' | 'reproduction_ready'> & {
-  organism: OrganismState;
-};
+export type OrganismDetail = { turn: number; organism: OrganismState };
 
 export type ApiErrorData = {
   code: string;
@@ -309,11 +191,9 @@ export type StatsSummary = {
 
 type Counts = {
   organism_turns: number;
-  plant_meals: number;
-  prey_meals: number;
-  carrion_meals: number;
-  prey_opportunities: number;
-  attacks_in_reach: number;
+  plankton: number;
+  remains: number;
+  prey: number;
   kills: number;
   births: number;
   deaths: number;
@@ -323,10 +203,9 @@ type Counts = {
 
 type Outcomes = {
   counts: Counts;
-  plant_consumption_rate: number | null;
-  prey_consumption_rate: number | null;
-  carrion_consumption_rate: number | null;
-  attack_opportunity_rate: number | null;
+  plankton_rate: number | null;
+  remains_rate: number | null;
+  prey_rate: number | null;
   offspring_survival_rate: number | null;
 };
 
@@ -364,10 +243,7 @@ export type ScorecardView = RecordedScorecard & {
 type Deaths = {
   total: number;
   starvation: number;
-  sunburn: number;
-  age: number;
   predation: number;
-  other: number;
 };
 
 export type EcoTrajectory = {
@@ -376,13 +252,12 @@ export type EcoTrajectory = {
   food_series: number[];
   births_per_tick: number;
   deaths_per_tick: number;
+  meals_per_tick: number;
   deaths_by_cause: Deaths;
-  consumptions_per_tick: number;
-  predations_per_tick: number;
   carrying_capacity_est: number;
 };
 
-type Food = { plants: number; corpses: number; total_energy: number };
+type Food = { plankton: number; remains: number; total_energy: number };
 
 type Census = {
   turn: number;
@@ -416,56 +291,23 @@ export type GenomeView = Partial<GenomeDrift> & {
   genes: Record<string, GenomeGeneStat>;
 };
 
-export type LiveInstinct = { says: string; force: number };
 export type SharedInstinct = { says: string; share: number; weight: number };
 export type Species = {
   typical: OrganismId;
-  hunts: boolean;
   living: number;
-  scent: RgbColor;
-  mass: number;
-  depth: number;
-  plants_per_100_turns: number;
-  prey_per_100_turns: number;
+  scent: number;
+  mouth: number;
+  energy: number;
+  diet: Meals;
+  prey: OrganismId[];
   instincts: SharedInstinct[];
 };
 export type SpeciesView = { turn: number; living: number; species: Species[] };
 
-export const SERIES_COLUMNS = [
-  'population',
-  'descendants',
-  'food',
-  'births',
-  'deaths',
-  'starvations',
-  'sunburns',
-  'age_deaths',
-  'consumptions',
-  'predations',
-  'reproductions',
-  'plant_meals',
-  'prey_meals',
-  'plant_consumption_rate',
-  'prey_consumption_rate',
-  'carrion_consumption_rate',
-  'attack_opportunity_rate',
-  'offspring_survival_rate',
-  'pop',
-] as const;
-
-export type SeriesColumn = (typeof SERIES_COLUMNS)[number];
-export type TimeseriesData = Partial<Record<SeriesColumn, (number | null)[]>>;
-
-export const DEFAULT_SERIES: readonly SeriesColumn[] = [
-  'population', 'food', 'plant_consumption_rate', 'prey_consumption_rate', 'carrion_consumption_rate',
-];
-
 export const FIND_FIELDS = [
-  'id', 'x', 'y', 'z', 'energy', 'health', 'max_health', 'age', 'generation',
-  'consumptions', 'plant', 'prey', 'reproductions', 'neurons', 'synapses', 'diet',
-  'body_mass', 'reproduction_ready', 'hue',
+  'id', 'x', 'y', 'z', 'energy', 'age', 'generation', 'plankton', 'remains', 'prey', 'offspring', 'scent', 'mouth',
 ] as const;
 export type FindField = (typeof FIND_FIELDS)[number];
 
-export type FindRow = Record<string, number | boolean>;
+export type FindRow = Record<string, number>;
 export type FindResult = { matched: number; shown: number; rows: FindRow[] };

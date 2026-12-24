@@ -1055,6 +1055,7 @@ dependencies = [
  "kernel",
  "serde",
  "serde_json",
+ "strum",
  "tokio",
  "tower-http",
  "tracing",
@@ -1373,7 +1374,6 @@ dependencies = [
  "rand_distr",
  "rayon",
  "serde",
- "serde_json",
  "strum",
 ]
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { water, WATER } from './water';
 
-const CAPACITY = 1 << 16;
+export const CAPACITY = 1 << 18;
 export const NOBODY = -1;
 
 export class Trails {

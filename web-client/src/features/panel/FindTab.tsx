@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { FIND_FIELDS, type FindResult } from '../../types';
-import { Button } from '../../ui/controls';
-import { int, num } from '../../ui/format';
+import { Button, Facts } from '../../ui/controls';
+import { int, num, TRAITS } from '../../ui/format';
 import { worldClient } from '../sim/api/worldClient';
 
 const PAGE = 50;
 const examples = [
-  ['Can reproduce', 'reproduction_ready == 1'],
-  ['Hunters', 'prey >= 5'],
-  ['Big brains', 'neurons >= 3'],
-  ['Old age', 'age > 400'],
+  ['Giants', 'energy > 1000'],
+  ['Hunters', 'prey > 50 and plankton < 5'],
+  ['Red scents', 'scent > 330 or scent < 30'],
+  ['Big brains', 'links >= 20'],
+  ['Old age', 'age > 1000'],
 ] as const;
 const columns = [['id', 'Organism'], ['generation', 'Generation'], ['age', 'Age'], ['energy', 'Energy']] as const;
 
@@ -51,9 +52,10 @@ export function FindTab({ worldName, onSelect }: { worldName: string | null; onS
         </div>
         <details className="mt-3 text-mist">
           <summary className="cursor-pointer list-none underline underline-offset-2 hover:text-foam">What can I search for?</summary>
-          <p className="mt-2 font-mono text-xs leading-5">{FIND_FIELDS.join(', ')}</p>
-          <p className="mt-2">You can also use any inherited trait, such as <code>max_organism_age</code>.</p>
-          <p className="mt-2">Compare a field with a number. Yes or no fields use 1 or 0. Join comparisons with <code>and</code> or <code>or</code>.</p>
+          <p className="my-2 font-mono text-xs leading-5">{FIND_FIELDS.join(', ')}</p>
+          <Facts rows={Object.entries(TRAITS)} />
+          <p className="mt-2">Scent and mouth are degrees on the color wheel: 0 is red, 120 green and 240 blue.</p>
+          <p className="mt-2">Compare a field with a number. Join comparisons with <code>and</code> or <code>or</code>.</p>
         </details>
       </form>
 
@@ -69,10 +71,10 @@ export function FindTab({ worldName, onSelect }: { worldName: string | null; onS
             </thead>
             <tbody>
               {result.rows.map(row => (
-                <tr key={Number(row.id)} onClick={() => onSelect(Number(row.id))} className="cursor-pointer border-t border-rim/50 hover:bg-ledge">
+                <tr key={row.id} onClick={() => onSelect(row.id)} className="cursor-pointer border-t border-rim/50 hover:bg-ledge">
                   {columns.map(([key], i) => (
                     <td key={key} className={`py-1.5 ${i ? 'text-right' : ''}`}>
-                      {i ? num(Number(row[key])) : <button type="button" className="underline decoration-rim underline-offset-2">{String(row.id)}</button>}
+                      {i ? num(row[key]) : <button type="button" className="underline decoration-rim underline-offset-2">{row.id}</button>}
                     </td>
                   ))}
                 </tr>

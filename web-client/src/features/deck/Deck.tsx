@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, inputClass } from '../../ui/controls';
-import { clockTime, int } from '../../ui/format';
+import { int } from '../../ui/format';
 import type { WorldController } from '../sim/hooks/useWorld';
 
 const MAX_SKIP = 1_000_000_000;
@@ -54,9 +54,7 @@ export function Deck({ world }: { world: WorldController }) {
       </form>
       <div className="ml-auto shrink-0 text-right">
         <div className="text-base font-semibold tabular-nums">Turn {int(snapshot?.turn)}</div>
-        <div className="text-xs tabular-nums text-mist">
-          {snapshot && `${clockTime(snapshot.sunlight.hour)}, `}{int(snapshot?.organisms.length)} organisms
-        </div>
+        <div className="text-xs tabular-nums text-mist">{int(snapshot?.organisms.length)} organisms</div>
       </div>
     </footer>
   );

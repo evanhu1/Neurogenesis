@@ -49,11 +49,6 @@ async fn read(
 }
 
 #[derive(Deserialize)]
-struct BrainQuery {
-    view: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct FindQuery {
     expr: String,
     limit: Option<usize>,
@@ -86,17 +81,10 @@ async fn read_life(
 
 async fn read_brain(
     Path((name, id)): Path<(String, u64)>,
-    Query(q): Query<BrainQuery>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
     read(state, name, move |ctx, out| {
-        let view = q
-            .view
-            .as_deref()
-            .map(views::BrainView::parse)
-            .transpose()?
-            .unwrap_or_default();
-        views::brain(ctx, id, view, out)
+        views::brain(ctx, id, false, out)
     })
     .await
 }

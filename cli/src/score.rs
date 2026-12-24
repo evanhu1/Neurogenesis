@@ -4,7 +4,7 @@ use crate::{built_program, setting, variant};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use clap::Args;
 use kernel::{resolve_settings, rollout};
-use metrics::{ingest_tick, register_founders, IntervalSeries, Ledger, RATES};
+use metrics::{ingest_tick, register_founders, variety, IntervalSeries, Ledger, RATES};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -15,19 +15,19 @@ use std::time::Instant;
 use universe::{Settings, Simulation};
 use views::output::{num, table, Format};
 
-const THREADS_PER_RUN: usize = 2;
 const RATE_WINDOWS: u64 = 10;
 
 const HELP: &str = "\
-Each seed runs twice, once normally and once with inheritance shuffled. Richness is the new kinds
-of life in the first (`new`) minus those in the second (`lucky`), averaged over seeds.
+Richness is the new kinds of life that a world breeds, averaged over seeds. A mutant founds a new
+kind when its line has far more children per life than relatives born at the same time and place.
 
   se            standard error of the mean before it
   change        difference from the first row on the same seeds. Trust it when it is two or three
                 standard errors or more, and holds on fresh seeds
   up, down      seeds that rose and fell
+  variety       equal, distinct ways to smell and eat that would be as varied as the living
   alive         final population
-  rates         per organism-turn, over the last tenth of the run
+  plankton, remains, prey   bites per organism-turn, over the last tenth of the run
   survival      share of young alive at age 100
 
 Runs are logged, so asking again only runs what is missing, and an interrupted score resumes.
@@ -39,7 +39,7 @@ A change to the kernel or metrics makes old scores unusable, and they run again.
 pub struct Score {
     #[arg(long, default_value = "1-8", help = "Such as 1-8 or 3,5,10-12")]
     seeds: String,
-    #[arg(long, default_value_t = 1500, value_name = "TURNS", help = "Length of each run", value_parser = clap::value_parser!(u64).range(1..))]
+    #[arg(long, default_value_t = 6000, value_name = "TURNS", help = "Length of each run", value_parser = clap::value_parser!(u64).range(1..))]
     to: u64,
     #[arg(long, value_name = "KEY=VALUE", value_parser = setting, help = "Override a setting everywhere; repeatable")]
     set: Vec<(String, String)>,
@@ -53,7 +53,7 @@ pub struct Score {
     vs: Option<String>,
     #[arg(long, help = "What you changed, kept in the log")]
     note: Option<String>,
-    #[arg(long, help = "Runs at once; each uses two threads")]
+    #[arg(long, help = "Runs at once; each uses one thread")]
     jobs: Option<usize>,
     #[arg(long, default_value_os_t = records::default_folder(), help = "Folder holding the log and scored programs")]
     records: PathBuf,
@@ -260,7 +260,7 @@ fn score_elsewhere(binary: &Path, score: &Score) -> Result<()> {
 fn run_all(score: &Score, program: &Program, cells: &[Cell], todo: &[(usize, u64)]) -> Result<()> {
     let commit = records::commit();
     let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
-    let jobs = score.jobs.unwrap_or(cores / THREADS_PER_RUN);
+    let jobs = score.jobs.unwrap_or(cores);
     let queue = Mutex::new(todo.iter());
     let work = || -> Result<()> {
         loop {
@@ -294,10 +294,13 @@ fn one_run(
     let mut intervals = IntervalSeries::new(score.to.div_ceil(RATE_WINDOWS));
     let world = Simulation::new(cell.settings.clone(), seed)?;
     register_founders(&mut ledger, world.organisms());
+    let mut ways = 0.0;
     let run = rollout(world, score.to, |sim, delta| {
-        let actions = sim.universe().action_records();
-        let items = sim.items().len();
-        ingest_tick(&mut ledger, &mut intervals, None, delta, actions, items);
+        let (organisms, items) = (sim.organisms(), sim.items().len());
+        if sim.turn() == score.to {
+            ways = variety(organisms);
+        }
+        ingest_tick(&mut ledger, &mut intervals, None, delta, organisms, items);
     });
     let outcomes = intervals.scorecard().outcomes;
     let rates = RATES
@@ -314,8 +317,7 @@ fn one_run(
         seed,
         turns: score.to,
         richness: run.richness,
-        new_kinds: run.new_kinds,
-        lucky_kinds: run.lucky_kinds,
+        variety: ways,
         births: run.births,
         population: run.population,
         rates: rates.collect(),
@@ -331,7 +333,7 @@ struct Comparison {
 fn compare(row: &Row, baseline: &Row) -> Comparison {
     let pairs = row.runs.iter().zip(&baseline.runs);
     let changes: Vec<_> = pairs
-        .map(|(run, base)| (run.richness - base.richness) as f64)
+        .map(|(run, base)| run.richness as f64 - base.richness as f64)
         .collect();
     Comparison {
         up: changes.iter().filter(|change| **change > 0.0).count(),
@@ -347,12 +349,12 @@ fn mean(runs: &[Record], read: impl Fn(&Record) -> Option<f64>) -> Mean {
 
 type Reading = (&'static str, fn(&Record) -> Option<f64>);
 const READINGS: [Reading; 7] = [
-    ("new", |run| Some(run.new_kinds as f64)),
-    ("lucky", |run| Some(run.lucky_kinds as f64)),
+    ("variety", |run| Some(run.variety)),
     ("births", |run| Some(run.births as f64)),
     ("alive", |run| Some(run.population as f64)),
-    ("plant_rate", |run| run.rates["plant_consumption_rate"]),
-    ("prey_rate", |run| run.rates["prey_consumption_rate"]),
+    ("plankton", |run| run.rates["plankton_rate"]),
+    ("remains", |run| run.rates["remains_rate"]),
+    ("prey", |run| run.rates["prey_rate"]),
     ("survival", |run| run.rates["offspring_survival_rate"]),
 ];
 

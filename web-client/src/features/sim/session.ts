@@ -146,16 +146,15 @@ export function createWorldSession() {
     const { focus } = state;
     const last = findOrganism(latest, focus?.id ?? null);
     if (latest && focus && last && next.turn === latest.turn + 1) {
-      diary = watch(diary, latest, next, focus.id);
-      if (!findOrganism(next, focus.id)) mourn(last, focus.detail, latest.turn);
+      diary = watch(diary, latest, next, focus.id, focus.detail?.organism.motors.ripe);
+      if (!findOrganism(next, focus.id)) mourn(last, next);
     }
     latest = next;
   }
 
-  function mourn(last: WorldOrganismState, detail: OrganismDetail | null, turn: number) {
-    const lifespan = detail?.organism.lifecycle.max_organism_age ?? Infinity;
+  function mourn(last: WorldOrganismState, world: WorldSnapshot) {
     display?.setFocusedOrganismId(null);
-    update({ focus: null, epitaph: epitaph(last, lifespan, diary, turn) });
+    update({ focus: null, epitaph: epitaph(last, world) });
     clearTimeout(epitaphTimer);
     epitaphTimer = setTimeout(() => update({ epitaph: null }), EPITAPH_MS);
   }

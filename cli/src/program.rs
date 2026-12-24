@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::{fs, io};
 
-const NOT_PROGRAM: [&str; 2] = ["tests", "profiling.rs"];
 const JUDGE: [&str; 2] = ["kernel/src", "metrics/src"];
 
 pub struct Program {
@@ -22,7 +21,7 @@ impl Program {
 }
 
 pub fn program_source(path: &Path) -> io::Result<String> {
-    read_tree(path, &NOT_PROGRAM, without_tests)
+    read_tree(path, &["tests"], without_tests)
 }
 
 fn judge(root: &Path) -> io::Result<String> {

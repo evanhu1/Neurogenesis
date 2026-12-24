@@ -18,11 +18,6 @@ export function percent(fraction: number | null | undefined): string {
   return Math.round(fraction * 100) + '%';
 }
 
-export function clockTime(hour: number): string {
-  const minutes = Math.floor((hour * 24 * 60) / 10) * 10;
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-}
-
 export function worldLabel(name: string): { title: string; tag: string } {
   const generated = /^(seed-(\d+)|world)-([0-9a-f]{32})$/.exec(name);
   if (!generated) return { title: name, tag: '' };
@@ -30,21 +25,12 @@ export function worldLabel(name: string): { title: string; tag: string } {
 }
 
 export function words(name: string): string {
-  const spaced = name.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  const spaced = name.replace(/([a-z])([A-Z\d])/g, '$1 $2').toLowerCase();
   return spaced[0].toUpperCase() + spaced.slice(1);
 }
 
-const traitLabels: Record<string, string> = {
-  num_neurons: 'Hidden neurons',
-  num_synapses: 'Connections',
-  diet: 'Diet, 0 plants to 1 flesh',
-  body_mass: 'Body mass',
-  max_organism_age: 'Maximum age',
-  hebb_eta_gain: 'Learning rate',
-  eligibility_retention: 'Memory trace',
-  recurrent_inputs: 'Recurrent connections',
+export const TRAITS: Record<string, string> = {
+  ripe: 'Energy to divide',
+  cannibal: 'Taste for its own scent',
+  links: 'Connections',
 };
-
-export function traitLabel(name: string): string {
-  return traitLabels[name] ?? words(name);
-}

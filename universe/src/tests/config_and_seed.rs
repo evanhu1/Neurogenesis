@@ -4,8 +4,8 @@ use super::*;
 #[test]
 fn motor_control_is_deterministic_for_repeated_runs() {
     let mut cfg = stable_test_config();
-    cfg.environment.world_width = 30;
-    cfg.environment.num_organisms = 120;
+    cfg.world_width = 30;
+    cfg.founders = 120;
 
     let mut run_a = Simulation::new(cfg.clone(), 2026).expect("simulation should initialize");
     let mut run_b = Simulation::new(cfg, 2026).expect("simulation should initialize");
@@ -21,36 +21,11 @@ fn motor_control_is_deterministic_for_repeated_runs() {
 #[test]
 fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
     let mut cfg = stable_test_config();
-    cfg.environment.world_width = 24;
-    cfg.environment.num_organisms = 32;
+    cfg.world_width = 24;
+    cfg.founders = 32;
 
-    let mut founder_a = test_genome();
-    founder_a.brain.inter = vec![
-        HiddenGene {
-            bias: 0.1,
-            log_time_constant: 0.0,
-        },
-        HiddenGene {
-            bias: -0.2,
-            log_time_constant: 0.2,
-        },
-    ];
-
-    let mut founder_b = founder_a.clone();
-    founder_b.brain.inter = vec![
-        HiddenGene {
-            bias: 0.3,
-            log_time_constant: 0.0,
-        },
-        HiddenGene {
-            bias: -0.4,
-            log_time_constant: 0.1,
-        },
-        HiddenGene {
-            bias: 0.5,
-            log_time_constant: 0.2,
-        },
-    ];
+    let founder_a = test_genome(&[0.1, -0.2]);
+    let founder_b = test_genome(&[0.3, -0.4, 0.5]);
 
     let founder_genome_pool = vec![founder_a.clone(), founder_b.clone()];
     let mut run = Simulation::with_founders(cfg.clone(), 2026, founder_genome_pool.clone())
@@ -80,28 +55,10 @@ fn founder_genome_pool_init_reset_and_replay_are_deterministic() {
 #[test]
 fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
     let mut cfg = stable_test_config();
-    cfg.environment.world_width = 18;
-    cfg.environment.num_organisms = 16;
+    cfg.world_width = 18;
+    cfg.founders = 16;
 
-    let mut founder = test_genome();
-    founder.brain.inter = vec![
-        HiddenGene {
-            bias: 0.0,
-            log_time_constant: 0.0,
-        },
-        HiddenGene {
-            bias: 0.1,
-            log_time_constant: 0.1,
-        },
-        HiddenGene {
-            bias: 0.2,
-            log_time_constant: 0.2,
-        },
-        HiddenGene {
-            bias: 0.3,
-            log_time_constant: 0.3,
-        },
-    ];
+    let founder = test_genome(&[0.0, 0.1, 0.2, 0.3]);
 
     let mut sim = Simulation::with_founders(cfg, 99, vec![founder.clone()])
         .expect("simulation should initialize");
@@ -115,50 +72,4 @@ fn reset_preserves_founder_genome_pool_bootstrap_behavior() {
         .organisms()
         .iter()
         .all(|organism| organism.genome == founder));
-}
-
-#[test]
-fn fewer_blooms_reduce_initial_plant_supply() {
-    let mut dense_cfg = stable_test_config();
-    dense_cfg.environment.world_width = 48;
-    dense_cfg.environment.num_organisms = 1;
-    dense_cfg.environment.blooms = 6;
-    dense_cfg.environment.bloom_size = 100;
-
-    let mut sparse_cfg = dense_cfg.clone();
-    sparse_cfg.environment.blooms = 3;
-
-    let dense = Simulation::new(dense_cfg, 2026).expect("simulation should initialize");
-    let sparse = Simulation::new(sparse_cfg, 2026).expect("simulation should initialize");
-
-    let dense_food = dense.items().len();
-    let sparse_food = sparse.items().len();
-
-    assert!(
-        sparse_food < dense_food,
-        "having fewer blooms should reduce initial plant supply: dense={dense_food} sparse={sparse_food}"
-    );
-}
-
-#[test]
-fn smaller_blooms_reduce_initial_plant_supply() {
-    let mut baseline_cfg = stable_test_config();
-    baseline_cfg.environment.world_width = 48;
-    baseline_cfg.environment.num_organisms = 1;
-    baseline_cfg.environment.blooms = 6;
-    baseline_cfg.environment.bloom_size = 100;
-
-    let mut small_cfg = baseline_cfg.clone();
-    small_cfg.environment.bloom_size = 50;
-
-    let baseline = Simulation::new(baseline_cfg, 2026).expect("simulation should initialize");
-    let small = Simulation::new(small_cfg, 2026).expect("simulation should initialize");
-
-    let baseline_food = baseline.items().len();
-    let small_food = small.items().len();
-
-    assert!(
-        small_food < baseline_food,
-        "making blooms smaller should reduce initial plant supply: baseline={baseline_food} small={small_food}"
-    );
 }

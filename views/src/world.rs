@@ -43,8 +43,8 @@ impl World {
     pub fn create(params: NewWorldParams<'_>) -> Result<Self> {
         let mut sets = params.sets.to_vec();
         if let Some((width, population)) = params.scale {
-            sets.push(("environment.world_width".into(), width.to_string()));
-            sets.push(("environment.num_organisms".into(), population.to_string()));
+            sets.push(("world_width".into(), width.to_string()));
+            sets.push(("founders".into(), population.to_string()));
         }
         let settings = resolve_settings(&sets)?;
         ensure!(params.report_every != 0, "report_every must be positive");
@@ -113,14 +113,14 @@ impl World {
             &mut rec.intervals,
             rec.lives.as_mut(),
             &delta,
-            sim.universe().action_records(),
+            sim.organisms(),
             sim.items().len(),
         ));
         if let Some(lives) = &mut rec.lives {
             lives.observe(&delta);
             for event in &delta.reproduction_events {
                 let child = sim.organism(event.child_id).expect("a newborn is alive");
-                lives.birth(delta.turn, traits(&child.genome).map(|(_, value)| value));
+                lives.birth(delta.turn, traits(child).map(|(_, value)| value));
             }
         }
         delta
@@ -165,9 +165,9 @@ impl Recorder {
 
 fn record_founders(sim: &Simulation) -> Lives {
     let founders = sim.organisms();
-    let mut lives = Lives::new(founders.len());
+    let mut lives = Lives::new(founders.iter().map(|founder| founder.position));
     for founder in founders {
-        lives.birth(0, traits(&founder.genome).map(|(_, value)| value));
+        lives.birth(0, traits(founder).map(|(_, value)| value));
     }
     lives
 }

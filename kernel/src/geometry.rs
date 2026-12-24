@@ -1,4 +1,4 @@
-pub use glam::{Quat, Vec3, Vec4};
+pub use glam::{IVec3, Quat, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 pub const ORGANISM_RADIUS: f32 = 0.32;
@@ -13,19 +13,12 @@ impl Orientation {
         self.0 * Vec3::X
     }
 
-    pub fn yaw(self, radians: f32) -> Self {
-        Self((self.0 * Quat::from_rotation_y(-radians)).normalize())
-    }
-
     pub fn pitch(self, radians: f32) -> Self {
         Self((self.0 * Quat::from_rotation_z(radians)).normalize())
     }
 
-    pub fn steer(self, yaw: f32, pitch: f32) -> Self {
-        if yaw == 0.0 && pitch == 0.0 {
-            return self;
-        }
-        let axis = Vec3::new(0.0, -yaw, pitch) * std::f32::consts::FRAC_PI_4;
+    pub fn steer(self, turn: Vec2) -> Self {
+        let axis = Vec3::new(0.0, -turn.x, turn.y);
         Self((self.0 * Quat::from_scaled_axis(axis)).normalize())
     }
 

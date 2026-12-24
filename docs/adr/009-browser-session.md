@@ -41,9 +41,9 @@ falling minutes behind it.
 While the camera follows an organism, the session compares each turn with the
 last and keeps a diary of what the organism did. The latest entry floats
 beneath it. When it dies, an epitaph says how. The tour searches the current
-turn for scenes worth watching: a chase, a hunter at work, a courtship, a
-crowd, a vent colony, an organism steering by the light and the oldest one
-alive. Diary and tour read only what the stream already carries.
+turn for scenes worth watching: a chase, a hunter at work, a fresh wound, a
+crowd, an animal on a scent, a birth, the largest animal and the oldest.
+Diary and tour read only what the stream already carries.
 
 Saved reports used to freeze during a run. The server now registers the
 streaming world, and every read of that name renders it under its lock instead
@@ -58,25 +58,22 @@ neither a shared cache nor retries for failed commands.
 
 The world renderer owns camera mode. It reports the mode after focus or
 a camera reset so the controls reflect the view after a world switch.
-The layer toggles share one immutable default with the renderer. The brain
-renderer computes its node positions and outgoing connections once for
-each new set of inputs. Pan, zoom and resize reuse that layout.
+The layer toggles share one immutable default with the renderer. A brain is
+one drawing: senses on the left, actions on the right and a line for each link.
 
-The interface is neutral. Color carries information only: diet and scent,
+The interface is neutral. Color carries information only: scent and taste,
 what an organism is doing, sensed signals, the followed or primary item,
-and one contrast hue for deaths, attacks and inhibition. The world is water:
-sunlight fades with depth and toward the poles, and distant bodies fade into
-the blue. Body shape shows diet. Hunters are red. Plankton and grazers take
-their hue from scent, so a grazer looks like the plankton that suits it. A leap
-leaves a pale streak and a mating call sends out rings. The simulation keeps
-the true values.
+and one contrast hue for deaths, attacks and inhibition. The world is water,
+and distant bodies fade into the blue. A body wears the color of its scent and
+its mouth the color of its taste, so a mouth matches whatever it eats best.
+The simulation keeps the true values.
 
 The Evolution tab lists the living species and lets the camera follow a typical
-member of each. A species is a group whose members can breed with that member.
-The browser works this out from the living each time; the simulation keeps no
-register. Each strong connection from a sense to an action becomes a sentence,
-such as "speeds up when danger is near", with the share of the species that has
-it. An organism's own sentences light up as they act.
+member of each. A species is a group that smells and tastes like that member.
+The `views` crate works this out from the living each time; the simulation
+keeps no register. Each strong link from a sense to an action becomes a
+sentence, such as "speeds up when danger is near", with the share of the
+species that has it. An organism's own sentences light up as they act.
 
 The browser once tracked founder lineages: who descends from which founder.
 Founder lines always merge into one, so the chart ended as a single band while

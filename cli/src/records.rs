@@ -11,7 +11,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 use views::output::{num, table, Format};
 
-const FILE: &str = "scores.jsonl";
+const FILE: &str = "kinds.jsonl";
 const SHORT_ID: usize = 8;
 
 pub type Changes = BTreeMap<String, Value>;
@@ -27,9 +27,8 @@ pub struct Record {
     pub settings: Changes,
     pub seed: u64,
     pub turns: u64,
-    pub richness: i64,
-    pub new_kinds: usize,
-    pub lucky_kinds: usize,
+    pub richness: usize,
+    pub variety: f64,
     pub births: u64,
     pub population: usize,
     pub rates: BTreeMap<String, Option<f64>>,

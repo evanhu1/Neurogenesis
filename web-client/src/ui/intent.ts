@@ -1,40 +1,32 @@
-import type { Act, Signal, WorldOrganismState } from '../types';
+import type { Act, Meals, WorldOrganismState } from '../types';
 
 export const INTENTS = {
-  graze: { label: 'Following food', color: '#8fdb6e' },
-  hunt: { label: 'Hunting', color: '#ff6a45' },
-  flee: { label: 'Fleeing', color: '#ffe58f' },
-  court: { label: 'Seeking a mate', color: '#ff8fc8' },
-  gather: { label: 'Joining others', color: '#c79bff' },
-  spread: { label: 'Keeping apart', color: '#6f8fd6' },
-  light: { label: 'Swimming by light', color: '#a8e4ff' },
+  follow: { label: 'Following a scent', color: '#8fdb6e' },
+  avoid: { label: 'Avoiding a scent', color: '#6f8fd6' },
+  approach: { label: 'Approaching its neighbor', color: '#ff6a45' },
+  shun: { label: 'Shunning its neighbor', color: '#ffe58f' },
   roam: { label: 'Roaming', color: '#6b7683' },
 } as const;
 
 export type Intent = keyof typeof INTENTS;
 
-export const SIGNAL_COLORS: Record<Signal, string> = {
-  Food: '#8fdb6e',
-  Mate: '#ff8fc8',
-  Kin: '#c79bff',
-  Threat: '#ff6a45',
-  Light: '#ffe58f',
-};
-
-export function isHunter({ diet }: Pick<WorldOrganismState, 'diet'>) {
-  return diet > 0.5;
+export function intentOf({ lure, pull }: Act): Intent {
+  if (!lure) return 'roam';
+  if (lure === 'WantNear') return pull > 0 ? 'approach' : 'shun';
+  return pull > 0 ? 'follow' : 'avoid';
 }
 
-export function intentOf(o: Act & Pick<WorldOrganismState, 'diet'>): Intent {
-  const toward = o.pull > 0;
-  switch (o.lure) {
-    case 'Food': return !toward ? 'roam' : isHunter(o) ? 'hunt' : 'graze';
-    case 'Mate': return toward ? 'court' : 'spread';
-    case 'Kin': return toward ? 'gather' : 'spread';
-    case 'Threat': return toward ? 'hunt' : 'flee';
-    case 'Light': return 'light';
-    case null: return 'roam';
-  }
+export function livingOf({ plankton, remains, prey }: Meals) {
+  if (plankton >= Math.max(remains, prey)) return 'Grazer';
+  return prey >= remains ? 'Hunter' : 'Scavenger';
+}
+
+export function nameOf(o: WorldOrganismState) {
+  return `${livingOf(o)} ${o.id}`;
+}
+
+export function wound({ bitten, energy }: WorldOrganismState) {
+  return bitten / (bitten + energy);
 }
 
 export type Company = { count: number; best: WorldOrganismState };

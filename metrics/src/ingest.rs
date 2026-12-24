@@ -1,6 +1,6 @@
 use crate::{IntervalSeries, Ledger, Lives};
-use kernel::EntityId;
-use universe::{ActionRecord, FoodKind, OrganismState, TickDelta};
+use universe::parts::Meals;
+use universe::{OrganismState, TickDelta};
 
 pub fn register_founders(ledger: &mut Ledger, organisms: &[OrganismState]) {
     for organism in organisms {
@@ -10,7 +10,7 @@ pub fn register_founders(ledger: &mut Ledger, organisms: &[OrganismState]) {
 
 pub fn register_existing(ledger: &mut Ledger, organisms: &[OrganismState]) {
     for organism in organisms {
-        ledger.register_existing(organism);
+        ledger.birth(organism.id, organism.generation).meals = organism.life.meals;
     }
 }
 
@@ -22,13 +22,8 @@ pub struct EcoSample {
     pub births: u32,
     pub deaths: u32,
     pub starvations: u32,
-    pub sunburns: u32,
-    pub age_deaths: u32,
     pub predations: u32,
-    pub consumptions: u32,
-    pub reproductions: u32,
-    pub plant_meals: u32,
-    pub prey_meals: u32,
+    pub meals: Meals,
 }
 
 pub fn ingest_tick(
@@ -36,56 +31,39 @@ pub fn ingest_tick(
     intervals: &mut IntervalSeries,
     mut lives: Option<&mut Lives>,
     delta: &TickDelta,
-    action_records: &[ActionRecord],
+    organisms: &[OrganismState],
     food_count: usize,
 ) -> EcoSample {
-    let mut plant_meals = 0;
-    let mut prey_meals = 0;
-    for record in action_records {
-        match record.meal {
-            Some(FoodKind::Plant) => plant_meals += 1,
-            Some(FoodKind::Corpse) => prey_meals += 1,
-            None => {}
-        }
-        ledger.record_action(record);
-        intervals.record_action(record);
-    }
     for event in &delta.reproduction_events {
         ledger.record_reproduction(event, delta.turn);
     }
-    let births = delta.reproduction_events.len();
-    let mut deaths = 0;
-    for removed in &delta.removed_positions {
-        if let EntityId::Organism(id) = removed.entity_id {
-            deaths += 1;
-            if let Some(row) = ledger.death(id, delta.turn) {
-                intervals.record_death(delta.turn, row.birth_tick);
-                if let Some(lives) = &mut lives {
-                    lives.ate(id.0, row.plant_consumptions, row.prey_consumptions);
-                }
+    let mut meals = Meals::default();
+    for organism in organisms.iter().chain(&delta.deaths) {
+        let eaten = ledger.record_action(organism.id, organism.life.meals);
+        meals.plankton += eaten.plankton;
+        meals.remains += eaten.remains;
+        meals.prey += eaten.prey;
+    }
+    for dead in &delta.deaths {
+        if let Some(row) = ledger.death(dead.id, delta.turn) {
+            intervals.record_death(delta.turn, row.birth_tick);
+            if let Some(lives) = &mut lives {
+                lives.ate(dead.id.0, row.meals);
             }
         }
     }
-    let descendants = ledger.descendant_population();
-    intervals.finish_tick(
-        delta.turn,
-        descendants,
-        births as u64,
-        delta.metrics.predations_last_turn,
-    );
-    EcoSample {
-        population: delta.population as u32,
-        descendants,
+    let bitten = |dead: &&OrganismState| dead.life.bitten > 0.0;
+    let predations = delta.deaths.iter().filter(bitten).count() as u32;
+    let sample = EcoSample {
+        population: organisms.len() as u32,
+        descendants: ledger.descendant_population(),
         food: food_count as u32,
-        births: births as u32,
-        deaths,
-        starvations: delta.metrics.starvations_last_turn as u32,
-        sunburns: delta.metrics.sunburns_last_turn as u32,
-        age_deaths: delta.metrics.age_deaths_last_turn as u32,
-        predations: delta.metrics.predations_last_turn as u32,
-        consumptions: delta.metrics.consumptions_last_turn as u32,
-        reproductions: delta.metrics.reproductions_last_turn as u32,
-        plant_meals,
-        prey_meals,
-    }
+        births: delta.reproduction_events.len() as u32,
+        deaths: delta.deaths.len() as u32,
+        starvations: delta.deaths.len() as u32 - predations,
+        predations,
+        meals,
+    };
+    intervals.finish_tick(delta.turn, &sample);
+    sample
 }

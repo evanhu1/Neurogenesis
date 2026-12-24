@@ -5,17 +5,16 @@ use crate::scorecard::scorecard_view;
 use crate::ReadCtx;
 use anyhow::Result;
 use kernel::{list_settings, Universe as _};
+use metrics::variety;
 use serde_json::{json, Value};
 use std::io::Write;
-use universe::parts::Environment as _;
 use universe::{Neurogenesis, OrganismState, Settings};
 
 const HISTORY_ROWS: u64 = 10;
 
 type Reading = (&'static str, fn(&OrganismState) -> f64);
-const READINGS: [Reading; 4] = [
+const READINGS: [Reading; 3] = [
     ("energy", |o| o.energy.into()),
-    ("health", |o| o.life.health.into()),
     ("age", |o| o.age_turns as f64),
     ("generation", |o| o.generation as f64),
 ];
@@ -37,7 +36,6 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         (name, stats)
     });
     let new_kinds = ctx.kinds().ok().map(|kinds| kinds.found.len());
-    let regrowing = sim.universe().environment().regrowing();
     let eco = eco_view(ctx);
     let scorecard = scorecard_view(ctx);
     let generations = generations_view(ctx);
@@ -57,8 +55,8 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
                 "changed_settings": settings.collect::<serde_json::Map<_, _>>(),
                 "later_changes": changes,
                 "organisms": readings.collect::<serde_json::Map<_, _>>(),
-                "regrowing": regrowing,
                 "new_kinds": new_kinds,
+                "variety": variety(sim.organisms()),
                 "eco": eco,
                 "scorecard": scorecard,
                 "generations": generations,
@@ -84,12 +82,11 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     let food = &census.food;
     writeln!(
         out,
-        "\n{} alive, {} of them founders. {} plants, {} regrowing, {} corpses, {} food energy",
+        "\n{} alive, {} of them founders. {} plankton and {} remains adrift, holding {} energy",
         census.population,
         census.population - census.descendants,
-        food.plants,
-        regrowing,
-        food.corpses,
+        food.plankton,
+        food.remains,
         num(food.total_energy.round())
     )?;
     let mut header = vec![""];
@@ -111,25 +108,22 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         let share = |count: u64| num((100.0 * count as f64 / deaths.total.max(1) as f64).round());
         writeln!(
             out,
-            "\n{} deaths: {}% killed, {}% starved, {}% burned, {}% of age",
+            "\n{} deaths: {}% killed, {}% starved",
             deaths.total,
             share(deaths.predation),
-            share(deaths.starvation),
-            share(deaths.sunburn),
-            share(deaths.age)
+            share(deaths.starvation)
         )?;
         let card = &scorecard.report.scorecard;
         let outcomes = &card.outcomes;
         writeln!(
             out,
-            "turns {} to {}, per organism-turn: {} plants, {} prey, {} carrion\n\
-         attacked {} of the times prey was in reach; {} of young reached age {}",
+            "turns {} to {}, bites per organism-turn: {} of plankton, {} of remains, {} of prey\n\
+         {} of young reached age {}",
             card.window_start_tick,
             card.window_end_tick,
-            opt(outcomes.plant_consumption_rate),
-            opt(outcomes.prey_consumption_rate),
-            opt(outcomes.carrion_consumption_rate),
-            opt(outcomes.attack_opportunity_rate),
+            opt(outcomes.plankton_rate),
+            opt(outcomes.remains_rate),
+            opt(outcomes.prey_rate),
             opt(outcomes.offspring_survival_rate),
             card.survival_age
         )?;
@@ -139,6 +133,11 @@ pub fn show(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
     if let Some(age) = generations.generation_time {
         writeln!(out, "mean parent age at birth {}", num(age))?;
     }
+    let variety = num(variety(sim.organisms()));
+    writeln!(
+        out,
+        "variety {variety}: as many equal, distinct ways to smell and eat"
+    )?;
     if let Some(count) = new_kinds {
         writeln!(out, "{count} new kinds (see `kinds`)")?;
     }

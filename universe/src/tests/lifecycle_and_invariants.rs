@@ -3,67 +3,18 @@ use super::*;
 
 #[test]
 fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
-    let mut cfg = test_config(8, 6);
-    cfg.environment.food_regrowth_interval = 2;
-    cfg.environment.food_regrowth_jitter = 0;
+    let cfg = test_config(8, 6);
 
     let mut sim = Simulation::new(cfg, 20).expect("simulation should initialize");
     configure_sim(
         &mut sim,
         vec![
-            make_single_action_organism(
-                0,
-                Vec3::new(1.0, 1.0, 0.0),
-                FORWARD,
-                Some((ActionType::Thrust, 1.0)),
-                0.9,
-                100.0,
-            ),
-            make_single_action_organism(
-                1,
-                Vec3::new(5.0, 3.0, 0.0),
-                FORWARD,
-                Some((ActionType::Mouth, -1.0)),
-                0.9,
-                100.0,
-            ),
-            {
-                let mut prey = make_single_action_organism(
-                    2,
-                    Vec3::new(6.0, 3.0, 0.0),
-                    FORWARD.opposite(),
-                    None,
-                    0.1,
-                    100.0,
-                );
-                prey.life.health = 20.0;
-                prey.life.max_health = 100.0;
-                prey
-            },
-            make_single_action_organism(
-                3,
-                Vec3::new(1.0, 4.0, 0.0),
-                FORWARD,
-                Some((ActionType::Mouth, 1.0)),
-                0.9,
-                100.0,
-            ),
-            make_single_action_organism(
-                4,
-                Vec3::new(4.0, 5.0, 0.0),
-                FORWARD,
-                Some((ActionType::Reproduce, 1.0)),
-                0.9,
-                900.0,
-            ),
-            make_single_action_organism(
-                5,
-                Vec3::new(4.0, 6.5, 0.0),
-                FORWARD,
-                Some((ActionType::Reproduce, 1.0)),
-                0.9,
-                900.0,
-            ),
+            make_organism(0, Vec3::new(1.0, 1.0, 0.0), FORWARD, true, 1.0),
+            make_organism(1, Vec3::new(5.0, 3.0, 0.0), FORWARD, false, 10.0),
+            make_organism(2, Vec3::new(6.0, 3.0, 0.0), FORWARD.opposite(), false, 1.0),
+            make_organism(3, Vec3::new(1.0, 4.0, 0.0), FORWARD, false, 10.0),
+            make_organism(4, Vec3::new(4.0, 5.0, 0.0), FORWARD, false, 10.0),
+            make_organism(5, Vec3::new(4.0, 6.5, 0.0), FORWARD, false, 10.0),
         ],
     );
 
@@ -76,9 +27,9 @@ fn state_invariants_hold_across_multi_turn_mixed_ecology_and_spawn_flow() {
     let mut saw_reproduction = false;
     for _ in 0..10 {
         let delta = tick_once(&mut sim);
-        saw_predation |= delta.metrics.predations_last_turn > 0;
-        saw_consumption |= delta.metrics.consumptions_last_turn > 0;
-        saw_reproduction |= delta.metrics.reproductions_last_turn > 0;
+        saw_predation |= delta.deaths.iter().any(|o| o.life.bitten > 0.0);
+        saw_consumption |= sim.organisms().iter().any(|o| o.life.meals.plankton > 0);
+        saw_reproduction |= !delta.reproduction_events.is_empty();
         sim.validate_state()
             .expect("mixed scenario should preserve simulation invariants");
         assert_no_overlap(&sim);
@@ -94,46 +45,10 @@ fn targeted_complex_resolution_snapshot_is_deterministic() {
     let cfg = test_config(6, 4);
 
     let scenario = vec![
-        make_organism(
-            0,
-            Vec3::new(1.0, 1.0, 0.0),
-            FORWARD,
-            true,
-            false,
-            false,
-            0.9,
-            1,
-        ),
-        make_organism(
-            1,
-            Vec3::new(2.0, 1.0, 0.0),
-            POS_Y,
-            true,
-            false,
-            false,
-            0.7,
-            0,
-        ),
-        make_organism(
-            2,
-            Vec3::new(2.0, 2.0, 0.0),
-            FORWARD.opposite(),
-            true,
-            false,
-            false,
-            0.6,
-            1,
-        ),
-        make_organism(
-            3,
-            Vec3::new(1.0, 2.0, 0.0),
-            FORWARD.pitch(-0.8),
-            true,
-            false,
-            false,
-            0.8,
-            0,
-        ),
+        make_organism(0, Vec3::new(1.0, 1.0, 0.0), FORWARD, true, 1.0),
+        make_organism(1, Vec3::new(2.0, 1.0, 0.0), POS_Y, true, 10.0),
+        make_organism(2, Vec3::new(2.0, 2.0, 0.0), FORWARD.opposite(), true, 1.0),
+        make_organism(3, Vec3::new(1.0, 2.0, 0.0), FORWARD.pitch(-0.8), true, 10.0),
     ];
 
     let mut a = Simulation::new(cfg.clone(), 21).expect("simulation should initialize");
@@ -147,4 +62,11 @@ fn targeted_complex_resolution_snapshot_is_deterministic() {
     let b_snapshot = saved(&b);
 
     assert_eq!(a_snapshot, b_snapshot);
+}
+
+#[test]
+fn senses_and_actions_end_with_the_same_cells() {
+    let senses = &Sense::VARIANTS[Sense::Cell1 as usize..];
+    let actions = &Action::VARIANTS[Action::Cell1 as usize..];
+    assert_eq!(format!("{senses:?}"), format!("{actions:?}"));
 }
