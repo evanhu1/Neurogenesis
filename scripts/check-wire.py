@@ -9,13 +9,15 @@ RUST = (
     "sim-server/src/protocol.rs",
     "kernel/src/bodies.rs",
     "kernel/src/geometry.rs",
-    "universe/src/parts/mod.rs",
-    "universe/src/parts/network.rs",
-    "universe/src/lib.rs",
+    "universe/src/parts.rs",
+    "universe/src/genome.rs",
     "views/src/selection.rs",
     "views/src/dashboards.rs",
     "views/src/scorecard.rs",
     "views/src/genes.rs",
+    "views/src/instincts.rs",
+    "views/src/diet.rs",
+    "views/src/species.rs",
     "views/src/ecology.rs",
     "views/src/output.rs",
     "metrics/src/intervals.rs",
@@ -24,7 +26,6 @@ CLIENT = Path("web-client/src/types.ts")
 ROOTS = {
     "NewWorldRequest",
     "StepRequest",
-    "RunToRequest",
     "WorldResponse",
     "StreamFrame",
     "StreamControl",
@@ -32,20 +33,19 @@ ROOTS = {
     "EcoView",
     "GenerationsView",
     "GenomeView",
+    "SpeciesView",
 }
 ALIASES = {
     "ApiError": "ApiErrorData",
     "WorldSnapshotView": "WorldSnapshot",
     "TickDeltaView": "ApiTickDelta",
-    "Vec3": "Position",
+    "Vec3": "Vec3",
+    "Diet": "Meals",
     "Stats": "StatsSummary",
     "Trajectory": "EcoTrajectory",
     "IntervalMetrics": "ScorecardInterval",
 }
-
-
-OPAQUE = {"Genome"}
-LOWERCASE = '#[serde(rename_all = "lowercase")]'
+TUPLES = {"Vec3": "x y z"}
 SKIP_NONE = '#[serde(skip_serializing_if = "Option::is_none")]'
 
 
@@ -74,7 +74,38 @@ def members(node, kind):
         yield node
 
 
-def client_shape(node):
+def variants(item):
+    body = item.child_by_field_name("body")
+    return [name(v) for v in body.named_children if v.type == "enum_variant"]
+
+
+def listed(length, rust):
+    if every := re.fullmatch(r"(\w+)::VARIANTS\.len\(\)", length):
+        return variants(rust[every[1]])
+    if up_to := re.fullmatch(r"(\w+)::(\w+) as usize \+ 1", length):
+        labels = variants(rust[up_to[1]])
+        return labels[: labels.index(up_to[2]) + 1]
+    return None
+
+
+def client_lists(root):
+    lists = {}
+    for item in nodes(root):
+        if item.type != "variable_declarator":
+            continue
+        labels = []
+        for part in nodes(item.child_by_field_name("value")):
+            if part.type == "string":
+                labels.append(part.text[1:-1].decode())
+            elif part.type == "spread_element":
+                labels.extend(lists[part.named_children[0].text.decode()])
+        lists[name(item)] = labels
+    return lists
+
+
+def client_shape(node, lists):
+    if member := re.fullmatch(r"\(typeof(\w+)\)\[number]", compact(node.text.decode())):
+        return {repr(label) for label in lists[member[1]]}
     if node.type == "union_type":
         return {compact(v.text.decode()) for v in members(node, "union_type")}
     result = set()
@@ -86,7 +117,7 @@ def client_shape(node):
     return result
 
 
-def rust_shape(item, resolve, tuple_fields, rust, aliases):
+def rust_shape(item, resolve, sized, tuple_fields, rust, aliases):
     def value(text):
         if re.fullmatch(r"[uif]\d+|usize", text):
             return "number"
@@ -100,15 +131,11 @@ def rust_shape(item, resolve, tuple_fields, rust, aliases):
             return value(text[4:-1]) + "[]"
         if text.startswith("Option<"):
             return value(text[7:-1]) + "|null"
-        if sized := re.fullmatch(r"\[(.+); (\w+)::ALL\.len\(\)]", text):
-            body = rust[sized[2]].child_by_field_name("body")
-            length = sum(child.type == "enum_variant" for child in body.named_children)
-            return "[" + ",".join([value(sized[1])] * length) + "]"
         if array := re.fullmatch(r"\[(.+); (\d+)]", text):
             return "[" + ",".join([value(array[1])] * int(array[2])) + "]"
+        if array := re.fullmatch(r"\[(.+); (\w+)]", text):
+            return f"Each<typeof{sized(array[2])},{value(array[1])}>"
         text = re.sub(r"^\w+::", "", text)
-        if text in OPAQUE:
-            return text
         if text in aliases and text not in rust:
             return value(aliases[text])
         return resolve(text)
@@ -142,15 +169,13 @@ def rust_shape(item, resolve, tuple_fields, rust, aliases):
         ]
 
     attrs = dict(re.findall(r'(tag|content) = "([^"]+)"', attributes(item)))
-    variants = set()
+    shapes = set()
     for variant in body.named_children:
         if variant.type != "enum_variant":
             continue
-        label = repr(
-            name(variant).lower() if LOWERCASE in attributes(item) else name(variant)
-        )
+        label = repr(name(variant))
         if "tag" not in attrs:
-            variants.add(label)
+            shapes.add(label)
             continue
         props = [attrs["tag"] + ":" + label]
         payload = variant.child_by_field_name("body")
@@ -164,51 +189,20 @@ def rust_shape(item, resolve, tuple_fields, rust, aliases):
                 props.append(attrs["content"] + ":{" + ";".join(extra) + "}")
             else:
                 props.extend(extra)
-        variants.add("{" + ";".join(props) + "}")
-    return variants
+        shapes.add("{" + ";".join(props) + "}")
+    return shapes
 
 
-def strings(node):
-    return [
-        part.text[1:-1].decode()
-        for part in nodes(node)
-        if part.type in {"string_literal", "string"}
-    ]
-
-
-def check_queries(rust, constants, client_root, errors):
-    fields = rust.get("Field")
-    if not fields or 'serialize_all = "snake_case"' not in attributes(fields):
-        errors.append("expected a snake_case view Field enum")
-        return
-    names = [
-        re.sub(r"(?<!^)([A-Z])", r"_\1", name(item)).lower()
-        for item in fields.child_by_field_name("body").named_children
-        if item.type == "enum_variant"
-    ]
-    columns = []
-    for key in ("SAMPLE_COLUMNS", "RATES", "INTERVAL_POPULATION"):
-        columns.extend(constants.get(key, []))
-    defaults = ",".join(constants.get("DEFAULT_SERIES", [])).split(",")
-    expected = {
-        "FIND_FIELDS": names,
-        "SERIES_COLUMNS": columns,
-        "DEFAULT_SERIES": defaults,
-    }
-    actual = {
-        name(item): strings(item.child_by_field_name("value"))
-        for item in nodes(client_root)
-        if item.type == "variable_declarator" and name(item) in expected
-    }
-    for key, labels in expected.items():
-        if labels != actual.get(key):
-            errors.append(f"{key} must match the query vocabulary {labels}")
+def find_fields(item):
+    if 'serialize_all = "snake_case"' not in attributes(item):
+        return None
+    return [re.sub(r"(?<!^)([A-Z])", r"_\1", field).lower() for field in variants(item)]
 
 
 def main():
     rust = {}
     aliases = {}
-    constants = {}
+    lengths = {}
     vitals = []
     ids = set()
     max_founders = None
@@ -232,7 +226,7 @@ def main():
                 aliases[name(item)] = item.child_by_field_name("type").text.decode()
             if item.type == "const_item":
                 value = item.child_by_field_name("value")
-                constants[name(item)] = strings(value)
+                lengths[name(item)] = value.text.decode()
                 if name(item) == "MAX_FOUNDERS":
                     max_founders = value.text
             if item.type == "struct_item" and re.search(
@@ -250,7 +244,8 @@ def main():
     pending = ROOTS.copy()
     visited = set()
     errors = []
-    check_queries(rust, constants, root, errors)
+    lists = client_lists(root)
+    expected_lists = {"FIND_FIELDS": find_fields(rust["Field"])}
 
     founders = Path("web-client/src/features/sim/founders.ts")
     if not max_founders or not any(
@@ -261,22 +256,26 @@ def main():
     ):
         errors.append("MAX_FOUNDERS must match the server protocol")
 
-    for key in OPAQUE:
-        if key not in client or client[key].text != b"unknown":
-            errors.append(f"{key} must be an opaque value")
     for key in ids:
         if key not in client or client[key].text != b"number":
             errors.append(f"{key} must be a numeric ID")
-    for key, axes in [("Position", "xyz"), ("Orientation", "xyzw")]:
+    for key, axes in TUPLES.items():
         if key not in client or [
             compact(field.text.decode()) for field in client[key].named_children
-        ] != [axis + ":number" for axis in axes]:
+        ] != [axis + ":number" for axis in axes.split()]:
             errors.append(f"{key} must be an ordered {axes} tuple")
+    if compact(client["Each"].text.decode()) != "{[IndexinkeyofList]:Value}":
+        errors.append("Each must hold one value for each label of a list")
 
     def resolve(key):
-        if key not in ids and key not in {"Orientation", "Vec3"} and key not in visited:
+        alias = ALIASES.get(key, "Api" + key if "Api" + key in client else key)
+        if key not in ids and alias not in TUPLES and key not in visited:
             pending.add(key)
-        return ALIASES.get(key, "Api" + key if "Api" + key in client else key)
+        return alias
+
+    def sized(key):
+        expected_lists[key] = listed(lengths[key], rust)
+        return key
 
     while pending:
         key = pending.pop()
@@ -288,22 +287,23 @@ def main():
         node = client[alias]
         item = rust[key]
         attrs = (attributes(item) + item.text.decode()).replace(SKIP_NONE, "")
-        if item.type == "enum_item" and LOWERCASE in attributes(item):
-            attrs = attrs.replace(LOWERCASE, "", 1)
         if re.search(r"serde\([^)]*(?:rename|skip|with|untagged|transparent)", attrs):
             errors.append(f"{key} uses an unsupported serialization attribute")
             continue
-        expected = rust_shape(item, resolve, vitals, rust, aliases)
+        expected = rust_shape(item, resolve, sized, vitals, rust, aliases)
         if isinstance(expected, list):
             actual = [compact(v.text.decode()) for v in node.named_children]
             if expected != actual:
                 errors.append(f"{alias} tuple expected {expected}, received {actual}")
         else:
-            actual = client_shape(node)
+            actual = client_shape(node, lists)
             if expected != actual:
                 errors.append(
                     f"{alias} missing {sorted(expected - actual)}, extra {sorted(actual - expected)}"
                 )
+    for key, labels in expected_lists.items():
+        if not labels or labels != lists.get(key):
+            errors.append(f"{key} must list {labels}, received {lists.get(key)}")
     for error in sorted(errors):
         print(f"{CLIENT}: {error}", file=sys.stderr)
     if not errors:

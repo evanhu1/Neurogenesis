@@ -1,7 +1,6 @@
 import type {
   ApiNewWorldRequest,
   ApiOrganismDetail,
-  ApiRunToRequest,
   ApiStepRequest,
   ApiStreamFrame,
   EcoView,
@@ -9,11 +8,10 @@ import type {
   FindResult,
   GenomeView,
   GenerationsView,
+  SpeciesView,
   ScorecardView,
-  SeriesColumn,
   StreamControl,
   StreamFrame,
-  TimeseriesData,
   WorldResponse,
   WorldSnapshot,
 } from '../../../types';
@@ -68,19 +66,13 @@ export const worldClient = {
   getSnapshot: (name: string) => request<WorldSnapshot>(worldPath(name, 'snapshot')),
   step: (name: string, count: number) =>
     request<WorldResponse>(worldPath(name, 'step'), { count } satisfies ApiStepRequest),
-  runTo: (name: string, turn: number) =>
-    request<WorldResponse>(worldPath(name, 'run-to'), { turn } satisfies ApiRunToRequest),
   getOrganism: (name: string, id: number) =>
     request<ApiOrganismDetail>(worldPath(name, `organism/${id}`)).then(normalizeOrganismDetail),
   getScorecard: (name: string) => request<ScorecardView>(worldPath(name, 'scorecard')),
   getEco: (name: string) => request<EcoView>(worldPath(name, 'eco')),
   getGenerations: (name: string) => request<GenerationsView>(worldPath(name, 'generations')),
   getGenome: (name: string) => request<GenomeView>(worldPath(name, 'genome')),
-  getTimeseries: (name: string, cols?: readonly SeriesColumn[], last?: number) =>
-    request<TimeseriesData>(worldPath(name, 'timeseries', {
-      cols: cols?.length ? cols.join(',') : undefined,
-      last,
-    })),
+  getSpecies: (name: string) => request<SpeciesView>(worldPath(name, 'species')),
   find: (name: string, expr: string, limit?: number, fields?: readonly FindField[]) =>
     request<FindResult>(worldPath(name, 'find', {
       expr,

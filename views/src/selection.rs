@@ -1,4 +1,4 @@
-use crate::genes::{find_trait, TRAITS};
+use crate::genes::{find_trait, Trait, TRAITS};
 use crate::output::{num, table, write_json};
 use crate::ReadCtx;
 use anyhow::{anyhow, bail, Result};
@@ -6,8 +6,7 @@ use serde_json::{json, Value};
 use std::fmt;
 use std::io::Write;
 use strum::{Display, EnumString, VariantNames};
-use universe::parts::{Brain as _, Genome as _, Trait};
-use universe::{Genome, OrganismState};
+use universe::OrganismState;
 
 #[derive(Clone, Copy, Display, EnumString, VariantNames)]
 #[strum(serialize_all = "snake_case")]
@@ -17,64 +16,35 @@ enum Field {
     Y,
     Z,
     Energy,
-    Health,
-    MaxHealth,
     Age,
     Generation,
-    Consumptions,
-    Plant,
+    Water,
     Prey,
-    Reproductions,
-    Neurons,
-    Synapses,
-    Diet,
-    BodyMass,
-    ReproductionReady,
-    Hue,
+    Offspring,
+    Thrust,
 }
 
 impl Field {
-    fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
+    fn value(self, o: &OrganismState) -> f64 {
         match self {
             Self::Id => o.id.0 as f64,
             Self::X => o.position.x as f64,
             Self::Y => o.position.y as f64,
             Self::Z => o.position.z as f64,
             Self::Energy => o.energy as f64,
-            Self::Health => o.life.health as f64,
-            Self::MaxHealth => o.life.max_health as f64,
             Self::Age => o.age_turns as f64,
             Self::Generation => o.generation as f64,
-            Self::Consumptions => o.life.consumptions_count() as f64,
-            Self::Plant => o.life.plant_consumptions_count as f64,
-            Self::Prey => o.life.prey_consumptions_count as f64,
-            Self::Reproductions => o.reproductions_count as f64,
-            Self::Neurons => o.life.brain.network().map_or(0.0, |n| n.inter.len() as f64),
-            Self::Synapses => (o.life.brain.network()).map_or(0.0, |n| f64::from(n.synapse_count)),
-            Self::Diet => o.genome.body().diet as f64,
-            Self::BodyMass => o.genome.body().body_mass as f64,
-            Self::ReproductionReady => {
-                f64::from(ctx.sim.universe().reproduction_ready(ctx.sim.world(), o))
-            }
-            Self::Hue => o.color.hue() as f64,
+            Self::Water => o.life.meals.water.into(),
+            Self::Prey => o.life.meals.prey.into(),
+            Self::Offspring => o.reproductions_count as f64,
+            Self::Thrust => o.life.thrust().into(),
         }
     }
 
     fn decimals(self) -> usize {
         match self {
-            Self::X | Self::Y | Self::Z | Self::Energy | Self::Health | Self::MaxHealth => 2,
-            Self::Hue | Self::Diet => 4,
-            Self::Id
-            | Self::Age
-            | Self::Generation
-            | Self::Consumptions
-            | Self::Plant
-            | Self::Prey
-            | Self::Reproductions
-            | Self::Neurons
-            | Self::Synapses
-            | Self::BodyMass
-            | Self::ReproductionReady => 0,
+            Self::Id | Self::Age | Self::Generation | Self::Offspring => 0,
+            _ => 2,
         }
     }
 }
@@ -82,7 +52,7 @@ impl Field {
 #[derive(Clone, Copy)]
 enum Quantity {
     Field(Field),
-    Trait(&'static Trait<Genome>),
+    Trait(&'static Trait),
     Kind,
 }
 
@@ -112,7 +82,7 @@ impl Quantity {
 
     fn value(self, ctx: &ReadCtx, o: &OrganismState) -> f64 {
         match self {
-            Self::Field(field) => field.value(ctx, o),
+            Self::Field(field) => field.value(o),
             Self::Trait(gene) => (gene.read)(&o.genome),
             Self::Kind => ctx
                 .kinds()
@@ -152,8 +122,9 @@ const DEFAULT_FIND_FIELDS: &[Field] = &[
     Field::Energy,
     Field::Age,
     Field::Generation,
-    Field::Consumptions,
-    Field::Reproductions,
+    Field::Water,
+    Field::Prey,
+    Field::Offspring,
 ];
 
 pub fn field_names() -> String {
@@ -359,7 +330,7 @@ impl Predicate {
             split_comparison_token(token, &mut flat);
         }
         if flat.is_empty() {
-            bail!("expected a filter such as 'energy > 100 and age < 50'");
+            bail!("expected a filter such as 'energy > 0.8 and age < 50'");
         }
         let mut iter = flat.into_iter();
 

@@ -1,4 +1,5 @@
 use crate::dashboards::bins;
+use crate::diet::Diet;
 use crate::genes::{signed, TRAITS};
 use crate::output::{num, table, write_json};
 use crate::ReadCtx;
@@ -7,6 +8,7 @@ use metrics::{lived_during, LifeRecord, Lives, STOCK};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
+use universe::parts::Meals;
 
 #[derive(Serialize)]
 struct KindsView {
@@ -25,8 +27,7 @@ struct KindRow {
     expected_births: Option<f64>,
     members: u64,
     living: u64,
-    plants_per_100_turns: f64,
-    prey_per_100_turns: f64,
+    diet: Diet,
     changed: BTreeMap<&'static str, f64>,
     living_traits: BTreeMap<&'static str, f64>,
     population: Vec<f64>,
@@ -37,22 +38,16 @@ struct Tally {
     members: u64,
     living: u64,
     lifetime: u64,
-    plants: u64,
-    prey: u64,
+    diet: Diet,
     traits: Vec<f64>,
     population: Vec<f64>,
 }
 
 const SNAPSHOTS: u64 = 8;
 
-pub(super) fn meals(ctx: &ReadCtx, life: &LifeRecord) -> (u64, u64) {
-    match ctx.sim.organism(kernel::OrganismId(life.id)) {
-        Some(o) => (
-            o.life.plant_consumptions_count,
-            o.life.prey_consumptions_count,
-        ),
-        None => (life.plants, life.prey),
-    }
+pub(super) fn meals(ctx: &ReadCtx, life: &LifeRecord) -> Meals {
+    let alive = ctx.sim.organism(kernel::OrganismId(life.id));
+    alive.map_or(life.meals, |o| o.life.meals)
 }
 
 pub(super) fn changed(lives: &Lives, life: &LifeRecord) -> BTreeMap<&'static str, f64> {
@@ -86,9 +81,7 @@ fn kinds_view(ctx: &ReadCtx) -> Result<KindsView> {
         let tally = tallies.entry(kinds.of(life.id)).or_default();
         tally.members += 1;
         tally.lifetime += lived_during(&life, &(0..now));
-        let (plants, prey) = meals(ctx, &life);
-        tally.plants += plants;
-        tally.prey += prey;
+        tally.diet.add(meals(ctx, &life));
         tally.population.resize(bins.len(), 0.0);
         for (total, turns) in tally.population.iter_mut().zip(&bins) {
             *total += lived_during(&life, turns) as f64 / (turns.end - turns.start) as f64;
@@ -104,7 +97,6 @@ fn kinds_view(ctx: &ReadCtx) -> Result<KindsView> {
     let rows = tallies.into_iter().map(|(kind, tally)| {
         let found = kinds.found.iter().find(|found| found.founder == kind);
         let founder = found.and_then(|_| lives.get(kind));
-        let per_100 = |meals: u64| 100.0 * meals as f64 / tally.lifetime.max(1) as f64;
         let traits = TRAITS.iter().zip(&tally.traits);
         KindRow {
             kind,
@@ -114,8 +106,7 @@ fn kinds_view(ctx: &ReadCtx) -> Result<KindsView> {
             expected_births: found.map(|found| found.expected_births),
             members: tally.members,
             living: tally.living,
-            plants_per_100_turns: per_100(tally.plants),
-            prey_per_100_turns: per_100(tally.prey),
+            diet: tally.diet.per_100(tally.lifetime as f64),
             changed: founder.map_or_else(BTreeMap::new, |life| changed(lives, &life)),
             living_traits: traits
                 .map(|(t, total)| (t.name, total / tally.living as f64))
@@ -150,7 +141,7 @@ pub fn kinds(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
         .kinds
         .iter()
         .map(|row| {
-            vec![
+            let mut cells = vec![
                 label(row.kind),
                 row.parent_kind.map_or_else(blank, label),
                 row.born.to_string(),
@@ -158,18 +149,18 @@ pub fn kinds(ctx: &ReadCtx, out: &mut impl Write) -> Result<()> {
                 row.expected_births.map_or_else(blank, num),
                 row.members.to_string(),
                 row.living.to_string(),
-                num(row.plants_per_100_turns),
-                num(row.prey_per_100_turns),
-            ]
+            ];
+            cells.extend(row.diet.cells());
+            cells
         })
         .collect();
     let header = [
-        "kind", "from", "born", "births", "expected", "members", "living", "plants", "prey",
+        "kind", "from", "born", "births", "expected", "members", "living", "water", "prey",
     ];
     table(out, &header, &rows)?;
     writeln!(
         out,
-        "plants and prey are meals per 100 turns of life. births and expected cover the line that proved the kind."
+        "water and prey are the energy taken from each in 100 turns of life. births and expected cover the line that proved the kind."
     )?;
 
     writeln!(out, "\nmean population of each kind, by turn")?;

@@ -1,18 +1,15 @@
+use crate::EcoSample;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
-use universe::{ActionRecord, FoodKind, MouthAction};
 
 pub const SURVIVAL_AGE: usize = 100;
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
 pub struct Counts {
     pub organism_turns: u64,
-    pub plant_meals: u64,
-    pub prey_meals: u64,
-    pub carrion_meals: u64,
-    pub prey_opportunities: u64,
-    pub attacks_in_reach: u64,
+    pub water: f64,
+    pub prey: f64,
     pub kills: u64,
     pub births: u64,
     pub deaths: u64,
@@ -23,11 +20,8 @@ pub struct Counts {
 impl Counts {
     pub(crate) fn add(&mut self, other: &Self) {
         self.organism_turns += other.organism_turns;
-        self.plant_meals += other.plant_meals;
-        self.prey_meals += other.prey_meals;
-        self.carrion_meals += other.carrion_meals;
-        self.prey_opportunities += other.prey_opportunities;
-        self.attacks_in_reach += other.attacks_in_reach;
+        self.water += other.water;
+        self.prey += other.prey;
         self.kills += other.kills;
         self.births += other.births;
         self.deaths += other.deaths;
@@ -36,13 +30,11 @@ impl Counts {
     }
 
     pub fn outcomes(self) -> Outcomes {
-        let rate = |n: u64, d: u64| (d != 0).then(|| n as f64 / d as f64);
+        let rate = |n: f64, d: u64| (d != 0).then(|| n / d as f64);
         Outcomes {
-            plant_consumption_rate: rate(self.plant_meals, self.organism_turns),
-            prey_consumption_rate: rate(self.prey_meals, self.organism_turns),
-            carrion_consumption_rate: rate(self.carrion_meals, self.organism_turns),
-            attack_opportunity_rate: rate(self.attacks_in_reach, self.prey_opportunities),
-            offspring_survival_rate: rate(self.survived, self.survival_eligible),
+            water_rate: rate(self.water, self.organism_turns),
+            prey_rate: rate(self.prey, self.organism_turns),
+            offspring_survival_rate: rate(self.survived as f64, self.survival_eligible),
             counts: self,
         }
     }
@@ -51,10 +43,8 @@ impl Counts {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Outcomes {
     pub counts: Counts,
-    pub plant_consumption_rate: Option<f64>,
-    pub prey_consumption_rate: Option<f64>,
-    pub carrion_consumption_rate: Option<f64>,
-    pub attack_opportunity_rate: Option<f64>,
+    pub water_rate: Option<f64>,
+    pub prey_rate: Option<f64>,
     pub offspring_survival_rate: Option<f64>,
 }
 
@@ -68,11 +58,9 @@ pub struct IntervalMetrics {
 
 pub type Rate = fn(&Outcomes) -> Option<f64>;
 
-pub const RATES: [(&str, Rate); 5] = [
-    ("plant_consumption_rate", |o| o.plant_consumption_rate),
-    ("prey_consumption_rate", |o| o.prey_consumption_rate),
-    ("carrion_consumption_rate", |o| o.carrion_consumption_rate),
-    ("attack_opportunity_rate", |o| o.attack_opportunity_rate),
+pub const RATES: [(&str, Rate); 3] = [
+    ("water_rate", |o| o.water_rate),
+    ("prey_rate", |o| o.prey_rate),
     ("offspring_survival_rate", |o| o.offspring_survival_rate),
 ];
 
@@ -121,23 +109,6 @@ impl IntervalSeries {
         self.report_every.get()
     }
 
-    pub(crate) fn record_action(&mut self, record: &ActionRecord) {
-        let c = &mut self.open.counts;
-        c.organism_turns += 1;
-        if record.prey_in_reach {
-            c.prey_opportunities += 1;
-            c.attacks_in_reach += u64::from(record.motors.mouth == Some(MouthAction::Attack));
-        }
-        match record.meal {
-            Some(FoodKind::Plant) => c.plant_meals += 1,
-            Some(FoodKind::Corpse) if record.motors.mouth == Some(MouthAction::Attack) => {
-                c.prey_meals += 1
-            }
-            Some(FoodKind::Corpse) => c.carrion_meals += 1,
-            None => {}
-        }
-    }
-
     pub(crate) fn record_death(&mut self, tick: u64, birth: Option<u64>) {
         self.open.counts.deaths += 1;
         if let Some(born) = birth {
@@ -149,10 +120,14 @@ impl IntervalSeries {
         }
     }
 
-    pub(crate) fn finish_tick(&mut self, tick: u64, descendants: u32, births: u64, kills: u64) {
+    pub(crate) fn finish_tick(&mut self, tick: u64, sample: &EcoSample) {
+        let births = u64::from(sample.births);
         let c = &mut self.open.counts;
+        c.organism_turns += u64::from(sample.population);
+        c.water += f64::from(sample.meals.water);
+        c.prey += f64::from(sample.meals.prey);
+        c.kills += u64::from(sample.predations);
         c.births += births;
-        c.kills += kills;
         if self.cohorts.len() == SURVIVAL_AGE {
             let cohort = self.cohorts.pop_front().unwrap();
             c.survival_eligible += cohort.born;
@@ -162,7 +137,7 @@ impl IntervalSeries {
             born: births,
             living: births,
         });
-        self.open.pop = descendants;
+        self.open.pop = sample.descendants;
         self.open.tick = tick;
         if tick.is_multiple_of(self.report_every.get()) {
             self.closed.push(std::mem::take(&mut self.open));

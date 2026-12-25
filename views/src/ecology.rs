@@ -4,7 +4,6 @@ use anyhow::Result;
 use metrics::EcoSample;
 use serde::Serialize;
 use std::io::Write;
-use universe::{FoodKind, Simulation};
 
 #[derive(Serialize)]
 pub(super) struct EcoView {
@@ -20,14 +19,7 @@ pub(super) struct Census {
     turn: u64,
     pub(super) population: usize,
     pub(super) descendants: usize,
-    pub(super) food: Food,
-}
-
-#[derive(Serialize)]
-pub(super) struct Food {
-    pub(super) plants: u64,
-    pub(super) corpses: u64,
-    pub(super) total_energy: f64,
+    pub(super) energy: f64,
 }
 
 impl ReadCtx<'_> {
@@ -37,26 +29,8 @@ impl ReadCtx<'_> {
             turn: self.sim.turn(),
             population: organisms.len(),
             descendants: organisms.iter().filter(|o| o.generation > 0).count(),
-            food: food_summary(self.sim),
+            energy: organisms.iter().map(|o| f64::from(o.energy)).sum(),
         }
-    }
-}
-
-fn food_summary(sim: &Simulation) -> Food {
-    let mut plants = 0;
-    let mut corpses = 0;
-    let mut total_energy = 0.0;
-    for food in sim.items() {
-        match food.kind {
-            FoodKind::Plant => plants += 1,
-            FoodKind::Corpse => corpses += 1,
-        }
-        total_energy += f64::from(food.energy);
-    }
-    Food {
-        plants,
-        corpses,
-        total_energy,
     }
 }
 
@@ -64,20 +38,17 @@ fn food_summary(sim: &Simulation) -> Food {
 pub(super) struct Deaths {
     pub(super) total: u64,
     pub(super) starvation: u64,
-    pub(super) age: u64,
     pub(super) predation: u64,
-    pub(super) other: u64,
 }
 
 #[derive(Serialize)]
 pub(super) struct Trajectory {
     ticks: usize,
     population_series: Vec<f64>,
-    food_series: Vec<f64>,
     births_per_tick: f64,
     deaths_per_tick: f64,
-    consumptions_per_tick: f64,
-    predations_per_tick: f64,
+    drunk_per_tick: f64,
+    bitten_per_tick: f64,
     pub(super) deaths_by_cause: Deaths,
     carrying_capacity_est: f64,
 }
@@ -90,29 +61,23 @@ fn trajectory(samples: &[EcoSample]) -> Option<Trajectory> {
     let n = ticks as f64;
     let mut deaths = Deaths::default();
     let mut births = 0u64;
-    let mut consumptions = 0.0;
-    let mut predations = 0.0;
+    let (mut drunk, mut bitten) = (0.0, 0.0);
     for sample in samples {
         births += u64::from(sample.births);
         deaths.total += u64::from(sample.deaths);
         deaths.starvation += u64::from(sample.starvations);
-        deaths.age += u64::from(sample.age_deaths);
         deaths.predation += u64::from(sample.predations);
-        consumptions += f64::from(sample.consumptions);
-        predations += f64::from(sample.predations);
+        drunk += f64::from(sample.meals.water);
+        bitten += f64::from(sample.meals.prey);
     }
-    deaths.other = deaths
-        .total
-        .saturating_sub(deaths.starvation + deaths.age + deaths.predation);
     let tail = &samples[ticks - (ticks / 5).max(1)..];
     Some(Trajectory {
         ticks,
         population_series: downsample(samples, |x| f64::from(x.population)),
-        food_series: downsample(samples, |x| f64::from(x.food)),
         births_per_tick: births as f64 / n,
         deaths_per_tick: deaths.total as f64 / n,
-        consumptions_per_tick: consumptions / n,
-        predations_per_tick: predations / n,
+        drunk_per_tick: drunk / n,
+        bitten_per_tick: bitten / n,
         deaths_by_cause: deaths,
         carrying_capacity_est: tail.iter().map(|x| f64::from(x.population)).sum::<f64>()
             / tail.len() as f64,

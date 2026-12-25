@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use universe::parts::Meals;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -22,6 +23,5 @@ pub struct OrganismLifetimeRow {
     pub birth_tick: Option<u64>,
     pub death_tick: Option<u64>,
     pub total_actions: u64,
-    pub plant_consumptions: u64,
-    pub prey_consumptions: u64,
+    pub meals: Meals,
 }

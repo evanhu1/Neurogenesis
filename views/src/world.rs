@@ -1,12 +1,12 @@
 use crate::genes::{means, traits};
 use crate::{checkpoint, output::Format, ReadCtx};
 use anyhow::{anyhow, ensure, Result};
+use bincode::Options;
 use kernel::{override_settings, resolve_settings};
 use metrics::{
     ingest_tick, register_existing, register_founders, EcoSample, IntervalSeries, Ledger, Lives,
 };
 use std::cell::OnceCell;
-use std::io::BufReader;
 use std::path::Path;
 use universe::{Genome, Simulation, TickDelta};
 
@@ -14,9 +14,10 @@ pub const DEFAULT_REPORT_EVERY: u64 = 100;
 
 pub fn load_founder_genome(path: impl AsRef<Path>) -> Result<Genome> {
     let path = path.as_ref();
-    let file = std::fs::File::open(path)
+    let bytes = std::fs::read(path)
         .map_err(|e| anyhow!("cannot open seed genome snapshot `{}`: {e}", path.display()))?;
-    bincode::deserialize_from(BufReader::new(file)).map_err(|e| {
+    let whole = bincode::DefaultOptions::new().with_fixint_encoding();
+    whole.deserialize(&bytes).map_err(|e| {
         anyhow!(
             "cannot decode seed genome snapshot `{}`: {e}",
             path.display()
@@ -24,11 +25,16 @@ pub fn load_founder_genome(path: impl AsRef<Path>) -> Result<Genome> {
     })
 }
 
+fn finite(genome: &Genome) -> bool {
+    let scents = [genome.skin, genome.mouth, genome.nose];
+    let mut weights = genome.weights.iter().flatten();
+    scents.iter().all(|scent| scent.is_finite()) && weights.all(|weight| weight.is_finite())
+}
+
 pub struct NewWorldParams<'a> {
     pub seed: u64,
     pub report_every: u64,
     pub threads: Option<u32>,
-    pub scale: Option<(u32, u32)>,
     pub sets: &'a [(String, String)],
     pub founders: Vec<Genome>,
     pub lives: bool,
@@ -41,15 +47,13 @@ pub struct World {
 
 impl World {
     pub fn create(params: NewWorldParams<'_>) -> Result<Self> {
-        let mut sets = params.sets.to_vec();
-        if let Some((width, population)) = params.scale {
-            sets.push(("environment.world_width".into(), width.to_string()));
-            sets.push(("environment.num_organisms".into(), population.to_string()));
-        }
-        let settings = resolve_settings(&sets)?;
+        let settings = resolve_settings(params.sets)?;
         ensure!(params.report_every != 0, "report_every must be positive");
+        ensure!(
+            params.founders.iter().all(finite),
+            "a founder's genome holds a number that is not finite"
+        );
         let mut sim = Simulation::with_founders(settings, params.seed, params.founders)?;
-        sim.set_scaled(params.scale.is_some());
         if let Some(threads) = params.threads {
             sim.set_threads(threads);
         }
@@ -113,8 +117,7 @@ impl World {
             &mut rec.intervals,
             rec.lives.as_mut(),
             &delta,
-            sim.universe().action_records(),
-            sim.items().len(),
+            sim.organisms(),
         ));
         if let Some(lives) = &mut rec.lives {
             lives.observe(&delta);
@@ -165,7 +168,7 @@ impl Recorder {
 
 fn record_founders(sim: &Simulation) -> Lives {
     let founders = sim.organisms();
-    let mut lives = Lives::new(founders.len());
+    let mut lives = Lives::new(founders.iter().map(|founder| founder.position));
     for founder in founders {
         lives.birth(0, traits(&founder.genome).map(|(_, value)| value));
     }

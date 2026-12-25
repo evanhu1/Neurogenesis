@@ -24,7 +24,7 @@ export function WorldPanel({ world, active }: { world: WorldController; active: 
         {!world.snapshot ? <p className="text-mist">Open a world to see its details.</p> : <>
         {tab === 'Ecology' && <EcologyTab {...read} snapshot={world.snapshot} />}
         {tab === 'Behavior' && <BehaviorTab {...read} />}
-        {tab === 'Evolution' && <EvolutionTab {...read} />}
+        {tab === 'Evolution' && <EvolutionTab {...read} onSelect={world.focusOrganism} />}
         {tab === 'Find' && <FindTab worldName={world.worldName} onSelect={world.focusOrganism} />}
         </>}
       </div>

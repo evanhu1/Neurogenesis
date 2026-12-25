@@ -1,5 +1,5 @@
 use crate::world::check_width;
-use crate::{Item, OrganismId, OrganismOf, TickDelta, Universe, World};
+use crate::{DeltaOf, OrganismId, OrganismOf, Universe, World};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -22,10 +22,10 @@ pub enum SimError {
 #[serde(bound = "")]
 pub struct Simulation<U: Universe> {
     name: String,
+    settings: U::Settings,
     universe: U,
     founders: Vec<U::Genome>,
     world: World<U>,
-    scaled: bool,
     threads: u32,
     #[serde(skip)]
     pool: OnceLock<Arc<ThreadPool>>,
@@ -41,29 +41,24 @@ impl<U: Universe> Simulation<U> {
         seed: u64,
         founders: Vec<U::Genome>,
     ) -> Result<Self, SimError> {
-        let (universe, world) = begin(settings, seed, &founders)?;
+        let (universe, world) = begin(&settings, seed, &founders)?;
         Ok(Self {
             name: U::NAME.to_owned(),
+            settings,
             universe,
             founders,
             world,
-            scaled: false,
             threads: DEFAULT_THREADS,
             pool: OnceLock::new(),
         })
     }
 
     pub fn reset(&mut self, seed: u64) -> Result<(), SimError> {
-        let settings = self.universe.settings().clone();
-        (self.universe, self.world) = begin(settings, seed, &self.founders)?;
+        (self.universe, self.world) = begin(&self.settings, seed, &self.founders)?;
         Ok(())
     }
 
-    pub(crate) fn swap_inheritance(&mut self) {
-        self.world.swap_inheritance();
-    }
-
-    pub fn tick(&mut self) -> TickDelta<U::Kind, U::Metrics> {
+    pub fn tick(&mut self) -> DeltaOf<U> {
         self.parallel_pool().install(|| self.run_tick())
     }
 
@@ -75,9 +70,9 @@ impl<U: Universe> Simulation<U> {
         });
     }
 
-    fn run_tick(&mut self) -> TickDelta<U::Kind, U::Metrics> {
+    fn run_tick(&mut self) -> DeltaOf<U> {
         self.world.begin_turn();
-        self.universe.step(&mut self.world);
+        self.universe.step(&self.settings, &mut self.world);
         self.world.end_turn()
     }
 
@@ -109,45 +104,36 @@ impl<U: Universe> Simulation<U> {
             )));
         }
         sim.world.restore_space()?;
-        sim.validate_universe()?;
+        U::validate(&sim.settings).map_err(SimError::InvalidState)?;
         Ok(sim)
     }
 
     pub fn validate_state(&self) -> Result<(), SimError> {
         self.world.validate()?;
-        self.validate_universe()
-    }
-
-    fn validate_universe(&self) -> Result<(), SimError> {
-        self.universe
-            .validate(&self.world)
-            .map_err(SimError::InvalidState)
-    }
-
-    pub fn universe(&self) -> &U {
-        &self.universe
+        U::validate(&self.settings).map_err(SimError::InvalidState)
     }
 
     pub fn world(&self) -> &World<U> {
         &self.world
     }
 
-    pub fn parts_mut(&mut self) -> (&mut U, &mut World<U>) {
-        (&mut self.universe, &mut self.world)
+    pub fn world_mut(&mut self) -> &mut World<U> {
+        &mut self.world
     }
 
     pub fn settings(&self) -> &U::Settings {
-        self.universe.settings()
+        &self.settings
     }
 
     pub fn change_settings(&mut self, settings: U::Settings) -> Result<(), SimError> {
-        if U::width(&settings) != U::width(self.settings()) {
+        U::validate(&settings).map_err(SimError::InvalidUniverse)?;
+        if U::width(&settings) != U::width(&self.settings) {
             return Err(SimError::InvalidUniverse(
                 "a living world cannot change its width".into(),
             ));
         }
-        *self.universe.settings_mut() = settings;
-        self.validate_universe()
+        self.settings = settings;
+        Ok(())
     }
 
     pub fn threads(&self) -> u32 {
@@ -157,14 +143,6 @@ impl<U: Universe> Simulation<U> {
     pub fn set_threads(&mut self, threads: u32) {
         self.threads = threads;
         self.pool = OnceLock::new();
-    }
-
-    pub fn scaled(&self) -> bool {
-        self.scaled
-    }
-
-    pub fn set_scaled(&mut self, scaled: bool) {
-        self.scaled = scaled;
     }
 
     pub fn seed(&self) -> u64 {
@@ -183,24 +161,23 @@ impl<U: Universe> Simulation<U> {
         let index = self.world.organism_index(id)?;
         Some(&self.world.organisms()[index])
     }
-
-    pub fn items(&self) -> &[Item<U::Kind>] {
-        self.world.items()
-    }
-
-    pub fn metrics(&self) -> &U::Metrics {
-        &self.world.metrics
-    }
 }
 
 fn begin<U: Universe>(
-    settings: U::Settings,
+    settings: &U::Settings,
     seed: u64,
     founders: &[U::Genome],
 ) -> Result<(U, World<U>), SimError> {
-    let width = U::width(&settings);
+    U::validate(settings).map_err(SimError::InvalidUniverse)?;
+    let width = U::width(settings);
     check_width(width).map_err(SimError::InvalidUniverse)?;
     let mut world = World::new(width, seed);
-    let universe = U::start(settings, founders, &mut world).map_err(SimError::InvalidUniverse)?;
+    let universe = U::start(settings, founders, &mut world);
+    if world.organisms().len() < founders.len() {
+        return Err(SimError::InvalidUniverse(format!(
+            "{} founders do not fit in a world {width} wide",
+            founders.len()
+        )));
+    }
     Ok((universe, world))
 }

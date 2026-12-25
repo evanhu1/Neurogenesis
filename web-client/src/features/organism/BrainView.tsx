@@ -1,58 +1,69 @@
-import { useEffect, useRef, useState } from 'react';
-import { BrainRenderer } from '../../rendering/BrainRenderer';
-import type { BrainState, OrganismId } from '../../types';
+import { useRef, useState } from 'react';
+import { ACTIONS, SENSES, type Cue, type OrganismState } from '../../types';
+import { CUE_COLORS } from '../../ui/colors';
 import { Button, CloseIcon, Section } from '../../ui/controls';
+import { words } from '../../ui/format';
 
-type Props = { id: OrganismId; network: BrainState };
+type Size = { width: number; height: number; margin: number; numbers?: boolean };
+type Side = { names: readonly string[]; values: Record<string, number>; x: number; toward: 1 | -1 };
 
-function BrainCanvas({ id, network, interactive, allInputs }: Props & {
-  interactive: boolean;
-  allInputs: boolean;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rendererRef = useRef<BrainRenderer | null>(null);
-  useEffect(() => {
-    const renderer = new BrainRenderer(canvasRef.current!, interactive);
-    rendererRef.current = renderer;
-    return () => {
-      renderer.dispose();
-      rendererRef.current = null;
-    };
-  }, [interactive]);
-  useEffect(() => {
-    const sensory = allInputs ? network.sensory : network.sensory.filter(s => s.synapses.length > 0);
-    rendererRef.current?.setBrain({ ...network, sensory }, id);
-  }, [id, network, allInputs, interactive]);
+function Picture({ organism, width, height, margin, numbers }: { organism: OrganismState } & Size) {
+  const { id, senses, drives, links } = organism;
+  const level = (name: string) => (height * (ACTIONS.findIndex((action) => action.endsWith(name)) + 0.5)) / ACTIONS.length;
+  const side = ({ names, values, x, toward }: Side) => names.map((name) => (
+    <g key={name} transform={`translate(${x} ${level(name)})`}>
+      <circle r="5" className="fill-hull" />
+      <circle r="5" strokeWidth="1.5" style={{ color: CUE_COLORS[name as Cue] }}
+        className="fill-current stroke-current" fillOpacity={Math.min(1, Math.abs(values[name]))} />
+      <text x={12 * toward} y="4.5" textAnchor={toward > 0 ? 'start' : 'end'} className="fill-foam">
+        {words(name)}{numbers && ` ${values[name].toFixed(2)}`}
+      </text>
+    </g>
+  ));
   return (
-    <canvas ref={canvasRef} role="img" aria-label={`Neural network of organism ${id}`}
-      className={`block h-full w-full ${interactive ? 'cursor-grab active:cursor-grabbing' : ''}`} />
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-full w-full text-[13px] tabular-nums text-foam" role="img" aria-label={`Brain of organism ${id}`}>
+      {links.map(({ from, to, weight }, i) => {
+        const [x, y] = [margin, level(from)];
+        const [dx, dy] = [width - 2 * margin, level(to) - y];
+        const along = 0.2 + 0.15 * (i % 5);
+        return (
+          <g key={from + to} className={weight < 0 ? 'text-ember' : 'text-foam'}>
+            <line x1={x} y1={y} x2={x + dx} y2={y + dy} stroke="currentColor" strokeWidth={Math.min(5, 1 + Math.abs(weight))}
+              opacity={0.15 + 0.85 * Math.min(1, Math.abs(weight * senses[from]))} />
+            {numbers && (
+              <text x={x + dx * along} y={y + dy * along + 4.5} textAnchor="middle" className="fill-current stroke-hull"
+                strokeWidth="4" paintOrder="stroke">{weight.toFixed(1)}</text>
+            )}
+          </g>
+        );
+      })}
+      {side({ names: SENSES, values: senses, x: margin, toward: -1 })}
+      {side({ names: ACTIONS, values: drives, x: width - margin, toward: 1 })}
+    </svg>
   );
 }
 
 function Key() {
   return (
     <div className="flex gap-4 text-xs text-mist">
-      <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-foam" />Excites</span>
-      <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-ember" />Inhibits</span>
-      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-lamp" />Active motor</span>
+      <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-foam" />Raises</span>
+      <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-ember" />Lowers</span>
+      <span>Brighter while it acts</span>
     </div>
   );
 }
 
-export function BrainView(props: Props) {
+export function BrainView({ organism }: { organism: OrganismState }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [allInputs, setAllInputs] = useState(false);
-  const inputs = props.network.sensory.filter(s => s.synapses.length > 0).length;
-  const height = Math.max(340, Math.min(620, 40 + inputs * 34));
   const expand = () => {
     dialog.current?.showModal();
     setExpanded(true);
   };
   return (
     <Section title="Brain" aside={<Button className="!h-7 !px-2.5 text-xs" onClick={expand}>Expand</Button>}>
-      <div className="-mx-2 cursor-zoom-in" style={{ height }} onClick={expand}>
-        <BrainCanvas {...props} interactive={false} allInputs={false} />
+      <div className="mb-2 h-[270px] cursor-zoom-in" onClick={expand}>
+        <Picture organism={organism} width={360} height={270} margin={84} />
       </div>
       <Key />
       <dialog ref={dialog} onClose={() => setExpanded(false)} onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}
@@ -60,16 +71,11 @@ export function BrainView(props: Props) {
         {expanded && (
           <div className="flex h-full flex-col">
             <header className="flex items-center gap-6 py-3 pl-5 pr-3">
-              <h2 className="text-lg font-semibold">Brain of organism {props.id}</h2>
+              <h2 className="text-lg font-semibold">Brain of organism {organism.id}</h2>
               <Key />
-              <label className="ml-auto flex items-center gap-2">
-                <input type="checkbox" className="accent-lamp" checked={allInputs} onChange={e => setAllInputs(e.target.checked)} />
-                Show unconnected inputs
-              </label>
-              <Button kind="bare" className="!px-2" aria-label="Close" onClick={() => dialog.current?.close()}><CloseIcon /></Button>
+              <Button kind="bare" className="ml-auto !px-2" aria-label="Close" onClick={() => dialog.current?.close()}><CloseIcon /></Button>
             </header>
-            <div className="min-h-0 flex-1"><BrainCanvas {...props} interactive allInputs={allInputs} /></div>
-            <p className="px-5 py-3 text-xs text-mist">Drag to move. Scroll to zoom in to the weight of each connection.</p>
+            <div className="min-h-0 flex-1 px-5 pb-5"><Picture organism={organism} width={900} height={560} margin={130} numbers /></div>
           </div>
         )}
       </dialog>

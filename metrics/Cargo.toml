@@ -7,4 +7,4 @@ license.workspace = true
 [dependencies]
 kernel.workspace = true
 serde.workspace = true
-universe = { workspace = true, features = ["instrumentation"] }
+universe.workspace = true

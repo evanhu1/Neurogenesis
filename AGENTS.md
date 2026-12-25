@@ -5,18 +5,17 @@
 The workspace contains the following components.
 
 - `kernel/` holds what every universe shares: periodic 3D space, bodies, time,
-  births, deaths, saving, threads and the net richness score.
+  births, deaths, saving, threads and the count of new kinds.
   It knows no biology.
-- `universe/` is the universe program. It has six parts: environment, genome,
-  organism, brain, reproduction and mutation. `parts/mod.rs` holds their
-  traits, `lib.rs` names what fills each one, and `turn/` runs them.
+- `universe/` is the universe program: its laws, animals and genome.
+  `parts.rs` names what tools may read.
 - `metrics/` and `views/` share metric calculations, file I/O and presentation.
 - `cli/` is the sole headless research interface: run, read and score worlds.
 - `sim-server/` serves worlds over HTTP and WebSockets using Axum.
 - `web-client/` uses React, TailwindCSS, Vite and Three.js.
 
-Each part's `Default` settings are the single canonical baseline. Tools must
-read a universe through `parts`, never a part's internals. To tune the
+The defaults in `universe/src/settings.rs` are the single canonical baseline.
+Tools must read a universe through `parts`, never its internals. To tune the
 universe, follow the loop in `docs/adr/010-universe-tuning.md`.
 
 Research hypotheses, proposals, conclusions, and the experiment index belong in
@@ -35,7 +34,7 @@ records into ignored artifact directories.
   `cargo cli help COMMAND` explains each command. Put worlds under `artifacts/`.
 - `cargo run -p sim-server`: start backend on `127.0.0.1:8080`. Pass
   `--seed-genome-snapshot <path.bin>` to load a single bincode-encoded
-  `OrganismGenome`; every initial organism then spawns with that explicit
+  `Genome`; every initial organism then spawns with that explicit
   founder genome. The server does not rank or persist genomes.
 - `cd web-client && npm run dev`: run frontend (Vite).
 - `cd web-client && npm run build && npm run typecheck`: production build + TS.
@@ -77,12 +76,11 @@ records into ignored artifact directories.
 ## Architecture Invariants
 
 - **Determinism**: fixed config + seed = identical results. All tie-breaking
-  uses organism ID ordering; action and predation sampling are deterministic
-  hashes of `(seed, turn, organism IDs)`. Any change to turn logic must preserve
-  determinism.
+  uses organism ID ordering; every random draw comes from a generator keyed by
+  the seed and the turn. Any change to turn logic must preserve determinism.
 - **Canonical tick execution order** lives in
-  `universe/src/turn/mod.rs::run_turn` — treat that as the source of
+  `universe/src/turn.rs::run_turn` — treat that as the source of
   truth for phase ordering.
-- The food-ecology policy belongs to `universe`; only its documented
-  thresholds can be set with `--set`.
+- The laws of life belong to `universe`; only its documented settings can be
+  changed with `--set`.
 - No species registry / speciation in the kernel or the universe.

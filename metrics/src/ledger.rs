@@ -3,7 +3,7 @@ use kernel::{OrganismId, ReproductionEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use universe::{ActionRecord, OrganismState};
+use universe::parts::Meals;
 
 #[derive(Default)]
 struct IdHasher(u64);
@@ -29,10 +29,7 @@ pub struct OrganismEntry {
     born_at: Option<u64>,
     pub num_offspring: u32,
     total_actions: u64,
-    plant_consumptions: u64,
-    prey_consumptions: u64,
-    starting_plants: u64,
-    starting_prey: u64,
+    pub(crate) meals: Meals,
 }
 
 impl OrganismEntry {
@@ -43,10 +40,7 @@ impl OrganismEntry {
             born_at: None,
             num_offspring: 0,
             total_actions: 0,
-            plant_consumptions: 0,
-            prey_consumptions: 0,
-            starting_plants: 0,
-            starting_prey: 0,
+            meals: Meals::default(),
         }
     }
 
@@ -57,8 +51,7 @@ impl OrganismEntry {
             birth_tick: self.born_at,
             death_tick,
             total_actions: self.total_actions,
-            plant_consumptions: self.plant_consumptions.saturating_sub(self.starting_plants),
-            prey_consumptions: self.prey_consumptions.saturating_sub(self.starting_prey),
+            meals: self.meals,
         }
     }
 }
@@ -105,20 +98,16 @@ impl Ledger {
             .or_insert_with(|| OrganismEntry::new(id.0, origin))
     }
 
-    pub fn register_existing(&mut self, organism: &OrganismState) {
-        let entry = self.birth(organism.id, organism.generation);
-        entry.starting_plants = organism.life.plant_consumptions_count;
-        entry.starting_prey = organism.life.prey_consumptions_count;
-    }
-
-    pub fn record_action(&mut self, record: &ActionRecord) {
-        let Some(entry) = self.sidecar.get_mut(&record.organism_id) else {
-            return;
+    pub fn record_action(&mut self, id: OrganismId, meals: Meals) -> Meals {
+        let Some(entry) = self.sidecar.get_mut(&id) else {
+            return Meals::default();
         };
-
-        entry.total_actions = entry.total_actions.saturating_add(1);
-        entry.plant_consumptions = record.plant_consumptions_count;
-        entry.prey_consumptions = record.prey_consumptions_count;
+        entry.total_actions += 1;
+        let before = std::mem::replace(&mut entry.meals, meals);
+        Meals {
+            water: meals.water - before.water,
+            prey: meals.prey - before.prey,
+        }
     }
 
     pub fn record_reproduction(&mut self, event: &ReproductionEvent, tick: u64) {
@@ -141,15 +130,6 @@ impl Ledger {
             self.descendant_population = self.descendant_population.saturating_sub(1);
         }
         Some(entry.into_lifetime_row(Some(tick)))
-    }
-
-    pub fn drain_survivors(&mut self) -> Vec<OrganismLifetimeRow> {
-        let survivors = std::mem::take(&mut self.sidecar);
-        self.descendant_population = 0;
-        survivors
-            .into_values()
-            .map(|entry| entry.into_lifetime_row(None))
-            .collect()
     }
 
     pub fn generation_time(&self) -> Option<f64> {
@@ -191,50 +171,22 @@ impl Default for Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use universe::{MotorCommand, MouthAction};
-
-    fn record(motors: MotorCommand, age: u64) -> ActionRecord {
-        ActionRecord {
-            organism_id: OrganismId(1),
-            motors,
-            moved: false,
-            mouth_succeeded: false,
-            reproduction_available: false,
-            prey_in_reach: false,
-            meal: None,
-            food_in_reach: false,
-            age_turns: age,
-            utilization: 0.0,
-            consumptions_count: 0,
-            plant_consumptions_count: 0,
-            prey_consumptions_count: 0,
-        }
-    }
 
     #[test]
     fn lifetime_row_counts_actions_and_consumptions() {
         let mut ledger = Ledger::new();
         ledger.birth(OrganismId(1), 0);
-        ledger.record_action(&record(
-            MotorCommand {
-                yaw: -1.0,
-                ..Default::default()
-            },
-            0,
-        ));
-        let eat = MotorCommand {
-            mouth: Some(MouthAction::Eat),
-            ..Default::default()
+        let water = |water| Meals {
+            water,
+            ..Meals::default()
         };
-        ledger.record_action(&record(eat, 0));
-        let mut ate = record(eat, 1);
-        ate.mouth_succeeded = true;
-        ate.plant_consumptions_count = 1;
-        ledger.record_action(&ate);
+        ledger.record_action(OrganismId(1), water(0.0));
+        ledger.record_action(OrganismId(1), water(0.0));
+        ledger.record_action(OrganismId(1), water(1.0));
 
         let row = ledger.death(OrganismId(1), 10).unwrap();
         assert_eq!(row.total_actions, 3);
-        assert_eq!(row.plant_consumptions, 1);
+        assert_eq!(row.meals.water, 1.0);
     }
 
     #[test]

@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use universe::{Genome, Settings};
-use views::output::{num, table, Format};
-use views::{BrainView, FindOptions, HistoryTable, NewWorldParams, World, DEFAULT_REPORT_EVERY};
+use views::output::{plain, table, Format};
+use views::{FindOptions, HistoryTable, NewWorldParams, World, DEFAULT_REPORT_EVERY};
 
 const HELP: &str = "\
 Examples:
-  cargo cli new w.bin --to 1500         make a world
-  cargo cli show w.bin                  read it; then try kinds, genes, history, find, life
+  cargo cli new w.bin --to 6000         make a world
+  cargo cli show w.bin                  read it; then try species, kinds, history, life
   cargo cli score --vs main             score your edit to universe/ against main
 
 `cargo cli` rebuilds the binary when the source changed. A world is one file holding the
@@ -27,17 +27,16 @@ simulation and its history, so `cp` forks it. Use one writer per file. `help COM
 
 const REPLAY_HELP: &str = "\
 The same seed and settings give the same world on any number of threads, so `new --seed N --to T`
-recreates a run that `score` logged. `cli settings` lists the settings. A bare name such as
-food_energy works, and so does environment.food_energy.";
+recreates a run that `score` logged. `cli settings` lists the settings.";
 
 const RUN_HELP: &str = "\
 Repeat an interrupted run to finish it. With --out and --set, one evolved world can face several
 futures. `show` lists settings changed this way.";
 
 const KINDS_HELP: &str = "\
-A new kind starts at a birth whose genome differs from its parent's and whose descendants breed
-faster than luck explains. Its name is the ID of that first member. `stock` is everyone else.
-`score` counts the same kinds, then subtracts those found with inheritance shuffled.
+A new kind starts at a birth whose line has more children per life than luck explains, next to
+relatives born at the same time and place. Its name is the ID of that first member. `stock` is
+everyone else. `score` counts the same kinds.
 Needs a world made by `new`; worlds made in the browser do not record past lives.";
 
 fn filter_help() -> String {
@@ -45,8 +44,21 @@ fn filter_help() -> String {
         "A filter joins comparisons (< <= > >= == !=) with `and` or `or`, read left to right:\n  \
          'kind == 7782 and prey > 3'\n\n\
          kind is a name from `kinds`, or 0 for stock.\n\
-         prey counts meals of dead animals.\n\nFields: {}",
+         water and prey are the energy taken from each so far. Skin, mouth and nose are scents, each\n\
+         made of three odors.\n\nFields: {}",
         views::field_names()
+    )
+}
+
+fn species_help() -> String {
+    format!(
+        "A species is a group that smells and eats like one typical member. Those under 1% of the\n\
+         living are left out. Its skin is what it smells of, in red, green and blue. Its mouth is the\n\
+         scent it eats best, and its nose the scent it knows. Drinkers take at least four fifths of\n\
+         their energy from the water, hunters from prey, and omnivores mix the two. Under each\n\
+         species stand its instincts, the strong links from a sense to an action, with the share of\n\
+         members that have each one and its mean weight.\n\n{}",
+        filter_help()
     )
 }
 
@@ -105,6 +117,13 @@ enum Command {
         #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
         filter: Option<String>,
     },
+    #[command(about = "Living species: their bodies, prey and what they have evolved to do", after_help = species_help())]
+    Species {
+        #[arg(help = "World file")]
+        world: String,
+        #[arg(help = "Only organisms matching a filter, such as 'kind == 812'")]
+        filter: Option<String>,
+    },
     #[command(about = "List living organisms that match a filter", after_help = filter_help())]
     Find {
         #[arg(help = "World file")]
@@ -127,19 +146,19 @@ enum Command {
         field: String,
         filter: Option<String>,
     },
-    #[command(about = "One organism, alive or dead: life, ancestors, senses, last decision")]
+    #[command(about = "One organism, alive or dead: life, ancestors, senses, drives")]
     Life {
         #[arg(help = "World file")]
         world: String,
         id: u64,
     },
-    #[command(about = "The neural network of a living organism")]
+    #[command(about = "The brain of a living organism: links from senses to actions")]
     Brain {
         #[arg(help = "World file")]
         world: String,
         id: u64,
-        #[arg(long, default_value = "summary", help = BrainView::names())]
-        view: String,
+        #[arg(long, help = "Print a Graphviz graph")]
+        dot: bool,
     },
     #[command(about = "Settings and their defaults")]
     Settings {
@@ -212,7 +231,7 @@ struct Run {
 }
 
 fn setting(text: &str) -> Result<(String, String), String> {
-    parse_setting(text).ok_or_else(|| "expected KEY=VALUE, such as food_energy=70".into())
+    parse_setting(text).ok_or_else(|| "expected KEY=VALUE, such as matter=0.05".into())
 }
 
 fn main() -> ExitCode {
@@ -249,6 +268,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::Genes { world, filter } => {
             views::genome(&open(&world)?.read(format), filter.as_deref(), out)
         }
+        Command::Species { world, filter } => {
+            views::species(&open(&world)?.read(format), filter.as_deref(), out)
+        }
         Command::Find {
             world,
             filter,
@@ -272,9 +294,8 @@ fn run(cli: Cli) -> Result<()> {
             filter,
         } => views::hist(&open(&world)?.read(format), &field, filter.as_deref(), out),
         Command::Life { world, id } => views::life(&open(&world)?.read(format), id, out),
-        Command::Brain { world, id, view } => {
-            let view = BrainView::parse(&view)?;
-            views::brain(&open(&world)?.read(format), id, view, out)
+        Command::Brain { world, id, dot } => {
+            views::brain(&open(&world)?.read(format), id, dot, out)
         }
         Command::Settings { filter } => settings(filter.as_deref().unwrap_or(""), format, out),
         Command::Score(score) => {
@@ -328,7 +349,6 @@ fn create(new: New, format: Format, out: &mut impl Write) -> Result<()> {
         seed: new.seed,
         report_every: new.report_every,
         threads: new.threads,
-        scale: None,
         sets: &new.set,
         founders: founders.collect::<Result<_>>()?,
         lives: true,
@@ -424,7 +444,7 @@ fn settings(filter: &str, format: Format, out: &mut impl Write) -> Result<()> {
         return writeln!(out, "{}", Value::Object(map)).map_err(Into::into);
     }
     let rows: Vec<_> = list
-        .map(|(name, value)| vec![name, value.as_f64().map_or(value.to_string(), num)])
+        .map(|(name, value)| vec![name, plain(&value)])
         .collect();
     table(out, &["setting", "default"], &rows).map_err(Into::into)
 }

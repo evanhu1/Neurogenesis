@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_VISIBILITY, WorldRenderer, type RenderVisibility } from '../../rendering/WorldRenderer';
 import { Button, Chevron, CloseIcon, Popover } from '../../ui/controls';
+import { lately } from '../../ui/diary';
 import { int } from '../../ui/format';
-import { byIntent, INTENTS, intentOf, isHunter, type Intent } from '../../ui/intent';
+import { byIntent, INTENTS, intentOf, nameOf, type Intent } from '../../ui/intent';
 import { findOrganism } from '../../world';
 import type { WorldOrganismState } from '../../types';
 import { loadPersistedWorldName } from '../sim/storage';
@@ -11,7 +12,6 @@ import { useTour } from './useTour';
 
 const layers = [
   ['organisms', 'Organisms'],
-  ['food', 'Food'],
   ['trails', 'Trails, colored by what each organism is doing'],
   ['pulls', 'Pulls on the selected organism'],
 ] as const;
@@ -62,7 +62,7 @@ export function WorldView({ world }: { world: WorldController }) {
   const [hover, setHover] = useState<number | null>(null);
   const [unsupported, setUnsupported] = useState(false);
   const [visible, setVisible] = useState<RenderVisibility>(DEFAULT_VISIBILITY);
-  const [touring, setTouring] = useTour(world);
+  const { touring, setTouring, caption } = useTour(world);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -108,6 +108,8 @@ export function WorldView({ world }: { world: WorldController }) {
   }, [focusedOrganismId, defocusOrganism, setTouring]);
 
   const hovered = findOrganism(snapshot, hover);
+  const deed = focusedOrganismId != null && snapshot ? lately(world.diary, snapshot.turn) : null;
+  const story = world.epitaph ?? caption;
 
   function toggleOverview() {
     setTouring(false);
@@ -128,7 +130,7 @@ export function WorldView({ world }: { world: WorldController }) {
         className="block h-full w-full touch-none select-none" />
       <div ref={hoverLabel} hidden={hover == null}
         className="pointer-events-none absolute left-0 top-0 rounded bg-hull/90 px-2 py-0.5 text-xs tabular-nums">
-        {hovered && `${isHunter(hovered) ? 'Hunter' : 'Grazer'} ${hovered.id}, ${INTENTS[intentOf(hovered)].label.toLowerCase()}`}
+        {hovered && `${nameOf(hovered)}, ${INTENTS[intentOf(hovered)].label.toLowerCase()}`}
       </div>
 
       {unsupported ? (
@@ -176,6 +178,14 @@ export function WorldView({ world }: { world: WorldController }) {
             </>}
           </Popover>
         </div>
+      )}
+
+      {deed && (
+        <p className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 translate-y-20 rounded bg-hull/75 px-2.5 py-1 font-semibold backdrop-blur-sm">{deed}</p>
+      )}
+
+      {story && (
+        <p role="status" className="absolute bottom-4 left-1/2 w-max max-w-[calc(100%-32rem)] -translate-x-1/2 rounded-lg bg-hull/90 px-4 py-2.5 tabular-nums backdrop-blur-sm">{story}</p>
       )}
 
       {world.errorText && (

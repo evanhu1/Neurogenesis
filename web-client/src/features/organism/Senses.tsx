@@ -1,62 +1,55 @@
-import { MOTORS, SIGNALS, type OrganismState, type Signal } from '../../types';
-import { Section } from '../../ui/controls';
-import { SIGNAL_COLORS } from '../../ui/intent';
+import { CELLS, CUES, type Cue, type OrganismState } from '../../types';
+import { CUE_COLORS } from '../../ui/colors';
+import { Bar, Section } from '../../ui/controls';
+import { words } from '../../ui/format';
 
-const RADIUS = 44;
-const names: Record<Signal, string> = {
-  Food: 'Food', Kin: 'Own kind', Threat: 'Threats', Light: 'Light',
-};
+const FELT = {
+  WantPrey: { sense: 'Prey', who: 'Neighbor its mouth picks', none: 'No prey close enough to smell.' },
+  WantScent: { sense: 'Scent', who: 'Neighbor its nose picks', none: 'Nobody close enough to smell.' },
+} as const;
 
-function Compass({ smells }: Pick<OrganismState, 'smells'>) {
+function Level({ name, value, signed = true, color }: { name: string; value: number; signed?: boolean; color?: string }) {
   return (
-    <svg viewBox="-49 -49 98 98" className="h-32 w-32 shrink-0" role="img"
-      aria-label="Where each signal comes from, as the organism faces it. Above and below are up and down.">
-      <circle r={RADIUS} fill="none" stroke="#49454d" strokeWidth="0.8" />
-      <circle r={RADIUS / 2} fill="none" stroke="#49454d" strokeDasharray="1.5 2.5" strokeWidth="0.8" />
-      {SIGNALS.map((signal, i) => {
-        const { ahead, right, up } = smells[i];
-        const side = Math.hypot(right, up);
-        const strength = Math.hypot(side, ahead);
-        if (strength < 0.03) return null;
-        const angle = (RADIUS * Math.atan2(side, ahead)) / Math.PI / (side || 1);
-        return (
-          <circle key={signal} cx={right * angle} cy={-up * angle} r={2 + 6 * strength}
-            fill={SIGNAL_COLORS[signal]} fillOpacity="0.85" stroke="#1c1b1e" />
-        );
-      })}
-    </svg>
+    <div className="grid grid-cols-[7rem_1fr_2.25rem] items-center gap-2.5 tabular-nums">
+      <dt>{name}</dt>
+      <dd><Bar value={value} signed={signed} color={color} /></dd>
+      <dd className="text-right text-mist">{value.toFixed(2)}</dd>
+    </div>
+  );
+}
+
+function Felt({ cue, organism: { cues, senses, drives, age_turns } }: { cue: Cue; organism: OrganismState }) {
+  const { sense, who, none } = FELT[cue];
+  return (
+    <div>
+      <h4 className="mb-1.5 flex items-center gap-2">
+        <span className="h-2 w-2 rounded-full" style={{ background: CUE_COLORS[cue] }} />{who}
+      </h4>
+      {cues[cue].some(Boolean) ? (
+        <dl className="space-y-2">
+          <Level name="Smell" value={senses[sense]} signed={false} />
+          <Level name="Toward it" value={drives[cue]} color={CUE_COLORS[cue]} />
+        </dl>
+      ) : <p className="text-mist">{age_turns ? none : 'Just born, it has yet to smell anything.'}</p>}
+    </div>
   );
 }
 
 export function Senses({ organism }: { organism: OrganismState }) {
   return (
-    <Section title="Senses and wants" aside="Left is smell, right is want">
-      <div className="flex items-center gap-5">
-        <div>
-          <Compass smells={organism.smells} />
-          <p className="mt-1 text-center text-xs text-mist">Center is ahead</p>
+    <>
+      <Section title="What it feels">
+        <div className="space-y-4">
+          {CUES.map((cue) => <Felt key={cue} cue={cue} organism={organism} />)}
         </div>
-        <dl className="min-w-0 flex-1 space-y-2">
-          {SIGNALS.map((signal, i) => {
-            const want = organism.drives[MOTORS.length + i];
-            const color = SIGNAL_COLORS[signal];
-            return (
-              <div key={signal} className="grid grid-cols-[4rem_2.5rem_1fr] items-center gap-2.5">
-                <dt className="truncate">{names[signal]}</dt>
-                <dd className="h-1.5 bg-ledge" title={`Smells at ${organism.smells[i].level.toFixed(2)}`}>
-                  <div className="h-full" style={{ width: `${100 * organism.smells[i].level}%`, background: color }} />
-                </dd>
-                <dd className="relative h-1.5 bg-ledge" title={`${want < 0 ? 'Avoids' : 'Seeks'} at ${Math.abs(want).toFixed(2)}`}>
-                  <span className="absolute -inset-y-0.5 left-1/2 w-px bg-mist" />
-                  <span className={`absolute h-full ${want < 0 ? 'bg-ember' : 'bg-foam'}`}
-                    style={{ left: `${50 + Math.min(0, want) * 50}%`, width: `${Math.abs(want) * 50}%` }} />
-                </dd>
-              </div>
-            );
-          })}
+        <p className="mt-2.5 text-xs text-mist">Its mouth and its nose each pick the neighbor whose skin suits them best. Closer ones count for more. A bar to the right pulls it toward that neighbor, and one to the left drives it away.</p>
+      </Section>
+      <Section title="Memory">
+        <dl className="space-y-2">
+          {CELLS.map((cell) => <Level key={cell} name={words(cell)} value={organism.senses[cell]} />)}
         </dl>
-      </div>
-      <p className="mt-2.5 text-xs text-mist">A want to the right of the line pulls the organism in. To the left, it pushes the organism away.</p>
-    </Section>
+        <p className="mt-2.5 text-xs text-mist">Cells carry a value to the next turn. They are its memory.</p>
+      </Section>
+    </>
   );
 }

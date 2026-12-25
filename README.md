@@ -21,9 +21,9 @@ and its reasons in an ADR.
 
 ## Consequences
 
-NeuroGenesis simulates neural organisms living in a continuous
-three-dimensional habitat. They look around, steer, eat, hunt and invest
-energy in offspring. Reproduction and death decide which genomes survive.
+NeuroGenesis simulates small animals in a continuous three-dimensional sea.
+The first one has no instincts at all. Mutation, birth and death turn its
+descendants into many kinds, each with its own skin, mouth, nose and habits.
 A population that goes extinct stays extinct.
 
 For the command line:

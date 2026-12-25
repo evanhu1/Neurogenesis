@@ -32,8 +32,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
 
 | Owner | Depends on | Responsibilities and lifetime |
 | --- | --- | --- |
-| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, items, checkpoints, setting overrides and the richness score. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
-| [`universe`](../../universe/) | kernel | The universe program: environment, genome, organism, brain, reproduction and mutation, each behind a trait in `parts`, and the turn order. Owns its constants, RNG and regrowth queue. Profiling counters are process-local and feature gated. |
+| [`kernel`](../../kernel/) | none | Periodic space, geometry, bodies, IDs, time, births, deaths, checkpoints, setting overrides and the count of new kinds. Owns live entities, the spatial index and the worker pool. Rebuilds transient state on load. |
+| [`universe`](../../universe/) | kernel | The universe program: its laws, animals and genome. Owns its constants and RNG. `parts` names what the tools may read. |
 | [`metrics`](../../metrics/) | kernel, universe | Ledger, exposure counts, follow-up cohorts, intervals, pooled scorecard and the record of past lives. Observations never consume simulation randomness. |
 | [`views`](../../views/) | kernel, metrics, universe | Construct, persist and inspect worlds. Recorder owns history, including partial windows. Readers borrow state and render text or JSON. |
 | [`cli`](../../cli/) | kernel, metrics, universe, views | Run and read world files, score universe programs in parallel, build other programs to compare, and keep the score log. |
@@ -46,11 +46,9 @@ Cargo rejects crate cycles. Browser edges include type imports.
 - World creation resolves settings before spawning founders. A fixed server
   genome and browser-supplied founders are mutually exclusive. Newborns
   receive inherited genes and fresh runtime state.
-- Lifecycle precedes shared sensing. Parents reserve births in ID
-  order. Movement resolution and interaction commit precede age, delta
-  production and observation. Plasticity reads only an organism's own brain
-  and next age, so it runs with that organism's evaluation. Preserve
-  ordering across worker counts.
+- All animals sense and decide on the same state. Each then feeds, moves and
+  divides in ID order, and the dead leave at the end. This precedes age, delta
+  production and observation. Preserve ordering across worker counts.
 - The CLI and the server share one world file format.
   One file holds a world and its history and is replaced atomically.
   Mutations have no automatic retries. The CLI writes errors to
@@ -60,9 +58,8 @@ Cargo rejects crate cycles. Browser edges include type imports.
   `SIM_SERVER_ADDR` changes the bind address. `RUST_LOG` sets the trace filter.
   Vite uses `VITE_API_BASE` for HTTP and derives the stream URL. Exposure
   outside a trusted environment requires a separate access-policy decision.
-- Profiling counters aggregate across worker threads only with the
-  `profiling` feature. Reset between workloads. The phase report takes
-  `--threads` and `--set`. Criterion uses its normal output directory under `target` unless an environment override is supplied.
+- Criterion uses its normal output directory under `target` unless an
+  environment override is supplied.
 - Browser local storage holds a last-world hint and selected inherited genomes.
   A full snapshot starts a sequence of consecutive deltas. Match survivors
   by ID before appending births. Saved-world reads refresh after a save,

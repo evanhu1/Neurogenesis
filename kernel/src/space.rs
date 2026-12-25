@@ -1,4 +1,4 @@
-use crate::{EntityId, Item, ItemId, Organism, Vec3, ITEM_RADIUS, ORGANISM_RADIUS};
+use crate::{Vec3, ORGANISM_RADIUS};
 
 #[macro_export]
 macro_rules! vectorized {
@@ -21,32 +21,6 @@ macro_rules! vectorized {
         }
     };
 }
-pub(crate) const MAX_BODY_RADIUS: f32 = ORGANISM_RADIUS.max(ITEM_RADIUS);
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Body {
-    pub kind: EntityId,
-    pub position: Vec3,
-    pub radius: f32,
-}
-
-impl Body {
-    pub fn organism<G, L>(o: &Organism<G, L>) -> Self {
-        Self {
-            kind: EntityId::Organism(o.id),
-            position: o.position,
-            radius: ORGANISM_RADIUS,
-        }
-    }
-
-    pub fn item<K>(item: &Item<K>) -> Self {
-        Self {
-            kind: EntityId::Item(item.id),
-            position: item.position,
-            radius: ITEM_RADIUS,
-        }
-    }
-}
 
 #[inline]
 pub fn wrap(p: Vec3, width: f32) -> Vec3 {
@@ -61,42 +35,6 @@ pub fn wrap(p: Vec3, width: f32) -> Vec3 {
     Vec3::new(component(p.x), component(p.y), component(p.z))
 }
 
-#[inline]
-pub fn swept_distance_squared(offset: Vec3, travel: Vec3, width: f32) -> f32 {
-    let d2 = travel.length_squared();
-    if d2 == 0.0 {
-        return offset.length_squared();
-    }
-    let closest = |image: Vec3| {
-        let t = (image.dot(travel) / d2).clamp(0.0, 1.0);
-        (image - t * travel).length_squared()
-    };
-    let mut best = closest(offset);
-    let end = offset - travel;
-    if end.abs().max_element() <= width * 0.5 {
-        return best;
-    }
-    let shifts = |v: f32| {
-        [0.0, -width.copysign(v)]
-            .into_iter()
-            .take(if v.abs() > width * 0.5 { 2 } else { 1 })
-    };
-    for x in shifts(end.x) {
-        for y in shifts(end.y) {
-            for z in shifts(end.z) {
-                best = best.min(closest(offset + Vec3::new(x, y, z)));
-            }
-        }
-    }
-    best
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Traits {
-    pub kind: EntityId,
-    pub radius: f32,
-}
-
 const LANES: usize = 8;
 type Lanes = [f32; LANES];
 
@@ -108,7 +46,7 @@ pub struct Space {
     stride: usize,
     starts: Vec<u32>,
     positions: [Vec<f32>; 3],
-    traits: Vec<Traits>,
+    bodies: Vec<u32>,
     pub(crate) len: usize,
 }
 
@@ -119,7 +57,7 @@ impl PartialEq for Space {
             && self.scale == other.scale
             && self.starts == other.starts
             && self.len == other.len
-            && self.bodies().eq(other.bodies())
+            && self.placed().eq(other.placed())
     }
 }
 
@@ -226,7 +164,7 @@ fn floor_to_i32(v: f32) -> i32 {
 
 impl Space {
     pub fn new(width: u32) -> Self {
-        let side = (width / 3).clamp(1, 96) as i32;
+        let side = (width / 8).clamp(1, 96) as i32;
         Self {
             width: width as f32,
             side,
@@ -234,7 +172,7 @@ impl Space {
             stride: 0,
             starts: vec![0; (side as usize).pow(2) * (side as usize + 1)],
             positions: Default::default(),
-            traits: Vec::new(),
+            bodies: Vec::new(),
             len: 0,
         }
         .with_stride(4 * LANES)
@@ -250,21 +188,17 @@ impl Space {
 
     fn with_stride(&self, stride: usize) -> Self {
         let rows = (self.side as usize).pow(2);
-        let empty = Traits {
-            kind: EntityId::Item(ItemId(0)),
-            radius: 0.0,
-        };
         let mut space = Self {
             stride,
             starts: self.starts.clone(),
             positions: std::array::from_fn(|_| vec![0.0; rows * stride]),
-            traits: vec![empty; rows * stride],
+            bodies: vec![0; rows * stride],
             ..*self
         };
         for row in 0..rows {
             let (from, to) = (row * self.stride, row * stride);
             let filled = self.filled(row);
-            space.traits[to..to + filled].copy_from_slice(&self.traits[from..from + filled]);
+            space.bodies[to..to + filled].copy_from_slice(&self.bodies[from..from + filled]);
             for (new, old) in space.positions.iter_mut().zip(&self.positions) {
                 new[to..to + filled].copy_from_slice(&old[from..from + filled]);
             }
@@ -277,28 +211,20 @@ impl Space {
         self.starts[row * cells + cells - 1] as usize
     }
 
-    fn body(&self, slot: usize) -> Body {
-        let Traits { kind, radius } = self.traits[slot];
-        Body {
-            kind,
-            position: Vec3::from_array(self.positions.each_ref().map(|axis| axis[slot])),
-            radius,
-        }
-    }
-
-    fn bodies(&self) -> impl Iterator<Item = Body> + '_ {
+    fn placed(&self) -> impl Iterator<Item = (u32, [f32; 3])> + '_ {
         (0..(self.side as usize).pow(2)).flat_map(move |row| {
             let start = row * self.stride;
-            (start..start + self.filled(row)).map(|slot| self.body(slot))
+            let place = |slot| self.positions.each_ref().map(|axis| axis[slot]);
+            (start..start + self.filled(row)).map(move |slot| (self.bodies[slot], place(slot)))
         })
     }
 
-    fn find(&self, row: usize, x: usize, kind: EntityId) -> Result<usize, usize> {
+    fn find(&self, row: usize, x: usize, body: u32) -> Result<usize, usize> {
         let starts = &self.starts[row * (self.side as usize + 1) + x..][..2];
         let base = row * self.stride;
         let (start, end) = (base + starts[0] as usize, base + starts[1] as usize);
-        self.traits[start..end]
-            .binary_search_by_key(&kind, |t| t.kind)
+        self.bodies[start..end]
+            .binary_search(&body)
             .map(|i| start + i)
             .map_err(|i| start + i)
     }
@@ -308,60 +234,59 @@ impl Space {
         &mut self.starts[row * cells + x + 1..(row + 1) * cells]
     }
 
-    pub(crate) fn insert(&mut self, body: Body) {
-        let (row, x) = self.cell(body.position);
+    pub(crate) fn insert(&mut self, body: u32, position: Vec3) {
+        let (row, x) = self.cell(position);
         if self.filled(row) + LANES >= self.stride {
             *self = self.with_stride(self.stride * 2);
         }
         let end = row * self.stride + self.filled(row);
-        let slot = match self.find(row, x, body.kind) {
-            Ok(slot) | Err(slot) => slot,
-        };
-        debug_assert!(self.find(row, x, body.kind).is_err());
-        for (axis, value) in self.positions.iter_mut().zip(body.position.to_array()) {
+        let slot = self.find(row, x, body).expect_err("a second body");
+        for (axis, value) in self.positions.iter_mut().zip(position.to_array()) {
             axis.copy_within(slot..end, slot + 1);
             axis[slot] = value;
         }
-        self.traits.copy_within(slot..end, slot + 1);
-        self.traits[slot] = Traits {
-            kind: body.kind,
-            radius: body.radius,
-        };
+        self.bodies.copy_within(slot..end, slot + 1);
+        self.bodies[slot] = body;
         for start in self.later_starts(row, x) {
             *start += 1;
         }
         self.len += 1;
     }
 
-    pub(crate) fn remove(&mut self, position: Vec3, kind: EntityId) -> Body {
+    pub(crate) fn remove(&mut self, body: u32, position: Vec3) {
         let (row, x) = self.cell(position);
         let end = row * self.stride + self.filled(row);
-        let slot = self.find(row, x, kind).expect("missing spatial body");
-        let body = self.body(slot);
+        let slot = self.find(row, x, body).expect("missing spatial body");
         for axis in &mut self.positions {
             axis.copy_within(slot + 1..end, slot);
         }
-        self.traits.copy_within(slot + 1..end, slot);
+        self.bodies.copy_within(slot + 1..end, slot);
         for start in self.later_starts(row, x) {
             *start -= 1;
         }
         self.len -= 1;
-        body
     }
 
-    pub(crate) fn relocate(&mut self, from: Vec3, to: Vec3, kind: EntityId) {
+    pub(crate) fn relocate(&mut self, body: u32, from: Vec3, to: Vec3) {
         let (row, x) = self.cell(from);
         if (row, x) != self.cell(to) {
-            let body = self.remove(from, kind);
-            self.insert(Body {
-                position: to,
-                ..body
-            });
+            self.remove(body, from);
+            self.insert(body, to);
             return;
         }
-        let slot = self.find(row, x, kind).expect("missing spatial body");
+        let slot = self.find(row, x, body).expect("missing spatial body");
         for (axis, value) in self.positions.iter_mut().zip(to.to_array()) {
             axis[slot] = value;
+        }
+    }
+
+    pub(crate) fn rename(&mut self, names: &[u32]) {
+        for row in 0..(self.side as usize).pow(2) {
+            let start = row * self.stride;
+            let end = start + self.filled(row);
+            for body in &mut self.bodies[start..end] {
+                *body = names[*body as usize];
+            }
         }
     }
 
@@ -432,11 +357,11 @@ impl Space {
     }
 
     #[inline(always)]
-    pub fn any_near(
+    pub(crate) fn any_near(
         &self,
         center: Vec3,
         distance: f32,
-        mut matches: impl FnMut(&Traits, Vec3, f32) -> bool,
+        mut matches: impl FnMut(u32, Vec3, f32) -> bool,
     ) -> bool {
         let radius2 = distance * distance;
         let spans = self.spans(center, distance);
@@ -475,7 +400,7 @@ impl Space {
                 while hits != 0 {
                     let i = hits.trailing_zeros() as usize % LANES;
                     hits &= hits - 1;
-                    if matches(&self.traits[start + i], Vec3::new(x[i], y[i], z[i]), d2[i]) {
+                    if matches(self.bodies[start + i], Vec3::new(x[i], y[i], z[i]), d2[i]) {
                         return true;
                     }
                 }
@@ -485,53 +410,16 @@ impl Space {
         false
     }
 
-    pub fn blocked(&self, position: Vec3, radius: f32) -> bool {
-        blocked(self, position, radius)
-    }
-
-    pub fn nearest_ahead<G, L>(
-        &self,
-        viewer: &Organism<G, L>,
-        reach: f32,
-        cos_squared: f32,
-    ) -> Option<EntityId> {
-        let forward = viewer.facing.forward();
-        let exclude = EntityId::Organism(viewer.id);
-        nearest_ahead(self, viewer.position, forward, exclude, reach, cos_squared)
+    pub(crate) fn blocked(&self, position: Vec3, except: Option<u32>) -> bool {
+        blocked(self, position, except)
     }
 }
 
 vectorized! {
-    fn blocked(space: &Space, position: Vec3, radius: f32) -> bool {
-        space.any_near(position, radius + MAX_BODY_RADIUS, |body, _, d2| {
-            d2 < (radius + body.radius).powi(2)
+    fn blocked(space: &Space, position: Vec3, except: Option<u32>) -> bool {
+        let apart = 2.0 * ORGANISM_RADIUS;
+        space.any_near(position, apart, |body, _, d2| {
+            Some(body) != except && d2 < apart.powi(2)
         })
-    }
-}
-
-vectorized! {
-    fn nearest_ahead(
-        space: &Space,
-        position: Vec3,
-        forward: Vec3,
-        exclude: EntityId,
-        reach: f32,
-        cos_squared: f32,
-    ) -> Option<EntityId> {
-        let mut best: Option<(f32, EntityId)> = None;
-        space.any_near(position, reach, |b, d, d2| {
-            if b.kind == exclude {
-                return false;
-            }
-            let along = forward.dot(d);
-            if along > 0.0
-                && along * along >= cos_squared * d2
-                && best.is_none_or(|hit| (d2, b.kind) < hit)
-            {
-                best = Some((d2, b.kind));
-            }
-            false
-        });
-        best.map(|(_, kind)| kind)
     }
 }

@@ -26,13 +26,24 @@ and guards file operations with a single activity state.
 The connection belongs to the running and pausing states. A close without
 an acknowledgement leaves the prior saved revision intact. A focused HTTP
 response must belong to the current selection and snapshot. The normalized
-organism and its motor commands always travel together.
+organism and its latest acts always travel together.
 
 `world.ts` owns the transition between complete snapshots and the binary
 search over ordered IDs. The session feeds the display every tick. Only
 the display interpolates poses. On attachment it receives the latest
 complete snapshot and current focus. React samples the overview at most
 every 200 ms while running, with a final sample on close.
+
+The viewer confirms each turn it has applied, and the server waits once it is
+eight turns ahead. A slow page then shows the world as it is, instead of
+falling minutes behind it.
+
+While the camera follows an organism, the session compares each turn with the
+last and keeps a diary of what the organism did. The latest entry floats
+beneath it. When it dies, an epitaph says how. The tour searches the current
+turn for scenes worth watching: a chase, a hunter at work, a fresh wound, a
+crowd, a birth and the oldest animal.
+Diary and tour read only what the stream already carries.
 
 Saved reports used to freeze during a run. The server now registers the
 streaming world, and every read of that name renders it under its lock instead
@@ -47,16 +58,22 @@ neither a shared cache nor retries for failed commands.
 
 The world renderer owns camera mode. It reports the mode after focus or
 a camera reset so the controls reflect the view after a world switch.
-The layer toggles share one immutable default with the renderer. The brain
-renderer computes its node positions and outgoing connections once for
-each new set of inputs. Pan, zoom and resize reuse that layout.
+The layer toggles share one immutable default with the renderer. A brain is
+one drawing: senses on the left, actions on the right and a line for each link.
 
-The interface is neutral. Color carries information only: diet and scent,
-what an organism is doing, sensed signals, the followed or primary item,
-and one contrast hue for deaths, attacks and inhibition. The world is water:
-sunlight fades with depth and distant bodies fade into the blue. Body shape
-and hue show diet, and scent varies the hue. The simulation keeps the true
-values.
+The interface is neutral. Color carries information only: scents, what an
+organism is doing, sensed signals, the followed or primary item, and one
+contrast hue for deaths, attacks and inhibition. The world is water, and
+distant bodies fade into the blue. A body wears the color of its skin's scent
+and its mouth the color of the scent it suits, so a mouth matches whatever it
+eats best. The simulation keeps the true values.
+
+The Evolution tab lists the living species and lets the camera follow a typical
+member of each. A species is a group whose skin and mouth are like that member's.
+The `views` crate works this out from the living each time; the simulation
+keeps no register. Each strong link from a sense to an action becomes a
+sentence, such as "speeds up when prey is near", with the share of the
+species that has it. An organism's own sentences light up as they act.
 
 The browser once tracked founder lineages: who descends from which founder.
 Founder lines always merge into one, so the chart ended as a single band while

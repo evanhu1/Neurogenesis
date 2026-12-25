@@ -31,8 +31,9 @@ Each run should contain its exact commands, resolved configuration, Git
 revision, result schema, stdout/stderr, and checksums. Raw worlds,
 Parquet data, and JSON results remain ignored by Git.
 
-`cargo cli score` keeps `scores.jsonl` and the source of every scored program
-in `programs/` here. Deleting them loses the score history.
+`cargo cli score` keeps `kinds.jsonl` and the source of every scored program
+in `programs/` here. Deleting them loses the score history. `scores.jsonl`
+holds scores by the count used until 2026-12-23, which cannot be compared.
 
 Historical output paths remain useful for interpreting archived records.
 

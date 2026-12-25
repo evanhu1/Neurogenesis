@@ -1,15 +1,9 @@
-use kernel::{
-    ItemDrift, ItemId, OrganismFacing, OrganismId, OrganismMove, Orientation,
-    RemovedEntityPosition, ReproductionEvent, RgbColor, Universe, Vec3,
-};
+use kernel::{OrganismId, Vec3};
 use serde::{Deserialize, Serialize};
-use universe::parts::{
-    self, Brain as _, Drives, Environment as _, Genome as _, Signal, Smells, Sunlight,
-};
-use universe::{
-    BrainState, Food, FoodKind, Genome, LifecycleGenes, MetricsSnapshot, MotorCommand, MouthAction,
-    Neurogenesis, Simulation, TickDelta,
-};
+use strum::VariantArray;
+use universe::parts::{Action, Cues, Drives, Meals, Senses};
+use universe::{Genome, Simulation, TickDelta};
+use views::LiveInstinct;
 
 pub const MAX_FOUNDERS: usize = 32;
 const FAINT_PULL: f32 = 0.05;
@@ -26,18 +20,14 @@ pub struct WorldOrganismState {
     pub position: Vec3,
     pub generation: u64,
     pub age_turns: u64,
-    pub facing: Orientation,
+    pub facing: Vec3,
     pub energy: f32,
-    pub health: f32,
-    pub max_health: f32,
-    pub damage_taken_last_turn: f32,
-    pub consumptions_count: u64,
-    pub plant_consumptions_count: u64,
-    pub prey_consumptions_count: u64,
+    pub wound: f32,
+    #[serde(flatten)]
+    pub meals: Meals,
     pub reproductions_count: u64,
-    pub color: RgbColor,
-    pub diet: f32,
-    pub length: f32,
+    pub skin: Vec3,
+    pub mouth: Vec3,
     #[serde(flatten)]
     pub act: Act,
 }
@@ -45,20 +35,21 @@ pub struct WorldOrganismState {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Act {
     pub thrust: f32,
-    pub mouth: Option<MouthAction>,
-    pub lure: Option<Signal>,
+    pub lure: Option<Action>,
     pub pull: f32,
 }
 
 impl From<&universe::OrganismState> for Act {
     fn from(organism: &universe::OrganismState) -> Self {
         let life = &organism.life;
-        let (signal, want) = parts::lure(&life.drives, &life.smells);
-        let pull = want * life.smells[signal as usize].pull();
+        let pulls = Action::VARIANTS.iter().zip(life.drives).zip(&life.cues);
+        let (lure, pull) = pulls
+            .map(|((&action, want), way)| (action, want * way.length()))
+            .max_by(|(_, one), (_, other)| one.abs().total_cmp(&other.abs()))
+            .expect("cues to follow");
         Self {
-            thrust: life.last_motors.thrust,
-            mouth: life.last_motors.mouth,
-            lure: (pull.abs() > FAINT_PULL).then_some(signal),
+            thrust: life.thrust(),
+            lure: (pull.abs() > FAINT_PULL).then_some(lure),
             pull,
         }
     }
@@ -74,38 +65,12 @@ impl From<&universe::OrganismState> for WorldOrganismState {
             age_turns: organism.age_turns,
             facing: organism.facing,
             energy: organism.energy,
-            health: life.health,
-            max_health: life.max_health,
-            damage_taken_last_turn: life.damage_taken_last_turn,
-            consumptions_count: life.consumptions_count(),
-            plant_consumptions_count: life.plant_consumptions_count,
-            prey_consumptions_count: life.prey_consumptions_count,
+            wound: life.wound,
+            meals: life.meals,
             reproductions_count: organism.reproductions_count,
-            color: organism.color,
-            diet: organism.genome.body().diet,
-            length: organism.life.length,
+            skin: organism.genome.skin,
+            mouth: organism.genome.mouth,
             act: organism.into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct FoodState {
-    pub id: ItemId,
-    pub position: Vec3,
-    pub energy: f32,
-    pub kind: FoodKind,
-    pub color: RgbColor,
-}
-
-impl From<&Food> for FoodState {
-    fn from(food: &Food) -> Self {
-        Self {
-            id: food.id,
-            position: food.position,
-            energy: food.energy,
-            kind: food.kind,
-            color: food.color,
         }
     }
 }
@@ -114,42 +79,20 @@ impl From<&Food> for FoodState {
 pub struct WorldSnapshotView {
     pub turn: u64,
     pub rng_seed: u64,
-    pub universe: String,
     pub width: f32,
     pub organism_radius: f32,
-    pub food_radius: f32,
-    pub interaction_half_angle_deg: f32,
-    pub interaction_reach: f32,
-    pub motor_energy_cost: f32,
-    pub sunlight: Sunlight,
-    pub vents: Vec<Vec3>,
     pub organisms: Vec<WorldOrganismState>,
-    pub foods: Vec<FoodState>,
-    pub metrics: MetricsSnapshot,
 }
 
 impl From<&Simulation> for WorldSnapshotView {
     fn from(sim: &Simulation) -> Self {
-        let limits = sim.universe().limits();
+        let organisms = sim.organisms().iter().map(WorldOrganismState::from);
         Self {
             turn: sim.turn(),
             rng_seed: sim.seed(),
-            universe: Neurogenesis::NAME.to_owned(),
             width: sim.world().width(),
             organism_radius: kernel::ORGANISM_RADIUS,
-            food_radius: kernel::ITEM_RADIUS,
-            interaction_half_angle_deg: limits.half_angle_deg,
-            interaction_reach: limits.reach,
-            motor_energy_cost: limits.motor_energy_cost,
-            sunlight: sim.universe().sunlight(sim.turn()),
-            vents: sim.universe().environment().vents().to_vec(),
-            organisms: sim
-                .organisms()
-                .iter()
-                .map(WorldOrganismState::from)
-                .collect(),
-            foods: sim.items().iter().map(FoodState::from).collect(),
-            metrics: sim.metrics().clone(),
+            organisms: organisms.collect(),
         }
     }
 }
@@ -157,15 +100,15 @@ impl From<&Simulation> for WorldSnapshotView {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Vitals(
     OrganismId,
+    Vec3,
+    Vec3,
+    f32,
     f32,
     f32,
     f32,
     u64,
-    u64,
-    u64,
     f32,
-    Option<MouthAction>,
-    Option<Signal>,
+    Option<Action>,
     f32,
 );
 
@@ -175,14 +118,14 @@ impl From<&universe::OrganismState> for Vitals {
         let act = Act::from(organism);
         Self(
             organism.id,
+            organism.position,
+            organism.facing,
             organism.energy,
-            life.health,
-            life.damage_taken_last_turn,
-            life.plant_consumptions_count,
-            life.prey_consumptions_count,
+            life.wound,
+            life.meals.water,
+            life.meals.prey,
             organism.reproductions_count,
             act.thrust,
-            act.mouth,
             act.lure,
             act.pull,
         )
@@ -192,39 +135,24 @@ impl From<&universe::OrganismState> for Vitals {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TickDeltaView {
     pub turn: u64,
-    pub moves: Vec<OrganismMove>,
     pub vitals: Vec<Vitals>,
-    pub facing_updates: Vec<OrganismFacing>,
-    pub removed_positions: Vec<RemovedEntityPosition>,
     pub spawned: Vec<WorldOrganismState>,
-    pub reproduction_events: Vec<ReproductionEvent>,
-    pub food_spawned: Vec<FoodState>,
-    pub food_drifts: Vec<ItemDrift>,
-    pub food_energies: Vec<f32>,
-    pub sunlight: Sunlight,
-    pub metrics: MetricsSnapshot,
+    pub killed: Vec<OrganismId>,
+}
+
+pub fn killed(delta: &TickDelta) -> Vec<OrganismId> {
+    let killed = delta.deaths.iter().filter(|o| o.life.wound > 0.0);
+    killed.map(|o| o.id).collect()
 }
 
 impl TickDeltaView {
     pub fn new(delta: TickDelta, sim: &Simulation) -> Self {
+        let newborns = sim.world().newborns().iter();
         Self {
             turn: delta.turn,
-            moves: delta.moves,
             vitals: sim.organisms().iter().map(Vitals::from).collect(),
-            facing_updates: delta.facing_updates,
-            removed_positions: delta.removed_positions,
-            spawned: sim
-                .world()
-                .newborns()
-                .iter()
-                .map(WorldOrganismState::from)
-                .collect(),
-            reproduction_events: delta.reproduction_events,
-            food_spawned: delta.items_added.iter().map(FoodState::from).collect(),
-            food_drifts: delta.drifts,
-            food_energies: sim.items().iter().map(|food| food.energy).collect(),
-            sunlight: sim.universe().sunlight(delta.turn),
-            metrics: delta.metrics,
+            spawned: newborns.map(WorldOrganismState::from).collect(),
+            killed: killed(&delta),
         }
     }
 }
@@ -245,6 +173,7 @@ pub enum StreamFrame {
 pub enum StreamControl {
     Focus { id: Option<OrganismId> },
     Speed { tps: u32 },
+    Seen,
     Pause,
 }
 
@@ -258,37 +187,28 @@ pub struct TraitValue {
 pub struct OrganismState {
     #[serde(flatten)]
     pub body: WorldOrganismState,
-    pub last_motors: MotorCommand,
-    pub smells: Smells,
+    pub cues: Cues,
+    pub senses: Senses,
     pub drives: Drives,
-    pub base_metabolic_cost: f32,
-    pub lifecycle: LifecycleGenes,
-    pub gut: f32,
     pub traits: Vec<TraitValue>,
-    pub network: Option<BrainState>,
+    pub instincts: Vec<LiveInstinct>,
     pub genome: Genome,
 }
 
 impl From<&universe::OrganismState> for OrganismState {
     fn from(organism: &universe::OrganismState) -> Self {
-        let life = &organism.life;
-        let genome = &organism.genome;
+        let (life, genome) = (&organism.life, &organism.genome);
+        let traits = views::traits(genome).map(|(name, value)| TraitValue {
+            name: name.to_owned(),
+            value,
+        });
         Self {
             body: organism.into(),
-            last_motors: life.last_motors,
-            smells: life.smells,
+            cues: life.cues,
+            senses: life.senses,
             drives: life.drives,
-            base_metabolic_cost: life.base_metabolic_cost,
-            lifecycle: genome.body().clone(),
-            gut: life.gut,
-            traits: <Genome as parts::Genome>::TRAITS
-                .iter()
-                .map(|t| TraitValue {
-                    name: t.name.to_owned(),
-                    value: (t.read)(genome),
-                })
-                .collect(),
-            network: life.brain.network().cloned(),
+            traits: traits.collect(),
+            instincts: views::instincts_of(organism),
             genome: genome.clone(),
         }
     }
@@ -298,16 +218,12 @@ impl From<&universe::OrganismState> for OrganismState {
 pub struct OrganismDetail {
     pub turn: u64,
     pub organism: OrganismState,
-    pub reproduction_ready: bool,
 }
 
 impl OrganismDetail {
     pub fn lookup(sim: &Simulation, id: OrganismId) -> Option<Self> {
-        let organism = sim.organism(id)?;
-        Some(Self {
-            turn: sim.turn(),
-            reproduction_ready: sim.universe().reproduction_ready(sim.world(), organism),
-            organism: organism.into(),
-        })
+        let organism = sim.organism(id)?.into();
+        let turn = sim.turn();
+        Some(Self { turn, organism })
     }
 }

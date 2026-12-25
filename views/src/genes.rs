@@ -5,21 +5,65 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write;
-use universe::parts::{self, Trait};
-use universe::{Genome, OrganismState};
+use strum::VariantArray;
+use universe::parts::{Action, Sense};
+use universe::{fit, Genome, OrganismState};
 
-pub(super) const TRAITS: &[Trait<Genome>] = <Genome as parts::Genome>::TRAITS;
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Link {
+    pub from: Sense,
+    pub to: Action,
+    pub weight: f32,
+}
 
-pub(super) fn find_trait(name: &str) -> Option<&'static Trait<Genome>> {
+pub fn links(genome: &Genome) -> impl Iterator<Item = Link> + '_ {
+    let rows = Action::VARIANTS.iter().zip(&genome.weights);
+    let links = rows.flat_map(|(&to, weights)| {
+        let senses = Sense::VARIANTS.iter().zip(weights);
+        senses.map(move |(&from, &weight)| Link { from, to, weight })
+    });
+    links.filter(|link| link.weight != 0.0)
+}
+
+pub(super) struct Trait {
+    pub name: &'static str,
+    group: &'static str,
+    pub read: fn(&Genome) -> f64,
+}
+
+const fn body(name: &'static str, read: fn(&Genome) -> f64) -> Trait {
+    let group = "body";
+    Trait { name, group, read }
+}
+
+pub(super) const TRAITS: &[Trait] = &[
+    body("cannibal", |g| fit(g.mouth, g.skin).into()),
+    body("skin_red", |g| g.skin.x.into()),
+    body("skin_green", |g| g.skin.y.into()),
+    body("skin_blue", |g| g.skin.z.into()),
+    body("mouth_red", |g| g.mouth.x.into()),
+    body("mouth_green", |g| g.mouth.y.into()),
+    body("mouth_blue", |g| g.mouth.z.into()),
+    body("nose_red", |g| g.nose.x.into()),
+    body("nose_green", |g| g.nose.y.into()),
+    body("nose_blue", |g| g.nose.z.into()),
+    Trait {
+        name: "links",
+        group: "brain",
+        read: |genome| links(genome).count() as f64,
+    },
+];
+
+pub(super) fn find_trait(name: &str) -> Option<&'static Trait> {
     TRAITS.iter().find(|t| t.name == name)
 }
 
-pub(super) fn traits(genome: &Genome) -> impl Iterator<Item = (&'static str, f64)> + '_ {
+pub fn traits(genome: &Genome) -> impl Iterator<Item = (&'static str, f64)> + '_ {
     TRAITS.iter().map(|t| (t.name, (t.read)(genome)))
 }
 
 pub(super) fn means(organisms: &[OrganismState]) -> BTreeMap<String, f64> {
-    let mean = |t: &Trait<Genome>| {
+    let mean = |t: &Trait| {
         let total: f64 = organisms.iter().map(|o| (t.read)(&o.genome)).sum();
         (t.name.to_owned(), total / organisms.len() as f64)
     };

@@ -9,9 +9,9 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
-use views::output::{num, table, Format};
+use views::output::{num, plain, table, Format};
 
-const FILE: &str = "scores.jsonl";
+const FILE: &str = "kinds.jsonl";
 const SHORT_ID: usize = 8;
 
 pub type Changes = BTreeMap<String, Value>;
@@ -27,9 +27,10 @@ pub struct Record {
     pub settings: Changes,
     pub seed: u64,
     pub turns: u64,
-    pub richness: i64,
-    pub new_kinds: usize,
-    pub lucky_kinds: usize,
+    pub richness: usize,
+    #[serde(default)]
+    pub late: usize,
+    pub variety: f64,
     pub births: u64,
     pub population: usize,
     pub rates: BTreeMap<String, Option<f64>>,
@@ -139,8 +140,7 @@ pub fn describe(settings: &Changes) -> String {
     }
     let pairs = settings.iter().map(|(name, value)| {
         let name = name.rsplit('.').next().unwrap_or(name);
-        let value = value.as_f64().map_or(value.to_string(), num);
-        format!("{name}={value}")
+        format!("{name}={}", plain(value))
     });
     let pairs: Vec<_> = pairs.collect();
     pairs.join(" ")

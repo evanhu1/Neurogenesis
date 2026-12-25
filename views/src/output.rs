@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde_json::Value;
 use std::io::Write;
 
 pub(super) fn write_json(out: &mut impl Write, report: impl Serialize) -> anyhow::Result<()> {
@@ -62,15 +63,6 @@ impl Stats {
     pub(super) fn cells(&self) -> [String; 5] {
         [self.min, self.p50, self.mean, self.p90, self.max].map(num)
     }
-
-    pub(super) fn text(&self) -> String {
-        let cells = self.cells();
-        let pairs = Self::COLUMNS.iter().zip(&cells);
-        let pairs: Vec<_> = pairs
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect();
-        pairs.join(" ")
-    }
 }
 
 fn percentile(sorted: &[f64], q: f64) -> f64 {
@@ -89,28 +81,12 @@ pub(super) fn downsample<T>(rows: &[T], value: impl Fn(&T) -> f64) -> Vec<f64> {
         .collect()
 }
 
-const SPARK_LEVELS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-
-pub(super) fn sparkline(vals: &[f64]) -> String {
-    if vals.is_empty() {
-        return String::new();
-    }
-    let min = vals.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let span = max - min;
-    vals.iter()
-        .map(|&v| {
-            let level = if span <= 0.0 {
-                0
-            } else {
-                (((v - min) / span) * (SPARK_LEVELS.len() - 1) as f64).round() as usize
-            };
-            SPARK_LEVELS[level.min(SPARK_LEVELS.len() - 1)]
-        })
-        .collect()
+pub fn plain(setting: &Value) -> String {
+    setting.as_f64().map_or(setting.to_string(), num)
 }
 
 pub fn num(value: f64) -> String {
+    let value = value + 0.0;
     if !value.is_finite() {
         return "-".into();
     }

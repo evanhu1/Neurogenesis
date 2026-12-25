@@ -8,13 +8,14 @@ import { useRead } from '../sim/hooks/useRead';
 import { ReadStatus, type ReadProps } from './read';
 
 function Now({ snapshot }: { snapshot: WorldSnapshot }) {
-  let plants = 0, generation = 0;
-  for (const food of snapshot.foods) if (food.kind === 'Plant') plants++;
-  for (const organism of snapshot.organisms) generation = Math.max(generation, organism.generation);
+  let energy = 0, generation = 0;
+  for (const organism of snapshot.organisms) {
+    energy += organism.energy;
+    generation = Math.max(generation, organism.generation);
+  }
   const counts = [
     ['Organisms', snapshot.organisms.length],
-    ['Plants', plants],
-    ['Remains', snapshot.foods.length - plants],
+    ['Their energy', energy],
     ['Top generation', generation],
   ] as const;
   return (
@@ -63,19 +64,11 @@ function History({ history, turn, intervals }: {
   const rate = (key: 'births' | 'deaths') => intervals.map((row, i) =>
     row.counts[key] / Math.max(1, row.tick - (intervals[i - 1]?.tick ?? start)));
   const deaths = history.deaths_by_cause;
-  const causes = [
-    ['Killed', deaths.predation],
-    ['Starved', deaths.starvation],
-    ['Old age', deaths.age],
-    ['Other', deaths.other],
-  ].filter(([, n]) => n) as [string, number][];
-  causes.sort((a, b) => b[1] - a[1]);
+  const causes = [['Eaten', deaths.predation], ['Starved', deaths.starvation]] as const;
   return (
     <>
       <TimeChart title="Population" turns={turns} format={int}
         series={[{ name: 'Population', color: SERIES, values: history.population_series }]} />
-      <TimeChart title="Food" note="plants and remains" turns={turns} format={int}
-        series={[{ name: 'Food', color: SERIES, values: history.food_series }]} />
       {intervals.length > 0 && (
         <TimeChart title="Per turn" turns={intervals.map(row => row.tick)} format={v => v == null ? '–' : v.toFixed(1)} series={[
           { name: 'Births', color: SERIES, values: rate('births') },

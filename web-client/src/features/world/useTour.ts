@@ -1,27 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import { byIntent, type Intent } from '../../ui/intent';
+import { SCENES, type Scene } from '../../ui/scenes';
 import type { WorldController } from '../sim/hooks/useWorld';
 
-const STOPS: Intent[] = ['hunt', 'flee', 'graze', 'gather', 'light', 'spread'];
 const STAY_MS = 12_000;
+const SPEAK_MS = 6_000;
 
-export function useTour({ snapshot, focusedOrganismId, focusOrganism }: WorldController) {
+export function useTour({ snapshot, epitaph, focusedOrganismId, isAlive, focusOrganism }: WorldController) {
   const [touring, setTouring] = useState(false);
-  const stop = useRef({ id: -1, since: 0, next: 0 });
+  const [scene, setScene] = useState<Scene | null>(null);
+  const [spoken, setSpoken] = useState(false);
+  const reel = useRef({ since: 0, next: 0 });
 
   useEffect(() => {
-    if (!touring || !snapshot) return;
-    const { id, since, next } = stop.current;
-    if (focusedOrganismId === id && performance.now() - since < STAY_MS) return;
-    const company = byIntent(snapshot.organisms);
-    for (let i = next; i < next + STOPS.length; i++) {
-      const star = company.get(STOPS[i % STOPS.length])?.best;
-      if (!star || star.id === id) continue;
-      stop.current = { id: star.id, since: performance.now(), next: i + 1 };
-      focusOrganism(star.id);
+    if (!touring || !snapshot || epitaph) return;
+    const { since, next } = reel.current;
+    const shown = performance.now() - since;
+    if (scene && focusedOrganismId === scene.star && shown < STAY_MS) {
+      setSpoken(shown > SPEAK_MS);
       return;
     }
-  }, [touring, snapshot, focusedOrganismId, focusOrganism]);
+    for (let i = next; i < next + SCENES.length; i++) {
+      const found = SCENES[i % SCENES.length](snapshot);
+      if (!found || found.star === scene?.star || !isAlive(found.star)) continue;
+      reel.current = { since: performance.now(), next: i + 1 };
+      setScene(found);
+      setSpoken(false);
+      focusOrganism(found.star);
+      return;
+    }
+  }, [touring, snapshot, epitaph, scene, focusedOrganismId, isAlive, focusOrganism]);
 
-  return [touring, setTouring] as const;
+  const caption = touring && !spoken && scene?.star === focusedOrganismId ? scene.says : null;
+  return { touring, setTouring, caption };
 }

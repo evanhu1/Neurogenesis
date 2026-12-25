@@ -1,4 +1,4 @@
-use crate::{Organism, World};
+use crate::{Organism, TickDelta, World};
 use serde::{de::DeserializeOwned, Serialize};
 use std::fmt::Debug;
 
@@ -10,24 +10,16 @@ pub trait Universe: Clone + Debug + Send + Serialize + DeserializeOwned {
     type Settings: Data + Default;
     type Genome: Data;
     type Life: Data;
-    type Kind: Data;
-    type Metrics: Data + Default;
+
+    fn validate(settings: &Self::Settings) -> Result<(), String>;
 
     fn width(settings: &Self::Settings) -> u32;
 
-    fn start(
-        settings: Self::Settings,
-        founders: &[Self::Genome],
-        world: &mut World<Self>,
-    ) -> Result<Self, String>;
+    fn start(settings: &Self::Settings, founders: &[Self::Genome], world: &mut World<Self>)
+        -> Self;
 
-    fn step(&mut self, world: &mut World<Self>);
-
-    fn settings(&self) -> &Self::Settings;
-
-    fn settings_mut(&mut self) -> &mut Self::Settings;
-
-    fn validate(&self, world: &World<Self>) -> Result<(), String>;
+    fn step(&mut self, settings: &Self::Settings, world: &mut World<Self>);
 }
 
 pub type OrganismOf<U> = Organism<<U as Universe>::Genome, <U as Universe>::Life>;
+pub type DeltaOf<U> = TickDelta<<U as Universe>::Genome, <U as Universe>::Life>;

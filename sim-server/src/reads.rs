@@ -16,6 +16,10 @@ pub(super) fn routes() -> Router<AppState> {
             "/worlds/{name}/genome",
             plain(|ctx, out| views::genome(ctx, None, out)),
         )
+        .route(
+            "/worlds/{name}/species",
+            plain(|ctx, out| views::species(ctx, None, out)),
+        )
         .route("/worlds/{name}/timeseries", get(read_timeseries))
         .route("/worlds/{name}/life/{id}", get(read_life))
         .route("/worlds/{name}/brain/{id}", get(read_brain))
@@ -42,11 +46,6 @@ async fn read(
         })
         .await?;
     Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
-}
-
-#[derive(Deserialize)]
-struct BrainQuery {
-    view: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -82,17 +81,10 @@ async fn read_life(
 
 async fn read_brain(
     Path((name, id)): Path<(String, u64)>,
-    Query(q): Query<BrainQuery>,
     State(state): State<AppState>,
 ) -> Result<Response, AppError> {
     read(state, name, move |ctx, out| {
-        let view = q
-            .view
-            .as_deref()
-            .map(views::BrainView::parse)
-            .transpose()?
-            .unwrap_or_default();
-        views::brain(ctx, id, view, out)
+        views::brain(ctx, id, false, out)
     })
     .await
 }
